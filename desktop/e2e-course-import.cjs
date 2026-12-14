@@ -38,15 +38,15 @@ require(${JSON.stringify(path.join(__dirname, 'main.cjs'))});`);
     child.stderr?.on('data', chunk => { logs += chunk; });
     page = await application.firstWindow();
     page.setDefaultTimeout(25000);
-    const testDate = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-    await page.clock.setFixedTime(new Date(`${testDate}T06:00:00+08:00`));
+    // Main validates issuedAt against its own clock. Keep both processes on real time.
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.waitForFunction(() => Boolean(window.qishiDesktop?.courseImport));
-    await page.waitForFunction(() => document.querySelector('.wheel-now strong')?.textContent === '06:00');
-    // The saved profile can open an existing after-class prompt before CDP attaches.
-    // Dismiss its optional editor through UI; do not change any course/review data.
+    await page.waitForFunction(() => {
+      const now = new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 16);
+      return document.querySelector('.wheel-now strong')?.textContent === now;
+    });
     const reminder = page.getByRole('button', { name: '稍后再写', exact: true });
-    if (await reminder.isVisible()) await reminder.click();
+    await page.addLocatorHandler(reminder, button => button.click());
     await page.getByRole('button', { name: '周课表', exact: true }).click();
     await until(async () => await page.getByRole('button', { name: '导入课程表', exact: true }).isEnabled());
   };
