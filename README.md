@@ -15,7 +15,7 @@ pnpm desktop:dev
 
 - [模块指南](MODULE-DEVELOPMENT.md)列出 11 个模块和 Dashboard 的命令。预览使用 `pnpm module:preview`，并行时按终端显示的端口访问。
 - `pnpm typecheck`、`pnpm module:check`、`pnpm test` 执行静态检查和合成回归。
-- `pnpm desktop:renderer` 构建桌面运行资源。之后运行 `node desktop/e2e-course-import.cjs` 生成合成课表并验证导入和重启。运行 `node desktop/e2e-module-preview.cjs` 验证全部预览。两个验收分别占用 15741 和 5187，请顺序运行。
+- `pnpm desktop:renderer` 构建桌面运行资源。之后运行 `node desktop/e2e-course-import.cjs` 生成合成课表并验证导入和重启。运行 `node desktop/e2e-module-preview.cjs` 验证全部预览。模块预览验收占用 5187，请顺序运行。
 - `pnpm desktop:build` 生成 Windows portable 到 release。打包依赖可能需要下载额外工具。开发版标识与发行版分开。
 
 ## 协作

@@ -3,9 +3,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { _electron } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { electronExecutable, stopElectron } = require('./dev-runtime.cjs');
 const { createFixtures } = require('./course-import-fixtures.cjs');
 const root = path.resolve(__dirname, '..'), output = path.join(root, 'work/course-import/electron');
@@ -29,18 +28,16 @@ BrowserWindow.prototype.show=function(){};BrowserWindow.prototype.showInactive=f
 dialog.showOpenDialog=async()=>({canceled:false,filePaths:JSON.parse(fs.readFileSync(${JSON.stringify(selectionFile)},'utf8'))});
 net.fetch=async()=>{fs.appendFileSync(${JSON.stringify(networkLog)},'blocked external request\\n');throw new Error('Network disabled by synthetic acceptance');};
 require(${JSON.stringify(path.join(__dirname, 'main.cjs'))});`);
-  const port = 15741; let child, browser, page, logs = '', passed = false; const errors = [], cases = [];
+  let child, application, page, logs = '', passed = false; const errors = [], cases = [];
   const note = message => { cases.push(message); console.log(`PASS: ${message}`); };
   const launch = async () => {
     const environment = { ...process.env }; delete environment.ELECTRON_RUN_AS_NODE;
-    child = spawn(electronExecutable(), [`--remote-debugging-port=${port}`, bootstrap], { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    child.stdout.on('data', chunk => { logs += chunk; }); child.stderr.on('data', chunk => { logs += chunk; });
-    await until(async () => (await fetch(`http://localhost:${port}/json/version`, { signal: AbortSignal.timeout(1000) })).ok);
-    browser = await chromium.connectOverCDP(`http://localhost:${port}`); page = browser.contexts()[0].pages()[0]; page.setDefaultTimeout(25000);
-    page.on('pageerror', error => errors.push(error.message));
-    const testDate = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-    // Preserve today's civil date, but make acceptance independent of the real
-    // 10:05 after-class reminder boundary. Browser timers continue normally.
+    application = await _electron.launch({ executablePath: electronExecutable(), args: [bootstrap], cwd: root, env: environment });
+    child = application.process();
+    child.stdout?.on('data', chunk => { logs += chunk; });
+    child.stderr?.on('data', chunk => { logs += chunk; });
+    page = await application.firstWindow();
+    page.setDefaultTimeout(25000);
     await page.clock.setFixedTime(new Date(`${testDate}T06:00:00+08:00`));
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.waitForFunction(() => Boolean(window.qishiDesktop?.courseImport));
@@ -53,15 +50,20 @@ require(${JSON.stringify(path.join(__dirname, 'main.cjs'))});`);
     await until(async () => await page.getByRole('button', { name: '导入课程表', exact: true }).isEnabled());
   };
   const close = async () => {
-    if (browser?.isConnected()) { const session = await browser.newBrowserCDPSession(); void session.send('Browser.close').catch(() => {}); }
-    await until(() => child.exitCode !== null, 15000); assert.equal(child.exitCode, 0);
-    await browser?.close().catch(() => {});
+    await application.close();
+    await until(() => child.exitCode !== null, 15000);
+    assert.equal(child.exitCode, 0);
   };
   const snapshot = () => page.evaluate(() => window.qishiDesktop.loadState());
   const screenshot = async name => {
-    // Hidden Windows compositors can delay their first capture after a resize.
-    await page.screenshot({ path: path.join(output, name), animations: 'disabled', timeout: 5000 })
-      .catch(() => page.screenshot({ path: path.join(output, name), animations: 'disabled', timeout: 10000 }));
+    // Capture via Electron so hidden Chromium windows need no compositor animation frame.
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const image = await application.evaluate(async ({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      return (await window.webContents.capturePage()).toPNG();
+    });
+    assert.ok(image.length > 8);
+    fs.writeFileSync(path.join(output, name), image);
   };
   const dialog = () => page.getByRole('dialog', { name: '导入课程表', exact: true });
   const nativeWrite = sql => { const db = new DatabaseSync(database); try { db.exec(sql); } finally { db.close(); } };
@@ -196,7 +198,7 @@ require(${JSON.stringify(path.join(__dirname, 'main.cjs'))});`);
       process.exitCode = 1;
       fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ passed: false, status: 'failed', cases, errors }, null, 2));
       if (page && !page.isClosed()) fs.writeFileSync(path.join(output, 'failure-state.json'), JSON.stringify({ errors, text: await page.locator('body').innerText().catch(() => '') }, null, 2));
-      if (page && !page.isClosed()) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
+      if (page && !page.isClosed()) await screenshot('failure.png').catch(() => {});
     }
     if (child && child.exitCode === null) { await close().catch(() => {}); if (child.exitCode === null) await stopElectron(child); }
     fs.writeFileSync(path.join(output, 'runtime.log'), logs);
