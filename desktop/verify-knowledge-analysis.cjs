@@ -24,7 +24,7 @@ function loader() {
   }
   return load;
 }
-const result = (input, changes = {}) => ({ category: 'lecture_slide', confidence: 0.9, courseName: '示例课程29', subject: '物理', title: '课程资料', language: 'zh',
+const result = (input, changes = {}) => ({ category: 'lecture_slide', confidence: 0.9, courseName: '星光场与磁性物理', subject: '物理', title: '课程资料', language: 'zh',
   hasAssignment: false, hasSolution: false, hasExercises: false, assignmentCandidatePages: [], evidence: [{ pageNumber: input.chunks[0].pageNumber, quote: input.chunks[0].text.slice(0, 20) }], ...changes });
 async function fixture(run, extra = {}) {
   const load = loader(), { KnowledgeManager } = load('knowledge-manager.ts');
@@ -81,7 +81,7 @@ void test('existing course match is read-only and normalizes AI name spelling', 
 
 void test('course strategy supports folder, filename, content and AI, with ambiguity kept unassociated', () => fixture(async ctx => {
   const { associateCourse } = ctx.load('analysis/course-association.ts');
-  const hints = { categories: [], folderNames: ['示例课程29'], filenameCourse: '半导体物理', contentCourses: [] };
+  const hints = { categories: [], folderNames: ['星光场与磁性物理'], filenameCourse: '半导体物理', contentCourses: [] };
   assert.equal(associateCourse('notes.txt', hints, 'AI课程', []).source, 'folder');
   assert.equal(associateCourse('notes.txt', { ...hints, folderNames: [] }, 'AI课程', []).source, 'filename');
   assert.equal(associateCourse('notes.txt', { ...hints, folderNames: [], filenameCourse: null, contentCourses: ['内容课程'] }, 'AI课程', []).source, 'content');
@@ -249,7 +249,7 @@ void test('manual unassociation stays explicit; clearing override restores infer
   const { file } = await ctx.add(); await ctx.analyze(file.hash);
   await ctx.manager.setProfileOverride(file.hash, { category: null, courseName: '' }); assert.equal(ctx.manager.getDocumentProfile(file.hash).course.courseName, null);
   await ctx.analyze(file.hash, true); assert.equal(ctx.manager.getDocumentProfile(file.hash).course.source, 'user');
-  await ctx.manager.clearProfileOverride(file.hash); assert.equal(ctx.manager.getDocumentProfile(file.hash).course.courseName, '示例课程29');
+  await ctx.manager.clearProfileOverride(file.hash); assert.equal(ctx.manager.getDocumentProfile(file.hash).course.courseName, '星光场与磁性物理');
 }));
 
 void test('analysis queue is serial and bounded; closing cancels active and waiting jobs', () => fixture(async ctx => {
@@ -267,13 +267,13 @@ void test('analysis queue is serial and bounded; closing cancels active and wait
 
 void test('unique long course title stems reconcile folder aliases locally, with ambiguity and short names left unresolved', () => fixture(async ctx => {
   const { associateCourse, similarCourseTitle } = ctx.load('analysis/course-association.ts');
-  const hints = { categories: [], folderNames: ['示例材料课程'], filenameCourse: null, contentCourses: [] };
-  const courses = [{ id: 'magnetism', name: '示例课程29' }];
-  assert.deepEqual(associateCourse('2.2.pdf', hints, '示例材料课程', courses), { courseName: '示例课程29', courseId: 'magnetism', source: 'existing', match: 'title_stem' });
+  const hints = { categories: [], folderNames: ['星光场与磁性材料'], filenameCourse: null, contentCourses: [] };
+  const courses = [{ id: 'magnetism', name: '星光场与磁性物理' }];
+  assert.deepEqual(associateCourse('2.2.pdf', hints, '星光场与磁性材料', courses), { courseName: '星光场与磁性物理', courseId: 'magnetism', source: 'existing', match: 'title_stem' });
   assert.equal(similarCourseTitle('半导体材料', '半导体物理'), false); assert.equal(similarCourseTitle('Physics I', 'Physics II'), false);
-  assert.equal(associateCourse('notes.pdf', hints, null, [...courses, { id: 'other', name: '电介质与磁性基础' }]).courseName, null);
-  const { file } = await ctx.add('磁畴结构', '示例材料课程/lecture.txt'); ctx.courses.push(...courses); const view = await ctx.analyze(file.hash);
-  assert.equal(view.course.courseId, 'magnetism'); assert(ctx.calls[0].input.knownCourses.includes('示例课程29'));
+  assert.equal(associateCourse('notes.pdf', hints, null, [...courses, { id: 'other', name: '星光场与磁性基础' }]).courseName, null);
+  const { file } = await ctx.add('磁畴结构', '星光场与磁性材料/lecture.txt'); ctx.courses.push(...courses); const view = await ctx.analyze(file.hash);
+  assert.equal(view.course.courseId, 'magnetism'); assert(ctx.calls[0].input.knownCourses.includes('星光场与磁性物理'));
   const count = ctx.calls.length; await ctx.manager.listKnowledgeCourses(); assert.equal(ctx.manager.getDocumentProfile(file.hash).course.courseId, 'magnetism'); assert.equal(ctx.calls.length, count);
 }));
 })().catch(error => { console.error(error); process.exitCode = 1; });

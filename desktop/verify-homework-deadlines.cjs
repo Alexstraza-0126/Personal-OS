@@ -80,9 +80,9 @@ void test('duplicate IDs use the last saved record; equal titles with distinct I
 
 void test('course display reads existing course key or confirmed Library metadata without inventing a course', () => {
   const courses = [{ key: 'semi', name: '半导体物理' }];
-  const result = homeworkDeadlines([task({ id: 'key', courseKey: 'semi' }), task({ id: 'library', knowledgeSource: { kind: 'knowledge_assignment', courseName: '示例课程29' } }), task({ id: 'unknown', source: '老师口头布置' })], now, courses);
+  const result = homeworkDeadlines([task({ id: 'key', courseKey: 'semi' }), task({ id: 'library', knowledgeSource: { kind: 'knowledge_assignment', courseName: '星光场与磁性物理' } }), task({ id: 'unknown', source: '老师口头布置' })], now, courses);
   const records = Object.fromEntries(all(result).map(item => [item.id, item.course]));
-  assert.equal(records.key, '半导体物理'); assert.equal(records.library, '示例课程29'); assert.equal(records.unknown, '未关联课程');
+  assert.equal(records.key, '半导体物理'); assert.equal(records.library, '星光场与磁性物理'); assert.equal(records.unknown, '未关联课程');
 });
 
 void test('each computation reflects changed deadline and completion without updating task or Calendar', () => {

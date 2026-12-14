@@ -19,12 +19,12 @@ async function verify() {
   const root = fs.mkdtempSync(path.join(output, 'fixture-')),
     data = path.join(root, 'data'),
     source = path.join(root, '大学课程资料'),
-    external = path.join(root, '示例课程29补充资料');
+    external = path.join(root, '星光场与磁性物理补充资料');
   fs.mkdirSync(data);
   fs.mkdirSync(source);
   fs.mkdirSync(external);
-  const formal = path.join(source, '示例材料课程'),
-    notes = path.join(source, '示例课程29笔记-25年秋');
+  const formal = path.join(source, '星光场与磁性材料'),
+    notes = path.join(source, '星光场与磁性物理笔记-25年秋');
   const write = (name, bytes) => {
     const target = path.join(source, name);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -43,15 +43,15 @@ async function verify() {
   pages[80] = '2. Solution';
   pages[81] = '3. Solution';
   const lecture = write(
-    '示例材料课程/课件/磁畴课件.pdf',
+    '星光场与磁性材料/课件/磁畴课件.pdf',
     pdfFixture(pages),
   );
   write(
-    '示例材料课程/课件/single-review.pdf',
+    '星光场与磁性材料/课件/single-review.pdf',
     pdfFixture(['Reading for review']),
   );
-  write('示例材料课程/课件/单元/章节/deep.txt', 'Deep content');
-  write('示例课程29笔记-25年秋/笔记/note.md', '# Personal notes');
+  write('星光场与磁性材料/课件/单元/章节/deep.txt', 'Deep content');
+  write('星光场与磁性物理笔记-25年秋/笔记/note.md', '# Personal notes');
   fs.writeFileSync(path.join(external, 'external-note.md'), 'external notes');
   for (const [name, bytes] of [
     ['format-pdf.pdf', pdfFixture(['Reading'])],
@@ -93,7 +93,7 @@ async function verify() {
   const originals = [...snapshot(source), ...snapshot(external)];
   const course = {
     id: 'magnetism',
-    name: '示例课程29',
+    name: '星光场与磁性物理',
     code: 'EM101',
     day: 1,
     row: 1,
@@ -421,7 +421,7 @@ async function verify() {
     pass(
       'rejected and invalid sections are hidden; confirmed page action resolves Citation and opens the original',
     );
-    await sidebar.getByRole('button', { name: /^示例课程29 \(/ }).click();
+    await sidebar.getByRole('button', { name: /^星光场与磁性物理 \(/ }).click();
     const group = (await api('browseExplorer', { folderId: '' })).groups.find(
       (group) => group.course === course.name,
     );
@@ -478,7 +478,7 @@ async function verify() {
     await sidebar
       .getByRole('button', { name: '大学课程资料', exact: true })
       .click();
-    for (const name of ['示例材料课程', '课件', '单元']) {
+    for (const name of ['星光场与磁性材料', '课件', '单元']) {
       const button = sidebar.getByRole('button', {
         name: `展开 ${name}`,
         exact: true,

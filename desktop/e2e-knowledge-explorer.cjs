@@ -10,10 +10,10 @@ async function verify(){
   const real=false,output=path.resolve(__dirname,real?'../work/knowledge-explorer-real-e2e':'../work/knowledge-explorer-e2e'); fs.mkdirSync(output,{recursive:true});
   const root=fs.mkdtempSync(path.join(output,'fixture-')),data=path.join(root,'user-data');fs.mkdirSync(data);
   const source=path.join(root,'大学课程资料'),name='示例章节乙.pdf';
-  const relative=real?name:path.join('示例材料课程','课件',name);
+  const relative=real?name:path.join('星光场与磁性材料','课件',name);
   if(!real){fs.mkdirSync(path.dirname(path.join(source,relative)),{recursive:true});fs.writeFileSync(path.join(source,relative),pdfFixture(['Introduction','Homework','1. Magnetic domain structure','2. Calculate energy','Answers']));
-    for(const [filename,body] of [['课堂笔记.md','# 课堂笔记\n磁畴结构'],['old.ppt','unsupported presentation'],['old.doc','unsupported document'],['bad.pdf','broken']])fs.writeFileSync(path.join(source,'示例材料课程',filename),body);
-    const others=path.join(source,'示例材料课程','其他');fs.mkdirSync(others);for(let index=0;index<31;index++)fs.writeFileSync(path.join(others,`extra-${index}.bin`),`unique-${index}`);
+    for(const [filename,body] of [['课堂笔记.md','# 课堂笔记\n磁畴结构'],['old.ppt','unsupported presentation'],['old.doc','unsupported document'],['bad.pdf','broken']])fs.writeFileSync(path.join(source,'星光场与磁性材料',filename),body);
+    const others=path.join(source,'星光场与磁性材料','其他');fs.mkdirSync(others);for(let index=0;index<31;index++)fs.writeFileSync(path.join(others,`extra-${index}.bin`),`unique-${index}`);
     fs.mkdirSync(path.join(source,'空文件夹'));
   }
   const snapshot=directory=>fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry=>{const target=path.join(directory,entry.name);return entry.isSymbolicLink()?[]:entry.isDirectory()?snapshot(target):[{path:target,hash:createHash('sha256').update(fs.readFileSync(target)).digest('hex'),mtime:fs.statSync(target).mtimeMs}];});
@@ -21,7 +21,7 @@ async function verify(){
   fs.writeFileSync(path.join(data,'qishi-state.json'),JSON.stringify({
     tasks:[{id:'explorer-sentinel',title:'已有任务保持原样',source:'验收',note:'资料库操作不应改动此任务',status:'inbox',createdAt:new Date().toISOString()}],
     events:[{id:'explorer-sentinel-event',title:'已有日程保持原样',date:'2020-01-02',startTime:'09:00',endTime:'10:00'}],
-    courses:[{id:'magnetism',name:'示例课程29',teacher:'',day:1,row:1,span:1,time:'08:30–10:05',activeWeeks:[1],location:'',weeks:'1周',tone:'blue'}]}));
+    courses:[{id:'magnetism',name:'星光场与磁性物理',teacher:'',day:1,row:1,span:1,time:'08:30–10:05',activeWeeks:[1],location:'',weeks:'1周',tone:'blue'}]}));
   fs.writeFileSync(bootstrap,`const {app,BrowserWindow,dialog,net,shell}=require('electron');app.setPath('userData',${JSON.stringify(data)});app.setPath('sessionData',${JSON.stringify(data)});
     global.__explorerNetwork=0;net.fetch=async()=>{global.__explorerNetwork++;throw new Error('Network forbidden');};global.__explorerOpened=[];
     const actualOpen=shell.openPath.bind(shell);shell.openPath=async target=>{const result=${real&&process.env.KNOWLEDGE_E2E_REAL_OPEN==='1'?'await actualOpen(target)':"''"};global.__explorerOpened.push({path:target,result});return result;};
@@ -59,8 +59,8 @@ async function verify(){
     assert(child);await page.locator('.knowledge-explorer-table').getByRole('button',{name:child.name,exact:true}).click();await page.getByRole('button',{name:'返回上级目录',exact:true}).click();
     await page.getByLabel('搜索文件',{exact:true}).fill(name);const row=()=>page.locator('.knowledge-explorer-table tbody tr').filter({hasText:name});
     await row().locator('[data-location-status="candidate"]').filter({hasText:'作业'}).waitFor();
-    assert.match(await row().textContent(),/课件/);assert.match(await row().textContent(),/示例课程29/);
-    await page.locator('.knowledge-explorer-sidebar').getByRole('button',{name:/^示例课程29 \(/}).click();
+    assert.match(await row().textContent(),/课件/);assert.match(await row().textContent(),/星光场与磁性物理/);
+    await page.locator('.knowledge-explorer-sidebar').getByRole('button',{name:/^星光场与磁性物理 \(/}).click();
     const sourceEntry=(await api('browseExplorer',{folderId:initialFolder.id,query:name})).entries[0];
     await page.locator('.knowledge-explorer-sidebar').getByRole('button').filter({hasText:`来源：${sourceEntry.source.name} (`}).click();
     await page.locator('.knowledge-explorer-sidebar').getByRole('button',{name:/^作业 \(/}).click();await row().locator('[data-location-status="candidate"]').filter({hasText:'作业'}).waitFor();
@@ -82,10 +82,10 @@ async function verify(){
     if(!real){
       await page.getByRole('button',{name:'返回文件夹浏览',exact:true}).click();
       await page.getByLabel('搜索文件',{exact:true}).fill('extra-');await page.getByText('共 31 项 · 第 1 页',{exact:true}).waitFor();await checkLayout(1440,1000);await checkLayout(1060,900);await page.getByRole('button',{name:'下一页',exact:true}).first().click();await page.getByText('共 31 项 · 第 2 页',{exact:true}).waitFor();
-      const moved=path.join(source,'示例材料课程','课件','renamed.pdf');fs.renameSync(file.path,moved);await api('scanFolder',folder.id,{recognize:true});
+      const moved=path.join(source,'星光场与磁性材料','课件','renamed.pdf');fs.renameSync(file.path,moved);await api('scanFolder',folder.id,{recognize:true});
       await page.getByLabel('搜索文件',{exact:true}).fill('renamed.pdf');const movedRow=()=>page.locator('.knowledge-explorer-table tbody tr').filter({hasText:'renamed.pdf'});await page.getByRole('button',{name:'刷新',exact:true}).click();await movedRow().getByRole('button',{name:'详情 / 作业',exact:true}).click();
       assert.equal((await api('getAssignmentSections',`document_${file.hash}`)).find(item=>item.id===section.id).status,'confirmed');assert.equal((await api('resolveCitation',await api('createAssignmentCitation',section.id))).file.path,moved);
-      const note=path.join(source,'示例材料课程','课堂笔记.md');const prior=(await api('listFiles',{limit:500})).files.find(item=>item.path===note).hash;fs.writeFileSync(note,'# Updated note\nHomework\n1. Local exercise');await api('scanFolder',folder.id,{recognize:true});
+      const note=path.join(source,'星光场与磁性材料','课堂笔记.md');const prior=(await api('listFiles',{limit:500})).files.find(item=>item.path===note).hash;fs.writeFileSync(note,'# Updated note\nHomework\n1. Local exercise');await api('scanFolder',folder.id,{recognize:true});
       await page.getByLabel('搜索文件',{exact:true}).fill('课堂笔记');await page.getByRole('button',{name:'刷新',exact:true}).click();await page.locator('.knowledge-explorer-table tbody tr').filter({hasText:'课堂笔记'}).getByText('已就绪',{exact:true}).waitFor();
       assert.notEqual((await api('listFiles',{limit:500})).files.find(item=>item.path===note).hash,prior);
       fs.unlinkSync(note);await api('scanFolder',folder.id,{recognize:true});await page.getByRole('button',{name:'刷新',exact:true}).click();await page.locator('.knowledge-explorer-table tbody tr').filter({hasText:'课堂笔记'}).getByText('文件已不存在',{exact:true}).waitFor();

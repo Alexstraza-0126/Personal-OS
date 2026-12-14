@@ -24,7 +24,7 @@ void (async () => {
       throw Error('No AI');
     };
     const manager = new KnowledgeManager(database, {
-      getCourses: async () => [{ id: 'magnetism', name: '示例课程29' }],
+      getCourses: async () => [{ id: 'magnetism', name: '星光场与磁性物理' }],
       documentAnalyzer: { getIdentity: forbidden, analyzeDocument: forbidden },
       classificationProvider: { getProfile: forbidden, classify: forbidden },
       executeDocument: async (file) => {
@@ -85,12 +85,12 @@ void (async () => {
   }
   void test('course grouping preserves two actual source directories and filters each independently', () =>
     fixture(async (ctx) => {
-      ctx.write('示例材料课程/课件/formal.pdf');
-      ctx.write('示例课程29笔记-25年秋/笔记/note.md');
+      ctx.write('星光场与磁性材料/课件/formal.pdf');
+      ctx.write('星光场与磁性物理笔记-25年秋/笔记/note.md');
       await ctx.scan();
       const group = ctx
         .browse()
-        .groups.find((group) => group.course === '示例课程29');
+        .groups.find((group) => group.course === '星光场与磁性物理');
       assert.equal(group.sources.length, 2);
       for (const source of group.sources) {
         const result = ctx.browse({
@@ -103,16 +103,16 @@ void (async () => {
     }));
   void test('separate registered roots join the course view without merging their source identities', () =>
     fixture(async (ctx) => {
-      ctx.write('示例材料课程/课件/a.pdf');
+      ctx.write('星光场与磁性材料/课件/a.pdf');
       await ctx.scan();
-      const external = path.join(ctx.root, '示例课程29笔记');
+      const external = path.join(ctx.root, '星光场与磁性物理笔记');
       fs.mkdirSync(external);
       fs.writeFileSync(path.join(external, 'b.md'), 'different');
       const folder = await ctx.manager.addFolder(external);
       await ctx.manager.scanFolder(folder.id);
       const result = ctx.manager.browseExplorer({
         folderId: '',
-        course: '示例课程29',
+        course: '星光场与磁性物理',
       });
       assert.equal(result.total, 2);
       assert.equal(
@@ -141,18 +141,18 @@ void (async () => {
   void test('moving a file recomputes the actual source while hash and manual corrections survive', () =>
     fixture(async (ctx) => {
       const file = ctx.write(
-        '示例材料课程/课件/lecture.pdf',
+        '星光场与磁性材料/课件/lecture.pdf',
         'stable bytes',
       );
       await ctx.scan();
       const before = ctx.browse({ query: 'lecture.pdf' }).entries[0];
       await ctx.manager.setProfileOverride(before.hash, {
         category: 'lecture_slide',
-        courseName: '示例课程29',
+        courseName: '星光场与磁性物理',
       });
       const moved = path.join(
         ctx.source,
-        '示例课程29笔记',
+        '星光场与磁性物理笔记',
         '笔记',
         'lecture.pdf',
       );
@@ -168,7 +168,7 @@ void (async () => {
   void test('multiple assignment locations use detected ranges and candidate/confirmed statuses', () =>
     fixture(async (ctx) => {
       ctx.write(
-        '示例材料课程/课件/lecture.pdf',
+        '星光场与磁性材料/课件/lecture.pdf',
         'Homework\n1. Explain\fbody\fExercises\n1. Compare\fAnswers\n1. Solution',
       );
       await ctx.scan(true);
@@ -222,14 +222,14 @@ void (async () => {
     }));
   void test('weak course matches enter review while explicit user confirmation removes the pending item', () =>
     fixture(async (ctx) => {
-      ctx.write('示例材料课程/课件/lecture.pdf');
+      ctx.write('星光场与磁性材料/课件/lecture.pdf');
       await ctx.scan();
       let entry = ctx.browse({ query: 'lecture.pdf' }).entries[0];
       assert(entry.needsReview);
       assert(entry.reviewReasons.some((reason) => reason.includes('相近')));
       await ctx.manager.setProfileOverride(entry.hash, {
         category: 'lecture_slide',
-        courseName: '示例课程29',
+        courseName: '星光场与磁性物理',
       });
       entry = ctx.browse({ query: 'lecture.pdf' }).entries[0];
       assert.equal(entry.needsReview, false);
@@ -307,7 +307,7 @@ void (async () => {
         await ctx.manager.setProfileOverrides(
           [a, b].map((file) => ({
             fileHash: file.hash,
-            value: { category: 'note', courseName: '示例课程29' },
+            value: { category: 'note', courseName: '星光场与磁性物理' },
           })),
         ),
         { updated: 2 },
@@ -339,7 +339,7 @@ void (async () => {
       const files = ctx.browse().entries;
       const change = (fileHash) => ({
         fileHash,
-        value: { category: 'note', courseName: '示例课程29' },
+        value: { category: 'note', courseName: '星光场与磁性物理' },
       });
       await assert.rejects(
         ctx.manager.setProfileOverrides([

@@ -13,18 +13,18 @@ async function verify() {
   const real = false;
   const output = path.resolve(__dirname, real ? '../work/knowledge-analysis-real-e2e' : '../work/knowledge-analysis-e2e'); fs.mkdirSync(output, { recursive: true });
   const root = fs.mkdtempSync(path.join(output, 'fixture-')), data = path.join(root, 'user-data'); fs.mkdirSync(data);
-  const source = path.join(root, '示例课程29');
+  const source = path.join(root, '星光场与磁性物理');
   if (!real) { fs.mkdirSync(source); fs.writeFileSync(path.join(source, 'lecture.pdf'), pdfFixture()); fs.writeFileSync(path.join(source, 'notes.md'), '# 笔记\n磁畴结构与物理课堂笔记。'); fs.writeFileSync(path.join(source, 'failure.txt'), '磁畴 失败隔离测试'); }
   const names = ['lecture.pdf', 'notes.md', 'failure.txt'];
   const originals = names.map(name => { const filename = path.join(source, name), bytes = fs.readFileSync(filename); return { name, hash: createHash('sha256').update(bytes).digest('hex'), mtime: fs.statSync(filename).mtimeMs }; });
   const budgetPath = path.resolve(__dirname, '../work/knowledge-k2-5/real-request-budget.json');
   const requests = []; let failNext = false, server;
-  let courses = [{ id: 'magnetism', name: '示例课程29', teacher: '', day: 1, row: 1, span: 1, time: '08:30–10:05', activeWeeks: [1], location: '', weeks: '1周', tone: 'blue' }], ai;
+  let courses = [{ id: 'magnetism', name: '星光场与磁性物理', teacher: '', day: 1, row: 1, span: 1, time: '08:30–10:05', activeWeeks: [1], location: '', weeks: '1周', tone: 'blue' }], ai;
   {
     server = http.createServer(async (request, response) => {
       let raw = ''; for await (const chunk of request) raw += chunk; const body = JSON.parse(raw), input = JSON.parse(body.messages[1].content); requests.push(input);
       if (failNext) { failNext = false; response.writeHead(503); response.end('fixture unavailable'); return; }
-      const result = { category: input.filename.endsWith('.md') ? 'note' : 'lecture_slide', confidence: 0.9, courseName: '示例课程29', subject: '物理', title: input.title.slice(0, 300), language: 'zh',
+      const result = { category: input.filename.endsWith('.md') ? 'note' : 'lecture_slide', confidence: 0.9, courseName: '星光场与磁性物理', subject: '物理', title: input.title.slice(0, 300), language: 'zh',
         hasAssignment: true, hasSolution: false, hasExercises: true, assignmentCandidatePages: [input.sampledPages.at(-1)], evidence: [{ pageNumber: input.chunks[0].pageNumber, quote: input.chunks[0].text.slice(0, 18) }] };
       response.end(JSON.stringify({ model: 'fixture-resolved', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] }));
     });

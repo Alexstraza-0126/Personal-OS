@@ -13,7 +13,7 @@ void (async () => {
     const root = fs.mkdtempSync(path.join(workspace, 'fixture-')), source = path.join(root, '大学课程资料'), data = path.join(root, 'data'); fs.mkdirSync(source); fs.mkdirSync(data);
     const database = path.join(data, 'knowledge.sqlite'); let parses = 0, aiCalls = 0;
     const forbidden = () => { aiCalls++; throw new Error('No AI'); };
-    const options = { searchWorkerPath: path.join(runtime, 'knowledge-search-worker.cjs'), getCourses: async () => [{ id: 'magnetism', name: '示例课程29' }, { id: 'semiconductor', name: '半导体物理' }],
+    const options = { searchWorkerPath: path.join(runtime, 'knowledge-search-worker.cjs'), getCourses: async () => [{ id: 'magnetism', name: '星光场与磁性物理' }, { id: 'semiconductor', name: '半导体物理' }],
       documentAnalyzer: { getIdentity: forbidden, analyzeDocument: forbidden }, classificationProvider: { getProfile: forbidden, classify: forbidden },
       executeDocument: async file => { parses++; const body = fs.readFileSync(file.locations[0].path, 'utf8'); if (body === 'broken') throw new Error('bad document');
         const pages = body.split('\f').map((text,index) => ({ pageNumber: index+1, text })); return { fileHash: file.hash, title: file.filename, status: 'completed', parserType: { pdf:'pdf',pptx:'pptx',docx:'docx',txt:'txt',md:'markdown' }[file.extension], pageCount: pages.length, pages }; } };
@@ -29,7 +29,7 @@ void (async () => {
     finally { await manager.close(); assert.equal(path.dirname(path.resolve(root)),workspace); fs.rmSync(root,{recursive:true,force:true}); }
   }
   void test('recursive snapshot includes empty/nested folders and all regular formats, with unsupported preview status', () => fixture(async ctx => {
-    fs.mkdirSync(path.join(ctx.source,'空目录')); for (const extension of ['pdf','ppt','pptx','doc','docx','txt','md','zip','png']) ctx.write(`示例材料课程/课件/demo.${extension}`,extension);
+    fs.mkdirSync(path.join(ctx.source,'空目录')); for (const extension of ['pdf','ppt','pptx','doc','docx','txt','md','zip','png']) ctx.write(`星光场与磁性材料/课件/demo.${extension}`,extension);
     await ctx.scan(); const dirs = ctx.manager.listExplorerDirectories(ctx.folder.id); assert(dirs.some(node=>node.name==='空目录')); assert(dirs.some(node=>node.name==='课件'));
     const all = ctx.browse({query:'demo'}); assert.equal(all.total,9); assert.equal(all.summary.files,9); assert.equal(all.summary.unsupported,4);
     assert.equal(all.entries.find(node=>node.extension==='ppt').category,'lecture_slide'); assert.equal(ctx.parses,0);
@@ -49,11 +49,11 @@ void (async () => {
     assert.equal(ctx.browse({query:"' OR 1=1 --"}).total,0); assert.throws(()=>ctx.browse({sort:'injection'})); assert.throws(()=>ctx.browse({limit:101}));
   }));
   void test('local classification covers expected categories and K.2.5 course matching, with ambiguity left pending', () => fixture(async ctx => {
-    for(const name of ['课件/slides.ppt','笔记/课堂笔记.md','作业/homework.doc','答案/solution.txt','参考/reference.pdf','试卷/exam.pdf','教材/textbook.pdf','其他/unknown.bin']) ctx.write(`示例材料课程/${name}`);
-    await ctx.scan(); const all=ctx.browse({query:'示例材料课程'}); assert.deepEqual(new Set(all.entries.map(node=>node.category)),new Set(['lecture_slide','note','assignment','solution','reference','exam','textbook','other']));
-    assert(all.entries.every(node=>node.course.courseName==='示例课程29')); assert.equal(all.entries[0].course.match,'title_stem');
-    ctx.write('半导体物理与示例课程29/unknown.bin','ambiguous'); await ctx.scan(); assert.equal(ctx.browse({query:'ambiguous'}).total,0);
-    const uncertain=ctx.browse({query:'unknown.bin'}).entries.find(node=>node.path.includes('物理与电介质')); assert.equal(uncertain.course.courseName,null);
+    for(const name of ['课件/slides.ppt','笔记/课堂笔记.md','作业/homework.doc','答案/solution.txt','参考/reference.pdf','试卷/exam.pdf','教材/textbook.pdf','其他/unknown.bin']) ctx.write(`星光场与磁性材料/${name}`);
+    await ctx.scan(); const all=ctx.browse({query:'星光场与磁性材料'}); assert.deepEqual(new Set(all.entries.map(node=>node.category)),new Set(['lecture_slide','note','assignment','solution','reference','exam','textbook','other']));
+    assert(all.entries.every(node=>node.course.courseName==='星光场与磁性物理')); assert.equal(all.entries[0].course.match,'title_stem');
+    ctx.write('半导体物理与星光场与磁性物理/unknown.bin','ambiguous'); await ctx.scan(); assert.equal(ctx.browse({query:'ambiguous'}).total,0);
+    const uncertain=ctx.browse({query:'unknown.bin'}).entries.find(node=>node.path.includes('物理与星光场')); assert.equal(uncertain.course.courseName,null);
     ctx.write('unsure.bin','no course'); await ctx.scan(); assert.equal(ctx.browse({query:'unsure.bin'}).entries[0].course.courseName,null);
   }));
   void test('classification includes the selected root name but excludes ancestors outside that root', () => fixture(async ctx => {
@@ -74,7 +74,7 @@ void (async () => {
     assert.equal(ctx.browse().entries[0].course.courseId,'semiconductor'); assert.equal(ctx.parses,0);
   }));
   void test('manual K.2.5 overrides dominate rules, support course unassociation and virtual category filters', () => fixture(async ctx => {
-    ctx.write('示例材料课程/课件/lecture.pdf','Homework\n1. Explain'); await ctx.scan(true); const entry=ctx.browse({query:'lecture'}).entries[0];
+    ctx.write('星光场与磁性材料/课件/lecture.pdf','Homework\n1. Explain'); await ctx.scan(true); const entry=ctx.browse({query:'lecture'}).entries[0];
     await ctx.manager.setProfileOverride(entry.hash,{category:'note',courseName:'半导体物理'}); let next=ctx.browse({course:'半导体物理',category:'note'}); assert.equal(next.total,1); assert.equal(next.entries[0].categorySource,'user');
     await ctx.manager.setProfileOverride(entry.hash,{category:'note',courseName:''}); next=ctx.browse({course:'待确认'}); assert.equal(next.total,1);
   }));
@@ -86,8 +86,8 @@ void (async () => {
     ctx.sql(db=>db.prepare("UPDATE knowledge_documents SET parser_version='old'").run()); next=ctx.browse({query:'reading.pdf'}).entries[0]; assert.equal(next.category,'other'); assert.equal(next.course.courseName,null);
   }));
   void test('scan with local recognition automatically parses and detects assignments, with no AI dependency', () => fixture(async ctx => {
-    ctx.write('示例材料课程/课件/2.2 磁畴.pdf','介绍\fHomework\f1. Explain\fAnswers'); await ctx.scan(true);
-    const result=ctx.browse({course:'示例课程29',category:'assignment'}); assert.equal(result.total,1); const entry=result.entries[0]; assert.equal(entry.hasAssignment,false); assert(entry.assignmentLocations.some(section=>section.status==='candidate')); assert.equal(entry.status,'ready');
+    ctx.write('星光场与磁性材料/课件/2.2 磁畴.pdf','介绍\fHomework\f1. Explain\fAnswers'); await ctx.scan(true);
+    const result=ctx.browse({course:'星光场与磁性物理',category:'assignment'}); assert.equal(result.total,1); const entry=result.entries[0]; assert.equal(entry.hasAssignment,false); assert(entry.assignmentLocations.some(section=>section.status==='candidate')); assert.equal(entry.status,'ready');
     const file=ctx.manager.getExplorerFile(ctx.folder.id,entry.key); assert.deepEqual(file.assignmentSections.map(section=>[section.sectionType,section.pageStart,section.pageEnd]),[['assignment',2,3],['solution',4,4]]);
     await ctx.manager.reviewAssignmentSection(file.assignmentSections[0].id,'confirmed'); assert.equal(ctx.browse({query:'2.2 磁畴.pdf'}).entries[0].hasAssignment,true);
     assert.equal(result.groups[0].categories.find(group=>group.category==='assignment').count,1); assert.equal(ctx.parses,1);

@@ -20,7 +20,7 @@ async function verify() {
   const root = fs.mkdtempSync(path.join(output, 'fixture-')),
     data = path.join(root, 'user-data');
   fs.mkdirSync(data);
-  const courseName = real ? '示例材料课程' : '示例课程29',
+  const courseName = real ? '星光场与磁性材料' : '星光场与磁性物理',
     source = path.join(root, courseName),
     filename = real ? '示例章节乙.pdf' : '磁畴课件.pdf',
     original = path.join(source, filename);

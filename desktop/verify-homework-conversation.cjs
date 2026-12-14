@@ -24,12 +24,12 @@ const { readCaptureDraft, readTaskCaptureInput, readTaskDeadlineRevision, resolv
 const { runPlanningAgent } = load('agent/service/planning-service');
 const { parseConversationResult } = load('ai-conversation');
 const now = '2026-10-28T12:00:00+08:00';
-const courses = [{ key: 'semi', name: '半导体物理' }, { key: 'dielectric', name: '示例课程29' }];
+const courses = [{ key: 'semi', name: '半导体物理' }, { key: 'dielectric', name: '星光场与磁性物理' }];
 const task = { ...readCaptureDraft('我有半导体物理作业，下周四交，帮我记在待办里', now, courses), id: 'semi-task', status: 'inbox', createdAt: now };
-const second = { ...task, id: 'dielectric-task', title: '示例课程29作业', courseKey: 'dielectric', source: '示例课程29' };
+const second = { ...task, id: 'dielectric-task', title: '星光场与磁性物理作业', courseKey: 'dielectric', source: '星光场与磁性物理' };
 
 void test('D A: homework capture retains course, explicit deadline and no execution time or duration', () => {
-  const input = '帮我记一下，示例课程29作业下周四交。';
+  const input = '帮我记一下，星光场与磁性物理作业下周四交。';
   assert.equal(routeConversationIntent(input), 'task_capture');
   const result = readTaskCaptureInput(input, now, courses);
   assert.equal(result.draft.title, second.title);
@@ -119,7 +119,7 @@ void test('equal homework titles and deadlines in different known courses do not
   assert.equal(taskDuplicates({ ...marked, courseKey: 'dielectric' }, [{ ...marked, courseKey: '' }]).existing, null);
 });
 void test('explicit known name wins over current ID, and an unknown name never falls back to that ID', () => {
-  assert.equal(resolveTaskReference('示例课程29作业已经做完了', [task, second], task.id).target, second);
+  assert.equal(resolveTaskReference('星光场与磁性物理作业已经做完了', [task, second], task.id).target, second);
   for (const input of ['线性代数作业已经做完了', '老师把线性代数作业截止日期延后到周五', '线性代数作业什么时候交？', '高等半导体物理作业完成了']) {
     const result = resolveTaskReference(input, [task, second], task.id);
     assert.equal(result.target, null, input); assert.equal(result.reason, 'missing', input);
@@ -130,7 +130,7 @@ void test('multiple candidates or repeated titles require selection; generic hom
   const normal = { ...task, id: 'normal', title: '买打印纸', source: '个人任务', courseKey: '' };
   assert.equal(resolveTaskReference('这份作业已经做完了', [task, second]).reason, 'ambiguous');
   assert.equal(resolveTaskReference('半导体物理作业已经做完了', [task, { ...task, id: 'repeat' }]).reason, 'ambiguous');
-  assert.equal(resolveTaskReference('半导体物理作业和示例课程29作业都完成了', [task, second], task.id).reason, 'ambiguous');
+  assert.equal(resolveTaskReference('半导体物理作业和星光场与磁性物理作业都完成了', [task, second], task.id).reason, 'ambiguous');
   assert.equal(resolveTaskReference('这份作业已经做完了', [task, normal], normal.id).target, null);
   assert.equal(resolveTaskReference('这份作业已经做完了', [task, normal]).target, task);
   assert.equal(resolveTaskReference('这份作业已经做完了', [{ ...task, title: '作业' }, second]).reason, 'ambiguous');

@@ -21,7 +21,7 @@ async function verify() {
     source = path.join(root, '大学课程资料');
   fs.mkdirSync(data);
   fs.mkdirSync(source);
-  const courseDirectory = path.join(source, '示例材料课程');
+  const courseDirectory = path.join(source, '星光场与磁性材料');
   for (const name of ['课件', '笔记'])
     fs.mkdirSync(path.join(courseDirectory, name), { recursive: true });
   const pdfName = '磁畴课件.pdf';
@@ -502,7 +502,7 @@ async function verify() {
       exact: true,
     });
     const toggle = sidebar.getByRole('button', {
-      name: /^(展开|折叠) 示例材料课程$/,
+      name: /^(展开|折叠) 星光场与磁性材料$/,
       exact: true,
     });
     if ((await toggle.getAttribute('aria-expanded')) !== 'true')

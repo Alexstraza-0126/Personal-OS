@@ -5,6 +5,7 @@ Windows x64。安装 Node.js 24.21.0 和 pnpm 12.11.2。首次安装需要访问
 ```powershell
 npm install --global pnpm@12.11.2
 pnpm install --frozen-lockfile
+pnpm exec install-electron
 pnpm desktop:dev
 ```
 

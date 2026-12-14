@@ -52,7 +52,7 @@ void (async () => {
     fs.mkdirSync(workspace, { recursive: true });
     const root = fs.mkdtempSync(path.join(workspace, 'fixture-')),
       data = path.join(root, 'data'),
-      source = path.join(root, '示例课程29');
+      source = path.join(root, '星光场与磁性物理');
     fs.mkdirSync(data);
     fs.mkdirSync(source);
     const filename = '磁畴课件.pdf',
@@ -62,7 +62,7 @@ void (async () => {
     fs.writeFileSync(filePath, body);
     const course = {
       id: 'magnetism',
-      name: '示例课程29',
+      name: '星光场与磁性物理',
       code: 'EM101',
       teacher: '教师',
       day: 1,
@@ -307,7 +307,7 @@ void (async () => {
       assert.equal(prepared.draft.dueAt, null);
       assert.match(
         prepared.draft.title,
-        /示例课程29.*磁畴课件.pdf.*第1页/,
+        /星光场与磁性物理.*磁畴课件.pdf.*第1页/,
       );
       assert(prepared.source.citationId);
       assert.equal((await ctx.state()).tasks.length, 1);

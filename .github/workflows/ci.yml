@@ -18,6 +18,7 @@ jobs:
           node-version: '24.21.0'
       - run: npm install --global pnpm@12.11.2
       - run: pnpm install --frozen-lockfile
+      - run: pnpm exec install-electron
       - run: pnpm typecheck
       - run: pnpm module:check
       - run: pnpm test

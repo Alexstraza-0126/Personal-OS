@@ -10,7 +10,7 @@ const { pdfFixture } = require('./knowledge-parser-fixtures.cjs');
 async function verify() {
   const real = false, output = path.resolve(__dirname, real ? '../work/knowledge-assignment-real-e2e' : '../work/knowledge-assignment-e2e'); fs.mkdirSync(output, { recursive: true });
   const root = fs.mkdtempSync(path.join(output, 'fixture-')), data = path.join(root, 'user-data'); fs.mkdirSync(data);
-  const source = path.join(root, '示例课程29');
+  const source = path.join(root, '星光场与磁性物理');
   const name = real ? '示例章节乙.pdf' : 'lecture.pdf';
   if (!real) { fs.mkdirSync(source); fs.writeFileSync(path.join(source, name), pdfFixture(['Introduction', 'Homework', '1. Explain magnetic domains', '2. Calculate energy', 'Answers'])); }
   const snapshot = directory => fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -20,7 +20,7 @@ async function verify() {
   });
   const before = snapshot(source), bootstrap = path.join(root, 'bootstrap.cjs');
   const compatibleCourse = process.argv[2] && process.argv[2] !== '-' ? { code: 'm6-fixture' } : {};
-  fs.writeFileSync(path.join(data, 'qishi-state.json'), JSON.stringify({ courses: [{ id: 'magnetism', name: '示例课程29', teacher: '', day: 1, row: 1, span: 1, time: '08:30–10:05', activeWeeks: [1], location: '', weeks: '1周', tone: 'blue', ...compatibleCourse }] }));
+  fs.writeFileSync(path.join(data, 'qishi-state.json'), JSON.stringify({ courses: [{ id: 'magnetism', name: '星光场与磁性物理', teacher: '', day: 1, row: 1, span: 1, time: '08:30–10:05', activeWeeks: [1], location: '', weeks: '1周', tone: 'blue', ...compatibleCourse }] }));
   fs.writeFileSync(bootstrap, `const {app,BrowserWindow,dialog,net,shell}=require('electron');
     app.setPath('userData',${JSON.stringify(data)});app.setPath('sessionData',${JSON.stringify(data)});
     global.__assignmentNetworkCalls=0;net.fetch=async()=>{global.__assignmentNetworkCalls++;throw new Error('No AI/network authorized in K.2.6');};
@@ -61,7 +61,7 @@ async function verify() {
       const now = new Date().toISOString(), values = { id: 'imported-k2-5-observation', file_hash: file.hash, parser_version: file.document.parserVersion, analysis_version: 'knowledge-profile-v1',
         category: prior.category, confidence: prior.confidence, course_name: prior.course.courseName, subject: '物理', title: name, language: 'zh', has_assignment: Number(prior.hasAssignment), has_exercises: Number(prior.hasExercises), has_solution: Number(prior.hasSolution),
         candidate_pages_json: JSON.stringify(prior.assignmentCandidatePages), evidence_json: '[]', status: 'completed', provider_key: 'imported-prior-verification', model: 'prior-stage-observation', service: '上阶段验收元数据（离线导入）',
-        attempt_id: 'fixture-import', source_stamp: 'imported-observation-not-a-new-analysis', hints_json: JSON.stringify({ categories: [], folderNames: ['示例材料课程'], filenameCourse: null, contentCourses: [] }),
+        attempt_id: 'fixture-import', source_stamp: 'imported-observation-not-a-new-analysis', hints_json: JSON.stringify({ categories: [], folderNames: ['星光场与磁性材料'], filenameCourse: null, contentCourses: [] }),
         sampled_pages_json: JSON.stringify(prior.sampledPages), sampled_characters: prior.sampledCharacters, partial: 1, passes: prior.passes, created_at: now, updated_at: now };
       const db = new DatabaseSync(path.join(data, 'qishi-knowledge.sqlite')); try { db.prepare(`INSERT INTO knowledge_document_profiles(${Object.keys(values).join(',')}) VALUES(${Object.keys(values).map(() => '?').join(',')})`).run(...Object.values(values)); } finally { db.close(); }
       importedCache = { artifact, category: prior.category, candidatePages: prior.assignmentCandidatePages, provenance: 'offline import of prior K.2.5 verification observation; hash not retained by prior artifact' };
