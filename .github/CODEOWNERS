@@ -1,0 +1,18 @@
+# 待维护者提供真实 GitHub 用户名或团队。当前注释不触发自动分派。
+# 每项由模块负责人负责界面、规则、数据契约和测试。填入有写权限的账号后取消相应注释。
+# /application/ 集成负责人
+# /shared/ 集成负责人
+# /desktop/ 集成负责人
+# /app/ 集成负责人
+# /.github/ 集成负责人
+# /modules/assistant/ assistant 负责人待分配
+# /modules/calendar/ calendar 负责人待分配
+# /modules/character/ character 负责人待分配
+# /modules/fitness/ fitness 负责人待分配
+# /modules/focus-review/ focus-review 负责人待分配
+# /modules/knowledge/ knowledge 负责人待分配
+# /modules/nutrition/ nutrition 负责人待分配
+# /modules/personal-tools/ personal-tools 负责人待分配
+# /modules/preferences/ preferences 负责人待分配
+# /modules/suggestions/ suggestions 负责人待分配
+# /modules/tasks/ tasks 负责人待分配

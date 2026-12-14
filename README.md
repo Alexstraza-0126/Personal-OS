@@ -1,0 +1,22 @@
+# Personal OS 协作开发版
+
+Windows x64。安装 Node.js 24.21.0 和 pnpm 12.11.2。首次安装需要访问 npm、锁文件指定的 SheetJS 来源和 Electron 发行包。
+
+```powershell
+npm install --global pnpm@12.11.2
+pnpm install --frozen-lockfile
+pnpm desktop:dev
+```
+
+开发启动先构建本工作区的 desktop-dist，再用 localhost 严格端口启动桌面。端口由工作区路径派生。碰撞时在当前 PowerShell 设置 `$env:QISHI_DESKTOP_DEV_PORT = '41231'` 后重启。浏览器开发用 `pnpm dev --port 41301`，不同副本使用不同端口和浏览器档案。
+
+首次启动自动在系统 appData 下的 PersonalOS-Development/工作区摘要 初始化空白 data、session、documents。两库按需打开，托管文件默认在 data/course-materials。新克隆和 Worktree 自动分开。同一路径重用开发档案。不要选择私人资料目录。AI 可在开发版设置里自愿配置自己的端点、模型和密钥，空白档案可直接开发本地功能。
+
+- [模块指南](MODULE-DEVELOPMENT.md)列出 11 个模块和 Dashboard 的命令。预览使用 `pnpm module:preview`，并行时按终端显示的端口访问。
+- `pnpm typecheck`、`pnpm module:check`、`pnpm test` 执行静态检查和合成回归。
+- `pnpm desktop:renderer` 构建桌面运行资源。之后运行 `node desktop/e2e-course-import.cjs` 生成合成课表并验证导入和重启。运行 `node desktop/e2e-module-preview.cjs` 验证全部预览。两个验收分别占用 15741 和 5187，请顺序运行。
+- `pnpm desktop:build` 生成 Windows portable 到 release。打包依赖可能需要下载额外工具。开发版标识与发行版分开。
+
+## 协作
+
+从 main 创建 feature/fitness-workout 等短期分支，通过 PR 合并。由模块负责人审查私有实现、测试和 README。公开契约请先在 Issue 列出消费者、兼容方式和回退方案，请所有受影响模块审核。宿主、跨域工作流、IPC、迁移和锁文件还需集成负责人审核。账号分配见 .github/CODEOWNERS。正式发布前核对 [交接清单](HANDOFF.md)。

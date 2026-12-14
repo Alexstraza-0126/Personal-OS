@@ -1,0 +1,69 @@
+/* Shared interaction states; layout and domain component structure are unchanged. */
+:root button, :root input, :root textarea, :root select { accent-color: var(--color-primary); }
+:root input, :root textarea, :root select { color: var(--color-text); }
+:root input::placeholder, :root textarea::placeholder { color: var(--color-text-secondary); opacity: 1; }
+:root select, :root option { background-color: var(--color-input-bg); }
+:root button:focus-visible, :root a:focus-visible, :root summary:focus-visible, :root input:focus-visible, :root textarea:focus-visible, :root select:focus-visible, :root [role='button']:focus-visible {
+  outline: 2px solid var(--color-focus-contrast); outline-offset: 3px;
+}
+:root button:disabled, :root input:disabled, :root textarea:disabled, :root select:disabled { cursor: not-allowed; }
+:root ::selection { background: var(--color-selected); color: var(--color-text); }
+:root [data-slot='dialog-overlay'], :root [data-slot='alert-dialog-overlay'], :root [data-slot='sheet-overlay'] { background: var(--color-overlay); }
+:root [data-slot='input'], :root [data-slot='textarea'], :root [data-slot='select-trigger'] {
+  background-color: var(--color-input-bg); border-color: var(--color-input-border); color: var(--color-text);
+}
+:root [data-slot='input']:disabled, :root [data-slot='textarea']:disabled {
+  background-color: var(--color-disabled-bg); color: var(--color-disabled-text);
+}
+:root .knowledge-explorer-table tbody tr:hover { background: var(--color-hover); }
+:root .knowledge-explorer-table tr[aria-selected='true'] { background: var(--color-selected); }
+:root .knowledge-explorer-sidebar button.selected { box-shadow: inset 3px 0 var(--color-primary); }
+:root .quest-status { color: var(--color-info-text); background: var(--color-info-bg); }
+:root .quest-card.in_progress .quest-status { color: var(--color-warning-text); background: var(--color-warning-bg); }
+:root .quest-card.done .quest-status { color: var(--color-success-text); background: var(--color-success-bg); }
+:root .quest-filters button:hover:not(:disabled), :root .proactive-tabs button:hover:not(:disabled), :root .knowledge-mode-switch button:hover:not(:disabled) { background: var(--color-hover); }
+:root .quest-filters button[aria-pressed='true'], :root .proactive-tabs button[aria-pressed='true'], :root .knowledge-mode-switch button[aria-pressed='true'] {
+  background: var(--color-selected); color: var(--color-primary-text); box-shadow: inset 0 -2px var(--color-primary);
+}
+:root .nav-item.active { box-shadow: inset 3px 0 var(--color-primary); }
+.theme-settings { display: grid; gap: 16px; color: var(--color-text); }
+.theme-settings h2 { margin: 0 0 6px; font-size: 16px; }
+.theme-settings p { margin: 0; font-size: 12px; line-height: 1.7; color: var(--color-text-secondary); }
+.theme-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.theme-storage-status { font-size: 12px; line-height: 1.7; color: var(--color-text-secondary); }
+.theme-option { position: relative; min-width: 0; padding: 10px; border: 2px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: var(--color-text); cursor: pointer; text-align: left; }
+.theme-option:hover { border-color: var(--color-border-strong); }
+.theme-option[aria-pressed='true'] { border-color: var(--color-primary); }
+.theme-preview { height: 62px; display: flex; gap: 10px; padding: 8px; margin-bottom: 10px; background: var(--color-bg); border-radius: 7px; }
+.theme-preview > i { width: 22px; border-radius: 4px; background: var(--color-sidebar-bg); }
+.theme-preview > span { flex: 1; display: grid; gap: 5px; }
+.theme-preview b { border-radius: 3px; background: var(--color-surface-alt); border: 1px solid var(--color-border); }
+.theme-preview b:first-child { width: 65%; background: var(--color-primary); border: 0; }
+.theme-preview b:last-child { width: 45%; background: var(--color-accent); border: 0; }
+.theme-option-label { display: grid; gap: 4px; padding-right: 20px; }
+.theme-option-label strong { font-size: 13px; }
+.theme-option-label small { color: var(--color-text-secondary); font-size: 11px; line-height: 1.5; }
+.theme-selection { position: absolute; right: 10px; bottom: 15px; color: var(--color-primary-text); font-weight: 700; }
+:root .view-tabs button.active, :root .health-tabs button.active { color: var(--color-primary-text); box-shadow: inset 0 -2px var(--color-primary); }
+:root .brand-mark span { box-shadow: 7px -5px 0 -2px var(--color-primary-text); }
+:root .ai-page .chat-compose > button, :root .ai-page .proposal-controls > button:last-child { background: var(--color-button-primary); color: var(--color-on-primary); }
+:root .ai-page .chat-compose > button:hover:not(:disabled), :root .ai-page .proposal-controls > button:last-child:hover:not(:disabled) { background: var(--color-primary-hover); }
+:root .ai-page .chat-compose > button:disabled, :root .ai-page .proposal-controls > button:last-child:disabled { background: var(--color-disabled-bg); color: var(--color-disabled-text); border: 1px solid var(--color-border-strong); }
+/* Shared hierarchy; accents are limited to invitation/companion details, never status labels. */
+:root .focus-home .day-view { background: var(--color-bg); }
+:root .focus-home .wheel-now strong { color: var(--color-primary-text); }
+:root .daily-health-card { box-shadow: inset 3px 0 var(--color-accent); }
+:root .pomodoro-dock { background: var(--color-accent-soft); border-color: var(--color-border); }
+:root .pomodoro-dock > svg { color: var(--color-accent-text); }
+:root .sidebar [aria-label='AI 助理'] > svg { color: var(--color-accent); }
+:root .sidebar [aria-label='重要日倒计时'] > svg { color: var(--color-warm); }
+:root .knowledge-explorer-table th { background: var(--color-surface-alt); border-bottom-color: var(--color-border); }
+:root .knowledge-explorer-sidebar button:hover:not(.selected) { background: var(--color-hover); }
+:root .ai-page .ai-empty-prompt-arrow { color: var(--color-accent-text); }
+:root .ai-page .ai-empty-prompt-card:hover { border-color: var(--color-primary); }
+:root .theme-option[aria-pressed='true'] { box-shadow: 0 0 0 1px var(--color-primary); }
+:root .theme-storage-status { background: var(--color-accent-soft); color: var(--color-accent-text); padding: 10px 12px; border-radius: 8px; }
+:root .add-btn { box-shadow: var(--shadow-card); }
+/* Cyan alone is too light on white: the strong outline carries focus, cyan adds a subtle halo. */
+:root input:focus-visible, :root textarea:focus-visible, :root select:focus-visible { box-shadow: 0 0 0 4px color-mix(in srgb,var(--color-focus) 22%,transparent); }
+@media (max-width: 480px) { .theme-options { grid-template-columns: minmax(0,1fr); } }

@@ -1,0 +1,31 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const { PersonalOsStore } = require('./personal-os-store.cjs');
+(async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-health-store-'));
+  const target = path.join(root, 'qishi-state.json');
+  const old = { events: [{ id: 'old-event', title: '历史', date: '2026-09-24', startTime: '09:00', endTime: '10:00', week: 4, day: 4, row: 1 }], meals: [{ id: 'old-meal', calories: 400 }], workouts: [{ id: 'old-workout', exercises: 'legacy', completed: false }], ai: { encryptedKey: 'preserved-not-a-real-key' } };
+  await fs.writeFile(target, JSON.stringify(old));
+  const handlers = new Map();
+  const electron = { app: { getPath: () => root, requestSingleInstanceLock: () => false, quit() {} }, ipcMain: { handle: (name, handler) => handlers.set(name, handler) }, safeStorage: { isEncryptionAvailable: () => false } };
+  const stores = [];
+  class TrackedStore extends PersonalOsStore { constructor(...args) { super(...args); stores.push(this); } }
+  vm.runInNewContext(await fs.readFile(path.join(__dirname, 'main.cjs'), 'utf8'), { require: (name) => name === 'electron' ? electron : name === './personal-os-store.cjs' ? { PersonalOsStore: TrackedStore } : require(name), __dirname, process, Buffer, structuredClone, setTimeout, clearTimeout, URL, AbortController });
+  const before = await handlers.get('qishi:state:load')();
+  assert.equal(before.meals[0].calories, 400);
+  await handlers.get('qishi:state:save')(null, { health: { version: 1, preferences: {}, recovery: [], advice: [] }, bodyProfile: { weight: '65' } });
+  const saved = stores[0].readState();
+  assert.equal(saved.meals[0].calories, 400);
+  assert.equal(saved.events[0].id, 'old-event');
+  assert.equal(saved.workouts[0].exercises, 'legacy');
+  assert.equal(saved.ai.encryptedKey, old.ai.encryptedKey);
+  assert.deepEqual(JSON.parse(await fs.readFile(`${target}.pre-personal-os.bak`, 'utf8')), old);
+  assert.equal((await handlers.get('qishi:state:load')()).bodyProfile.weight, '65');
+  if (!path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) || !path.basename(root).startsWith('xike-health-store-')) throw new Error('Unsafe test cleanup');
+  for (const store of stores) store.close();
+  await fs.rm(root, { recursive: true, force: true });
+  console.log('PASS: legacy data preservation, additive health persistence, profile storage and pre-upgrade backup');
+})().catch((error) => { console.error(error); process.exitCode = 1; });

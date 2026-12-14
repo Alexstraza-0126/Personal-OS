@@ -1,0 +1,58 @@
+{
+  "name": "personal-os-collaboration-desktop",
+  "version": "1.25.0",
+  "description": "汐刻：带 AI 排程、课后任务、番茄钟、健身与自定义资料库的个人专注桌面应用",
+  "author": "Xike",
+  "private": true,
+  "packageManager": "pnpm@12.11.2",
+  "main": "desktop/main.cjs",
+  "build": {
+    "appId": "cn.qishi.collaboration",
+    "productName": "汐刻协作开发版",
+    "electronVersion": "43.3.0",
+    "asar": true,
+    "compression": "maximum",
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "npmRebuild": false,
+    "directories": {
+      "output": "../release",
+      "buildResources": "."
+    },
+    "files": [
+      "package.json",
+      {
+        "from": ".",
+        "to": "desktop",
+        "filter": ["main.cjs", "dev-data-directory.cjs", "personal-tools-bridge.cjs", "knowledge-bridge.cjs", "personal-os-store.cjs",
+          "calendar-domain.mjs", "task-domain.mjs", "course-metadata.mjs", "course-import/**/*",
+          "ai-defaults.json", "preload.cjs", "icon.png"]
+      },
+      {
+        "from": "../modules",
+        "to": "modules",
+        "filter": ["calendar/domain.mjs", "calendar/course-metadata.mjs", "calendar/import/domain.mjs", "tasks/domain.mjs",
+          "focus-review/main.cjs", "fitness/main.cjs", "nutrition/main.cjs", "knowledge/main/bridge.cjs", "knowledge/main.cjs", "knowledge/main/managed-materials.cjs"]
+      },
+      { "from": "../application/workflows/main", "to": "application/workflows/main", "filter": ["agenda-owner.cjs"] },
+      {
+        "from": "../desktop-dist",
+        "to": "desktop-dist"
+      }
+    ],
+    "win": {
+      "icon": "icon.png",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Xike-${version}-portable.${ext}"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+import type { ImportRequest, ImportPreview, ImportedCourse } from './types';
+import type { EventInput } from '../domain.mjs';
+import type { HolidayAnnotation } from '../../../lib/personal-os-model';
+export const DEFAULT_PERIOD_MAP: string;
+export function parseWeekList(input: string): number[];
+export function parseDay(input: unknown): number | null;
+export function parsePeriodRange(input: unknown): [number, number] | null;
+export function readPeriodMap(raw: string): { startPeriod: number; endPeriod: number; startTime: string; endTime: string }[];
+export function buildImportPreview(state: { courses?: ImportedCourse[]; events?: EventInput[]; annotations?: HolidayAnnotation[]; tasks?: { courseKey?: string }[]; materialCollections?: { courseKey?: string; id: string }[]; calendarRevision: number }, request: ImportRequest): Omit<ImportPreview, 'request' | 'fingerprint'>;
+export function importedCourseDate(course: ImportedCourse, week: number): string;

@@ -1,0 +1,38 @@
+.picker-dialog { max-width: 520px; }
+.picker-result { min-height: 112px; border-radius: 17px; background: var(--color-emphasis-bg); color: var(--color-emphasis-text); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; overflow: hidden; position: relative; }
+.picker-result::before { content: ''; position: absolute; width: 130px; height: 130px; border-radius: 50%; background: var(--color-emphasis-bg); transform: translate(-85px,-48px); }
+.picker-result span { position: relative; font-size: 25px; font-weight: 780; letter-spacing: -.03em; }
+.picker-result small { color: var(--color-emphasis-muted); font-size: 10px; }
+.picker-result.rolling span { animation: option-pop .18s ease infinite alternate; }
+@keyframes option-pop { to { transform: translateY(-3px) scale(1.04); filter: blur(.4px); } }
+.picker-options { display: flex; flex-wrap: wrap; gap: 7px; }
+.picker-options > span { border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 999px; padding: 6px 7px 6px 11px; color: var(--color-text); display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
+.picker-options button { border: 0; background: transparent; padding: 0; width: 17px; height: 17px; color: var(--color-text-secondary); display: grid; place-items: center; cursor: pointer; }
+.picker-options button:disabled { opacity: .2; cursor: not-allowed; }
+.picker-options svg { width: 12px; }
+.picker-add { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.picker-add input { height: 36px; }
+.milestone-form { display: grid; grid-template-columns: 1.4fr 1fr; gap: 9px; }
+.milestone-form > input:nth-child(3) { grid-column: 1 / -1; }
+.annual-check { display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 10px; }
+.milestone-form > button { justify-self: end; }
+.milestone-list { max-height: 260px; overflow: auto; display: flex; flex-direction: column; gap: 7px; }
+.milestone-list > div:not(.mini-empty) { min-height: 62px; border: 1px solid var(--color-border); background: var(--color-surface-alt); border-radius: 13px; padding: 9px 10px; display: grid; grid-template-columns: 48px 1fr auto; align-items: center; gap: 10px; }
+.milestone-list > div > span { display: flex; flex-direction: column; align-items: center; }
+.milestone-list > div > span b { color: var(--color-text-secondary); font-size: 14px; }
+.milestone-list > div > span small { color: var(--color-text-secondary); font-size: 8px; }
+.milestone-list p { margin: 0; display: flex; flex-direction: column; gap: 3px; }
+.milestone-list p strong { font-size: 11px; }
+.milestone-list p small { color: var(--color-text-secondary); font-size: 9px; }
+.milestone-list > div > button { width: 28px; height: 28px; border: 0; background: transparent; color: var(--color-text-secondary); display: grid; place-items: center; cursor: pointer; }
+.milestone-list > div > button svg { width: 15px; }
+.picker-result { background: linear-gradient(135deg,var(--color-emphasis-bg),var(--color-emphasis-bg)); }
+.picker-list-tabs { display: flex; gap: 7px; overflow-x: auto; padding: 2px 0 5px; }
+.picker-list-tabs button { flex: 0 0 auto; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-primary-text); border-radius: 999px; padding: 7px 12px; font-size: 12px; cursor: pointer; }
+.picker-list-tabs button.active { color: var(--color-on-primary); border-color: transparent; background: linear-gradient(135deg,var(--color-button-primary),var(--color-button-primary)); }
+.picker-new-list { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding-top: 11px; border-top: 1px dashed var(--color-border); }
+.picker-project-edit { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.picker-project-edit button { white-space: nowrap; }
+.picker-empty { min-height: 150px; }
+
+@media (max-width: 680px) { .milestone-form { grid-template-columns: 1fr; } }

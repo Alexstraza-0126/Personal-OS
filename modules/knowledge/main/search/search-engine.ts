@@ -1,0 +1,73 @@
+import { DatabaseSync } from 'node:sqlite';
+import type { KnowledgeCategory } from '../../contracts/classification/classification-types';
+import type { ParserType } from '../../contracts/parser/document-types';
+import { highlightRanges, normalizeSearchQuery } from './search-query';
+import type { KnowledgeSearchQuery, KnowledgeSearchResult } from '../../contracts/search/search-types';
+import { contentFingerprint, createLocator, fragmentFromSource } from '../citation/citation-fragment';
+import { ANALYSIS_VERSION, type DocumentCategory } from '../../contracts/analysis/analysis-types';
+
+/** Runs in a read-only Worker. A single read transaction keeps counts/results on one snapshot. */
+export function searchDocumentPages(filename: string, options: KnowledgeSearchQuery): KnowledgeSearchResult {
+  const request = normalizeSearchQuery(options);
+  const { query, category, folderId, limit, offset, terms, match } = request;
+  const empty = { query, limit, offset, hits: [], totalPages: 0, totalFiles: 0 };
+  if (!query && category === 'all' && !folderId) return empty;
+  const db = new DatabaseSync(filename, { readOnly: true });
+  try {
+    db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; BEGIN;');
+    const params: (string | number)[] = [], conditions = ["d.status='completed'",
+      'EXISTS(SELECT 1 FROM knowledge_file_locations current_location WHERE current_location.file_id=f.id)'];
+    if (match) { conditions.push('knowledge_page_search MATCH ?'); params.push(match); }
+    // Two-character Chinese terms use literal scans; longer terms also get a literal post-filter.
+    for (const term of terms) { conditions.push('instr(lower(p.content),lower(?))>0'); params.push(term); }
+    if (folderId) {
+      conditions.push('EXISTS(SELECT 1 FROM knowledge_file_locations l WHERE l.file_id=f.id AND l.folder_id=?)'); params.push(folderId);
+    }
+    const effectiveCategory = "COALESCE(o.category,r.category,CASE WHEN ap.status='completed' THEN ap.category END,json_extract(c.result_json,'$.category'))";
+    if (category === 'unclassified') conditions.push(`${effectiveCategory} IS NULL`);
+    else if (category === 'courseware') conditions.push(`${effectiveCategory} IN ('courseware','course_material','lecture_slide')`);
+    else if (category === 'notes' || category === 'note') conditions.push(`${effectiveCategory} IN ('notes','note')`);
+    else if (category === 'course_material') conditions.push(`${effectiveCategory} IN ('courseware','course_material')`);
+    else if (category !== 'all') { conditions.push(`${effectiveCategory}=?`); params.push(category); }
+    const from = `FROM knowledge_search_pages s
+      ${match ? 'JOIN knowledge_page_search ON knowledge_page_search.rowid=s.id' : ''}
+      JOIN knowledge_document_pages p ON p.id=s.page_id JOIN knowledge_documents d ON d.id=p.document_id
+      JOIN knowledge_files f ON f.hash=d.file_hash
+      LEFT JOIN knowledge_document_profile_overrides o ON o.file_hash=d.file_hash
+      LEFT JOIN knowledge_document_profiles ap ON ap.file_hash=d.file_hash AND ap.parser_version=d.parser_version AND ap.analysis_version='${ANALYSIS_VERSION}'
+      LEFT JOIN knowledge_classification_reviews r ON r.file_hash=d.file_hash
+      LEFT JOIN knowledge_classifications c ON c.id=(SELECT id FROM knowledge_classifications
+        WHERE file_hash=d.file_hash AND status='completed' ORDER BY requested_order DESC LIMIT 1)
+      WHERE ${conditions.join(' AND ')}`;
+    const totals = db.prepare(`SELECT COUNT(*) AS pages,COUNT(DISTINCT d.file_hash) AS files ${from}`).get(...params) as { pages: number; files: number };
+    // Only a bounded substring crosses the Worker boundary. SQL substr counts Unicode code points.
+    const start = terms.length ? 'max(1,instr(lower(p.content),lower(?))-60)' : '1';
+    const rows = db.prepare(`SELECT d.id AS document_id,d.file_hash,f.filename,f.path,d.title,d.parser_type,d.parser_version,p.page_number,
+      ${effectiveCategory} AS category,CASE WHEN o.category IS NOT NULL OR r.category IS NOT NULL THEN 'manual' WHEN (ap.status='completed' AND ap.category IS NOT NULL) OR c.id IS NOT NULL THEN 'ai' END AS category_source,
+      substr(p.content,${start},240) AS snippet,${start} AS snippet_start,length(p.content) AS content_length,
+      (SELECT COUNT(*) FROM knowledge_file_locations l WHERE l.file_id=f.id) AS location_count
+      ${from} ORDER BY ${match ? 'bm25(knowledge_page_search),' : ''} f.filename COLLATE NOCASE,d.file_hash,p.page_number LIMIT ? OFFSET ?`)
+      .all(...(terms.length ? [terms[0], terms[0]] : []), ...params, limit, offset) as {
+        document_id: string; file_hash: string; filename: string; path: string; title: string; parser_type: ParserType; parser_version: string;
+        page_number: number; category: KnowledgeCategory | DocumentCategory | null; category_source: 'manual' | 'ai' | null;
+        snippet: string; snippet_start: number; content_length: number; location_count: number;
+      }[];
+    const location = db.prepare(`SELECT path,filename FROM knowledge_file_locations WHERE file_id=? AND folder_id=? ORDER BY path_key LIMIT 1`);
+    const line = db.prepare(`SELECT 1+length(substr(content,1,?))-length(replace(substr(content,1,?),char(10),'')) AS start_line
+      FROM knowledge_document_pages WHERE document_id=? AND page_number=?`);
+    const hits = rows.map(row => {
+      const scoped = folderId ? location.get(`knowledge_${row.file_hash}`, folderId) as { path: string; filename: string } : null;
+      const startOffset = row.snippet_start - 1;
+      const startLine = row.parser_type === 'txt' || row.parser_type === 'markdown'
+        ? (line.get(startOffset, startOffset, row.document_id, row.page_number) as { start_line: number }).start_line : 1;
+      const source = { fileHash: row.file_hash, documentId: row.document_id, parserVersion: row.parser_version, pageNumber: row.page_number,
+        locator: createLocator(row.parser_type, startOffset, row.snippet, startLine), contentFingerprint: contentFingerprint(row.snippet) };
+      return { source, fragment: fragmentFromSource(source), fileHash: row.file_hash, filename: scoped?.filename ?? row.filename, path: scoped?.path ?? row.path,
+        title: row.title, parserType: row.parser_type, parserVersion: row.parser_version, pageNumber: row.page_number,
+        locationCount: row.location_count, category: row.category, categorySource: row.category_source,
+        snippet: row.snippet, highlights: highlightRanges(row.snippet, terms), before: row.snippet_start > 1,
+        after: row.snippet_start + Array.from(row.snippet).length - 1 < row.content_length };
+    });
+    db.exec('COMMIT'); return { query, limit, offset, hits, totalPages: totals.pages, totalFiles: totals.files };
+  } finally { db.close(); }
+}

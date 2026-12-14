@@ -1,0 +1,35 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const assert = require('node:assert/strict');
+const source = fs.readFileSync(require('node:path').join(__dirname, '../app/focus-wheel.tsx'), 'utf8');
+const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+const scope = { exports: {}, setTimeout, clearTimeout, window: { matchMedia: () => ({ matches: false }) }, require: (name) => name === 'react' ? {
+  useRef: (current) => ({ current }), useState: (value) => [value, () => {}], useEffect: () => {}, useLayoutEffect: () => {},
+} : { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) } };
+vm.runInNewContext(code, scope);
+let selected;
+const element = scope.exports.FocusWheel({ items: [0, 1, 2].map((id) => ({ id: String(id), title: '事项' })), index: 0, onSelect: (index) => { selected = index; }, onOpen: () => {} });
+const props = element.props;
+let captured = false;
+const node = { scrollTop: 0, setAttribute() {}, removeAttribute() {}, setPointerCapture() { captured = true; }, hasPointerCapture: () => captured, releasePointerCapture() { captured = false; }, scrollTo({ top }) { this.scrollTop = top; } };
+props.ref.current = node;
+const pointer = (y) => ({ pointerType: 'mouse', button: 0, pointerId: 1, clientY: y, currentTarget: node });
+props.onPointerDown(pointer(250));
+props.onPointerMove(pointer(246));
+assert.equal(node.scrollTop, 0, 'tiny movement stays a click');
+props.onPointerMove(pointer(100));
+assert.equal(node.scrollTop, 150, 'drag follows mouse distance');
+assert(captured);
+props.onPointerUp();
+assert.equal(selected, 1);
+assert.equal(node.scrollTop, 144, 'release snaps to row center');
+assert.equal(captured, false);
+let blocked = false;
+props.onClickCapture({ preventDefault() { blocked = true; }, stopPropagation() {} });
+assert(blocked, 'drag release does not open details');
+props.onPointerDown(pointer(100));
+props.onPointerLeave();
+props.onPointerMove(pointer(0));
+assert.equal(node.scrollTop, 144, 'leaving before drag clears pointer state');
+console.log('PASS: mouse drag threshold, capture, movement, snap, click suppression and pointer leave');

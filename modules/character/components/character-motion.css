@@ -1,0 +1,55 @@
+.character-motion-stage { position: relative; display: block; width: 100%; height: 100%; aspect-ratio: 1086 / 1448; min-height: 0; isolation: isolate; pointer-events: none; }
+.character-motion-layer { position: absolute; inset: 0; display: block; z-index: 1; pointer-events: none; }
+.character-motion-layer--current { z-index: 2; }
+.character-motion-layer--entering { animation: character-layer-enter var(--character-fade-duration, 200ms) ease-out both; }
+.character-motion-layer--outgoing { animation: character-layer-exit var(--character-fade-duration, 200ms) ease-out both; }
+.character-attention { display: block; width: 100%; height: 100%; transform-origin: center bottom; transition: transform 180ms ease-out; }
+[data-attention-level="1"] .character-attention { transform: translateY(-.8px) scale(1.003); }
+[data-attention-level="1"] { --ambient-attention: 1.2; }
+.character-wake, .character-motion, .character-click-response { display: block; width: 100%; height: 100%; transform-origin: center bottom; }
+.character-motion-stage .character-sprite, .character-outgoing-sprite { width: 100%; height: 100%; max-width: none; max-height: none; display: block; object-fit: contain; object-position: center bottom; user-select: none; pointer-events: none; animation: none; transform: none; transition: none; }
+.character-motion-stage .character-sprite--sleepy { opacity: .72; filter: saturate(.7); }
+.character-motion { animation-duration: var(--motion-duration); animation-timing-function: ease-in-out; animation-fill-mode: both; }
+.character-motion--idle, .character-motion--idle-morning, .character-motion--listening, .character-motion--speaking, .character-motion--shy { animation-name: character-motion-breathe; animation-iteration-count: infinite; }
+.character-motion--idle-evening { animation-name: character-motion-doze; animation-iteration-count: infinite; }
+.character-motion--thinking { animation-name: character-motion-think; animation-iteration-count: infinite; }
+.character-motion--thinking-waiting { animation-name: character-motion-think; animation-iteration-count: infinite; }
+.character-motion--thinking-reassuring { animation-name: character-motion-reassure; animation-iteration-count: infinite; }
+.character-motion--conversation-listening, .character-motion--conversation-answering, .character-motion--empathy { animation-name: character-motion-breathe; animation-iteration-count: infinite; }
+.character-motion--sleepy { animation-name: character-motion-doze; animation-iteration-count: infinite; }
+.character-motion--curious, .character-motion--happy, .character-motion--surprised { animation-name: character-motion-acknowledge; animation-iteration-count: 1; }
+.character-motion--celebrating { animation-name: character-motion-celebrate; animation-iteration-count: 1; }
+.character-wake { animation: character-motion-wake 240ms ease-out both; }
+.character-wake--inactive { animation: none; }
+[data-waking="true"] .character-motion--curious { animation-delay: 240ms; }
+[data-interaction-sequence="attention-curious"] .character-click-response { animation: character-motion-attend 180ms ease-out both; }
+[data-conversation-phase="listening"] .character-click-response { animation: character-listening-attend 260ms ease-out both; }
+[data-interaction-sequence="attention-curious"] .character-motion--curious { animation-delay: 180ms; }
+[data-waking="true"][data-interaction-sequence="attention-curious"] .character-click-response { animation-delay: 240ms; }
+[data-waking="true"][data-interaction-sequence="attention-curious"] .character-motion--curious { animation-delay: 420ms; }
+.character-ambient { position: absolute; z-index: 0; inset-inline: 0; bottom: 0; width: 100%; height: 48%; object-fit: fill; filter: blur(8px); opacity: .12; pointer-events: none; }
+.character-ambient--soft { animation: character-ambient-soft 8s ease-in-out infinite; }
+.character-ambient--focused { animation: character-ambient-focused 6s ease-in-out infinite; }
+@keyframes character-layer-enter { from { opacity: 0; transform: translateY(1px) scale(.997); } to { opacity: 1; transform: none; } }
+@keyframes character-layer-exit { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-.7px) scale(.999); } }
+@keyframes character-motion-breathe { 0%, 100% { transform: none; } 42% { transform: translateY(calc(var(--motion-lift) * var(--motion-amplitude, 1))) rotate(var(--motion-lean)) scale(var(--motion-scale)); } 74% { transform: translateY(-.4px) rotate(0deg) scale(1.001); } }
+@keyframes character-motion-think { 0%, 100% { transform: rotate(-.06deg); } 42% { transform: translateY(calc(var(--motion-lift) * var(--motion-amplitude, 1))) rotate(var(--motion-lean)) scale(var(--motion-scale)); } 75% { transform: translateY(-.8px) rotate(-.1deg); } }
+@keyframes character-motion-doze { 0%, 100% { transform: translateY(1px); } 50% { transform: translateY(calc(var(--motion-lift) * var(--motion-amplitude, 1))) rotate(var(--motion-lean)) scale(var(--motion-scale)); } }
+@keyframes character-motion-acknowledge { 0%, 100% { transform: none; } 35% { transform: translateY(calc(var(--motion-lift) * var(--motion-amplitude, 1))) rotate(var(--motion-lean)) scale(var(--motion-scale)); } 68% { transform: translateY(.4px); } }
+@keyframes character-motion-celebrate { 0%, 100% { transform: none; } 28% { transform: translateY(calc(var(--motion-lift) * var(--motion-amplitude, 1))) rotate(var(--motion-lean)) scale(var(--motion-scale)); } 58% { transform: translateY(.6px) rotate(-.1deg); } 78% { transform: translateY(-.7px); } }
+@keyframes character-motion-wake { from { opacity: .78; transform: translateY(1.8px) scale(.998); } to { opacity: 1; transform: none; } }
+@keyframes character-motion-attend { 0%, 100% { transform: none; } 60% { transform: translateY(-.6px) scale(1.003); } }
+@keyframes character-listening-attend { from { transform: none; } to { transform: translateY(-.6px) rotate(-.12deg) scale(1.002); } }
+@keyframes character-motion-reassure { 0%, 100% { transform: none; } 36% { transform: translateY(calc(var(--motion-lift) * var(--motion-amplitude, 1))) scale(var(--motion-scale)); } 68% { transform: rotate(var(--motion-lean)); } }
+@keyframes character-ambient-soft { 0%, 100% { opacity: calc(.1 * var(--ambient-attention, 1)); } 50% { opacity: calc(.15 * var(--ambient-attention, 1)); } }
+@keyframes character-ambient-focused { 0%, 100% { opacity: .12; } 50% { opacity: .19; } }
+@media (max-width: 940px) { .character-motion-stage { --motion-amplitude: .65; } }
+@media (prefers-reduced-motion: reduce) {
+  .character-motion, .character-wake, .character-ambient, .character-motion-layer { animation: none; transform: none; }
+  .character-motion-stage[data-interaction-sequence] .character-click-response,
+  .character-motion-stage[data-interaction-sequence] .character-motion { animation-delay: 0ms; }
+  .character-motion-stage[data-interaction-sequence] .character-click-response { animation: none; transform: none; }
+  .character-motion-stage[data-attention-level] .character-attention { transform: none; transition: none; }
+  .character-motion-layer--outgoing { opacity: 0; }
+  .character-motion-layer--current { opacity: 1; }
+}

@@ -1,0 +1,41 @@
+.qishi-dialog.course-import-dialog { width: min(1180px, calc(100vw - 32px)); max-width: 1180px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; gap: 14px; }
+.course-import-dialog > [data-slot="dialog-header"], .course-import-dialog > .import-footer { flex-shrink: 0; }
+.course-import-scroll { min-height: 0; overflow: auto; padding: 0 3px 12px; }
+.import-file-zone { display: flex; align-items: center; gap: 16px; padding: 22px; border: 1px dashed var(--border); border-radius: 16px; background: var(--muted); }
+.import-file-zone > div { flex: 1; }
+.import-file-zone p, .import-settings p, .import-final p { margin: 6px 0; font-size: 12px; }
+.import-file-zone small, .import-row-editor > small { color: var(--muted-foreground); font-size: 11px; }
+.import-settings, .import-progress, .import-final { margin-top: 14px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; }
+.import-settings summary { cursor: pointer; font-weight: 600; margin-bottom: 12px; }
+.import-config-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 10px 0; }
+.course-import-dialog label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.course-import-dialog textarea, .course-import-dialog select { color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: 9px; padding: 8px; max-width: 100%; width: 100%; }
+.course-import-dialog textarea { resize: vertical; min-height: 70px; }
+.course-import-dialog .import-check { flex-direction: row; align-items: center; gap: 8px; margin: 9px 0; }
+.import-check input { accent-color: var(--primary); }
+.import-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 15px 0 10px; }
+.import-heading > label { min-width: 150px; }
+.import-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; min-height: 180px; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+.import-week section { min-width: 0; border-right: 1px solid var(--border); padding-right: 5px; }
+.import-week section:last-child { border: 0; }
+.import-week h4 { text-align: center; font-size: 12px; margin: 4px 0 12px; }
+.import-course { display: flex; flex-direction: column; width: 100%; text-align: left; gap: 4px; padding: 10px 7px; margin-bottom: 6px; border-radius: 9px; border: 1px solid var(--border); background: var(--muted); overflow-wrap: anywhere; }
+.import-course strong { font-size: 12px; }.import-course span, .import-course small, .import-course em { font-size: 10px; font-style: normal; }
+.import-course.chosen, .import-row-list button.chosen { outline: 2px solid var(--primary); outline-offset: -2px; }
+.import-course.issue { border-color: #b45309; background: color-mix(in srgb, #f59e0b 12%, var(--background)); }
+.import-course.excluded { opacity: .5; }
+.import-edit-layout { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(0, 2fr); gap: 14px; margin-top: 15px; }
+.import-row-list { max-height: 410px; overflow: auto; border: 1px solid var(--border); border-radius: 12px; padding: 6px; }
+.import-row-list button { display: flex; flex-direction: column; gap: 5px; text-align: left; width: 100%; padding: 12px; border-radius: 9px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.import-row-list b { font-size: 12px; }.import-row-list small { font-size: 10px; color: var(--muted-foreground); }
+.import-row-editor { padding: 14px; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.import-row-editor .import-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.import-row-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+.import-error, .import-row-list .import-error { color: #b45309; font-size: 12px; }
+.import-ai { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); }
+.import-final > div { border-top: 1px solid var(--border); padding: 9px 0; }
+.import-final h3 { margin: 0 0 8px; }.import-final ul, .import-progress ul { list-style: disc; padding-left: 18px; font-size: 12px; }
+.import-progress strong { display: flex; align-items: center; gap: 8px; }
+.import-footer { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
+.import-footer span { flex: 1; color: var(--muted-foreground); font-size: 11px; }
+@media (max-width: 900px) { .import-file-zone { flex-wrap: wrap; }.import-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.import-week { min-width: 700px; }.import-edit-layout { grid-template-columns: 190px minmax(0, 1fr); }.import-footer { flex-wrap: wrap; }.import-footer span { display: none; } }

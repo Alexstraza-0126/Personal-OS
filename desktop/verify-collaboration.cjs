@@ -1,0 +1,17 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { configureDeveloperDataDirectory } = require('./dev-data-directory.cjs');
+const directory = path.join(__dirname, '../work/collaboration');
+fs.mkdirSync(directory, { recursive: true });
+const appData = fs.mkdtempSync(path.join(directory, 'blank-'));
+const paths = { appData, userData: path.join(appData, 'unrelated') };
+const app = { getPath: key => paths[key], setPath: (key, value) => { paths[key] = value; } };
+const first = configureDeveloperDataDirectory(app, path.join(directory, 'first'));
+fs.writeFileSync(path.join(first, 'synthetic.txt'), 'fixture');
+const second = configureDeveloperDataDirectory(app, path.join(directory, 'second'));
+assert.deepEqual(fs.readdirSync(second), []);
+assert.equal(fs.readFileSync(path.join(first, 'synthetic.txt'), 'utf8'), 'fixture');
+assert.equal(fs.existsSync(path.join(appData, 'unrelated')), false);
+assert.equal(new Set([paths.userData, paths.sessionData, paths.documents]).size, 3);
+console.log('PASS: independent development data, session and managed roots');
