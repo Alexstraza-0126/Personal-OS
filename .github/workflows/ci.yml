@@ -22,4 +22,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm module:check
       - run: pnpm test
+        # Avoid short Windows profile aliases in strict managed-path checks.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - run: pnpm desktop:renderer
