@@ -38,6 +38,7 @@ require(${JSON.stringify(path.join(__dirname, 'main.cjs'))});`);
     child.stderr?.on('data', chunk => { logs += chunk; });
     page = await application.firstWindow();
     page.setDefaultTimeout(25000);
+    const testDate = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     await page.clock.setFixedTime(new Date(`${testDate}T06:00:00+08:00`));
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.waitForFunction(() => Boolean(window.qishiDesktop?.courseImport));
