@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "资料详情" as p1
+participant "索引管理器" as p2
+participant "解析线程" as p3
+participant "资料数据库" as p4
+p0 -> p1: 选定页码并启动本地识别
+p1 -> p2: 按文件哈希和页码请求
+p2 -> p3: 校验原件并识别无文字层的页面
+p3 -> p1: 交付待核对文本
+p0 -> p1: 确认采用或丢弃
+p2 -> p4: 版本匹配时事务更新正文和索引
+@enduml
