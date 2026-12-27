@@ -1,6 +1,7 @@
 /* oxlint-disable jsx-a11y/label-has-associated-control, jsx-a11y/no-autofocus -- Form labels wrap custom input components; modal autofocus is intentional. */
 'use client';
 
+import { backupImpact } from './backup-impact';
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type SubmitEvent } from 'react';
 import { compareMaterialNames, matchesMaterialName, sortMaterials, type MaterialSort } from '@/modules/knowledge';
 import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
@@ -230,12 +231,13 @@ const localAiDefault: AiConfig = { endpoint: '', apiKey: '', model: aiDefaults.m
 const savedStudyContext: { title: string; detail: string; tag: string }[] = [];
 
 
-function parseBackup(raw: unknown): QishiBackup {
+function parseBackup(raw: unknown, fields: Set<string>): QishiBackup {
   const value = typeof raw === 'string'
     ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''))
     : raw;
   if (!value || typeof value !== 'object' || (value as { schema?: unknown }).schema !== 'qishi.schedule') throw new Error('不是有效的汐刻日程数据');
   validateBackupEntities(value);
+  for (const name of Object.keys(value)) fields.add(name);
   const data = value as Partial<QishiBackup>;
   if (!Array.isArray(data.events) || !Array.isArray(data.courses) || !Array.isArray(data.milestones) || !Array.isArray(data.picker)) throw new Error('数据缺少必要字段');
   if (JSON.stringify(value).length > 2_000_000) throw new Error('数据文件过大');
@@ -355,6 +357,7 @@ export default function Home() {
   const [aiSchedulingTaskId, setAiSchedulingTaskId] = useState<string | null>(null);
   const [nutritionGoals, setNutritionGoals] = useState<NutritionGoals>(defaultNutritionGoals);
   const [importText, setImportText] = useState('');
+  const [backupFields, setBackupFields] = useState(new Set<string>());
   const [pendingImport, setPendingImport] = useState<QishiBackup | null>(null);
   const [importBusy, setImportBusy] = useState(false);
   const backupImportLock = useRef(false);
@@ -1314,9 +1317,11 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
 
   const prepareBackup = (raw: unknown) => {
     if (materialImportLock.current) throw new Error('资料库正在处理，请完成后重新导入备份');
-    const data = parseBackup(raw);
+    const fields = new Set<string>();
+    const data = parseBackup(raw, fields);
     assertCoursesUnchanged(courseEntries, data.courses);
     backupToolsBasis.current = tools.snapshot;
+    setBackupFields(fields);
     setPendingImport(data);
     return data;
   };
@@ -2151,7 +2156,16 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           <DialogHeader><div className="detail-icon ai"><Download /></div><DialogTitle>导入、导出与备份</DialogTitle><DialogDescription>日程 JSON 用于旧版兼容导入；Personal OS 数据库备份包含任务、日程、假期标注及修改记录、专注会话和复盘，资料文件需单独备份。</DialogDescription></DialogHeader>
           <div className="data-actions"><button onClick={() => void exportSchedule()}><Download /><span><b>导出兼容日程</b><small>旧版 JSON，不含假期标注、专注会话和复盘</small></span></button><button onClick={() => void importScheduleFile()}><Upload /><span><b>从文件导入</b><small>选择汐刻 JSON 文件</small></span></button><button onClick={() => void backupSchedule()}><Archive /><span><b>兼容格式备份</b><small>保存到“文档/汐刻备份”</small></span></button><button onClick={() => void backupPersonalOs()}><Download /><span><b>备份 Personal OS 数据库</b><small>包含假期修改记录、执行记录与复盘</small></span></button></div>
           <label className="import-code">粘贴旧版日程备份 JSON<Textarea value={importText} onChange={(e) => { setImportText(e.target.value); setPendingImport(null); }} placeholder={'支持 schema 为 qishi.schedule 的备份。粘贴后先校验预览；原课程记录必须保持一致。'} /></label>
-          {pendingImport && <section className="import-preview"><strong>导入预览</strong><p>课程 {pendingImport.courses.length} · 日程 {pendingImport.events.length} · 待办 {pendingImport.tasks.length} · 训练 {pendingImport.workouts.length} · 饮食 {pendingImport.meals.length} · 重要日 {pendingImport.milestones.length}</p><small>确认后将先自动备份当前数据，再替换上述业务记录。资料文件不会被删除；同 ID 的资料分类会采用导入内容。</small></section>}
+          {pendingImport && <section className="import-preview">
+            <strong>导入预览 · 当前 → 导入后</strong>
+            <ul>{backupImpact(makeBackup(), pendingImport, backupFields).map(row =>
+              <li key={row.name}>{row.name} {row.current} → {row.after}（{row.action}）
+                {row.clearing && <strong>⚠ 将清空</strong>}
+              </li>)}</ul>
+            <p>{[['nutritionGoals', '营养目标'], ['health', '健康偏好'], ['bodyProfile', '身体资料']].map(([key, label]) =>
+              label + (backupFields.has(key) ? '将替换' : '缺失，将重置为默认值')).join(' · ')}</p>
+            <small>确认后先备份再导入。资料文件、假期标注、专注会话和每日复盘保留。旧版单名单会转换为抽取项目并补齐默认项目。</small>
+          </section>}
           <div className="data-hint"><Sparkles /><span><b>让 AI 帮你安排</b><small>直接说出需求，在可编辑卡片中核对日期和时间，再确认保存。</small></span><button onClick={() => openAiWithPrompt('我想安排接下来的日程，请先了解我的需求，再生成可编辑的草案。')}>打开 AI</button></div>
           <DialogFooter><Button variant="outline" disabled={importBusy} onClick={() => { setPendingImport(null); setModal(null); }}>关闭</Button>{pendingImport ? <Button disabled={importBusy} onClick={() => void applyBackup(pendingImport).catch((error) => showNotice(error instanceof Error ? error.message : '导入失败，原数据未修改'))}>{importBusy ? <LoaderCircle className="spin" /> : <Upload />}{importBusy ? '正在备份并导入' : '确认导入'}</Button> : <Button disabled={!importText.trim()} onClick={() => { try { prepareBackup(importText); showNotice('数据校验通过，请核对预览'); } catch (error) { showNotice(error instanceof Error ? error.message : '导入失败：请检查 JSON 格式'); } }}><Upload />校验并预览</Button>}</DialogFooter>
         </DialogContent>}

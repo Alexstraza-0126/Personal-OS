@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const { backupImpact } = require('../app/backup-impact.ts');
+const empty = { courses: [], events: [], tasks: [], workouts: [], meals: [], milestones: [], reviews: [], picker: [], materialCollections: [] };
+const before = { ...empty, tasks: [1], meals: [1], materialCollections: [{ id: 'a' }, { id: 'b' }] };
+const fields = new Set(['courses', 'events', 'milestones', 'picker']);
+const preview = backupImpact(before, empty, fields);
+assert.deepEqual(preview.filter(r => r.clearing).map(r => r.name), ['待办', '饮食']);
+assert.match(preview.find(r => r.name === '饮食').action, /缺失/);
+assert.equal(preview.at(-1).after, 2);
+fields.add('materialCollections');
+const merged = backupImpact(before, { ...empty, materialCollections: [{ id: 'b' }, { id: 'c' }] }, fields);
+assert.equal(merged.at(-1).after, 3);
+assert.equal(before.materialCollections.length, 2);
