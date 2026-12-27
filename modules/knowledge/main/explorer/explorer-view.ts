@@ -2,7 +2,7 @@ import path from 'node:path';
 import { knowledgeFileType, type KnowledgeFile, type KnowledgeFolder } from '../../contracts/knowledge-types';
 import { associateCourse, metadataHints, normalizeCourseName } from '../analysis/course-association';
 import { isDocumentCategory, type DocumentCategory, type KnowledgeCourse } from '../../contracts/analysis/analysis-types';
-import { CURRENT_PARSER_VERSION } from '../../contracts/parser/document-types';
+import { currentParser } from '../../contracts/parser/document-types';
 import type { ExplorerSnapshot } from './explorer-store';
 import type { ExplorerFile } from '../../contracts/explorer/explorer-types';
 import { explorerSource } from './explorer-metadata';
@@ -35,7 +35,7 @@ export function explorerView(node: ExplorerSnapshot, folders: KnowledgeFolder[],
   return { folderId: node.folderId, key: node.key, parentKey: node.parentKey, path: node.path, name: node.name, kind: node.kind, hash: node.hash, extension: node.extension,
     size: node.size, modifiedAt: node.modifiedAt, missing: node.missing, recognizedHash: node.recognizedHash, category, categorySource: manual ? 'user' : node.cachedCategory ? 'ai' : 'rule', course,
     status: node.missing ? 'missing' : knowledgeFileType(node.extension) === 'unknown' ? 'unsupported' : node.documentStatus === 'failed' ? 'failed'
-      : node.documentStatus === 'completed' && node.parserVersion === CURRENT_PARSER_VERSION ? 'ready' : node.documentStatus === 'processing' || node.documentStatus === 'pending' ? 'processing' : 'pending',
+      : node.documentStatus === 'completed' && currentParser(node.parserVersion) ? 'ready' : node.documentStatus === 'processing' || node.documentStatus === 'pending' ? 'processing' : 'pending',
     assignmentCount: node.assignmentCount, hasAssignment: node.hasAssignment, assignmentLocations: [],
     source: explorerSource({ folderId: node.folderId, path: node.path, course }, folders.find(folder => folder.id === node.folderId)!),
     needsReview: reviewReasons.length > 0, reviewReasons, confidence: node.confidence };

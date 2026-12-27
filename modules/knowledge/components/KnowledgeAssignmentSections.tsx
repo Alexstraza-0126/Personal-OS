@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import type { KnowledgeDesktopApi, KnowledgeFile } from '../contracts/knowledge-types';
-import { CURRENT_PARSER_VERSION } from '../contracts/parser/document-types';
+import { currentParser } from '../contracts/parser/document-types';
 import type { AssignmentSection } from '../contracts/assignment/assignment-types';
 import { AssignmentTaskButton } from './AssignmentTaskButton';
 import type { AssignmentTaskActions } from '../contracts/tasks/assignment-task-types';
@@ -17,7 +17,7 @@ function range(section: AssignmentSection, file: KnowledgeFile) {
 }
 export function KnowledgeAssignmentSections({ file, api, busy, run, taskActions }: { file: KnowledgeFile; api: KnowledgeDesktopApi; busy: boolean; run: (operation: () => Promise<string>) => Promise<void>;taskActions?:AssignmentTaskActions }) {
   const sections = file.assignmentSections ?? [], visible = sections.filter(section => section.status !== 'rejected' && section.status !== 'invalid');
-  const parsed = file.document?.status === 'completed' && file.document.parserVersion === CURRENT_PARSER_VERSION;
+  const parsed = file.document?.status === 'completed' && currentParser(file.document.parserVersion);
   const documentId = `document_${file.hash}`;
   const confirmed = visible.find(section => section.status === 'confirmed' && section.sectionType === 'assignment') ?? visible.find(section => section.status === 'confirmed');
   return <section className="knowledge-assignment-sections" aria-label={`${file.filename}的作业区域`}>

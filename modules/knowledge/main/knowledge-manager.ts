@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { KnowledgeDatabase } from './knowledge-database';
 import { resolveKnowledgeFolder, scanKnowledgeFolder } from './knowledge-indexer';
 import { knowledgeFileType, type KnowledgeFileQuery } from '../contracts/knowledge-types';
+import { recognizePage } from './parser/ocr-preview';
 import { ParserQueue } from './parser/parser-queue';
 import { createWorkerExecutor } from './parser/worker-executor';
 import type { DocumentExecutor, ParserFile } from '../contracts/parser/document-types';
@@ -21,7 +22,7 @@ import { createDocumentAnalyzer } from './analysis/document-analyzer';
 import { normalizeCourses } from './analysis/course-association';
 import { AnalysisError, type AnalysisBatchRequest, type AnalysisBatchResult, type DocumentAnalyzer, type DocumentCategory, type KnowledgeCourse } from '../contracts/analysis/analysis-types';
 import type { AssignmentSection } from '../contracts/assignment/assignment-types';
-import { CURRENT_PARSER_VERSION } from '../contracts/parser/document-types';
+import { currentParser } from '../contracts/parser/document-types';
 import { verifyCitationSource } from './citation/citation-source';
 import { explorerView } from './explorer/explorer-view';
 import { assignmentLocation } from './explorer/explorer-metadata';
@@ -54,6 +55,7 @@ export class KnowledgeManager {
     classificationProvider?: ClassificationProvider; classificationTimeoutMs?: number;
     searchWorkerPath?: string; searchTimeoutMs?: number; getCourses?: () => Promise<unknown>;
     documentAnalyzer?: DocumentAnalyzer; analysisFetch?: typeof fetch; analysisTimeoutMs?: number } = {}) {
+    this.workerPath = options.parserWorkerPath;
     this.database = new KnowledgeDatabase(filename);
     this.parserQueue = new ParserQueue(this.database.documents, hash => this.parserFile(hash),
       options.executeDocument ?? createWorkerExecutor(options.parserWorkerPath));
@@ -127,7 +129,7 @@ export class KnowledgeManager {
         try {
           const file = this.database.getFile(node.hash!); if (!file) continue;
           const status = this.database.documents.getStatus(file.hash);
-          const needsParse = !status || status.status !== 'failed' && status.parserVersion !== CURRENT_PARSER_VERSION;
+          const needsParse = !status || status.status !== 'failed' && !currentParser(status.parserVersion);
           if (needsParse) this.parserQueue.enqueueParse(file.hash);
           await this.parserQueue.whenIdle();
           if (this.closed) break;
@@ -224,6 +226,48 @@ export class KnowledgeManager {
       assignmentSections: this.database.assignments.getAssignmentSections(`document_${file.hash}`) })) };
   }
   searchFiles(query: string, options?: Omit<KnowledgeFileQuery, 'query'>) { return this.listFiles({ ...options, query }); }
+  private readonly workerPath?: string;
+  private ocr?: { token: string; controller: AbortController };
+  private preview?: { token: string; text: string; hash: string; page: number; version: string; expires: number };
+
+  async previewPdfPage(hash: string, page: number, token: string) {
+    if (this.closed || this.ocr) throw new Error('本地识别暂不可用或正在处理其他页面');
+    if (typeof token !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(token)) throw new Error('请求编号无效');
+    const target = this.database.documents.ocrTarget(hash, page);
+    const file = this.parserFile(hash);
+    if (!file) throw new Error('原文件未收录');
+    this.preview = undefined;
+    const controller = new AbortController();
+    this.ocr = { token, controller };
+    try {
+      const text = await recognizePage(this.workerPath, file, page, controller.signal);
+      if (this.closed || controller.signal.aborted) throw new Error('已取消识别');
+      this.preview = { hash, page, token, text, version: target.version, expires: Date.now() + 600000 };
+      return { text, page, token };
+    } finally { this.ocr = undefined; }
+  }
+
+  cancelPdfPage(token: string) {
+    if (this.ocr?.token === token) this.ocr.controller.abort();
+    if (this.preview?.token === token) this.preview = undefined;
+  }
+
+  acceptPdfPage(token: string) {
+    return this.enqueue(async () => {
+      const draft = this.preview;
+      if (!draft || draft.token !== token || Date.now() >= draft.expires) throw new Error('识别预览已失效');
+      const file = this.database.getFile(draft.hash);
+      if (!file) throw new Error('原文件未收录');
+      const source = await verifyCitationSource(file, this.database.listFolders());
+      if (source.status !== 'valid') throw new Error(source.reason);
+      if (this.closed || this.preview !== draft || Date.now() >= draft.expires) throw new Error('识别预览已失效');
+      const version = this.database.documents.applyOcr(draft.hash, draft.page, draft.version, draft.text);
+      this.preview = undefined;
+      this.accessRevision = randomUUID();
+      return version;
+    });
+  }
+
   parseFile(fileHash: string) {
     if (this.closed) throw new Error('资料索引服务已关闭');
     return this.parserQueue.enqueueParse(fileHash);
@@ -347,6 +391,8 @@ export class KnowledgeManager {
   close(): Promise<void> {
     if (this.closing) return this.closing;
     this.closed = true;
+    this.ocr?.controller.abort();
+    this.preview = undefined;
     this.closing = Promise.all([this.queue.catch(() => {}), this.recognition.catch(() => {}), this.parserQueue.close(), this.classificationQueue.close(), this.searchService.close(), this.analysisQueue.close()]).then(() => this.database.close());
     return this.closing;
   }

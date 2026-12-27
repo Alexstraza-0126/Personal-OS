@@ -9,7 +9,7 @@ import { parsePptx } from './pptx-parser';
 import { DocumentParserError, PARSER_LIMITS, parserType, validateDocument, type DocumentContent, type ParserFile, type ParserOptions } from '../../contracts/parser/document-types';
 
 /** Read registered locations only, with immutable bytes checked against the index identity. */
-async function readSource(file: ParserFile): Promise<{ data: Uint8Array; extension: string }> {
+export async function readSource(file: ParserFile): Promise<{ data: Uint8Array; extension: string }> {
   let lastError: unknown;
   for (const location of file.locations) {
     try {

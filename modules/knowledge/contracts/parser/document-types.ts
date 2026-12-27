@@ -65,3 +65,9 @@ export function validateDocument(content: DocumentContent, expectedHash: string)
   }
 }
 export const CURRENT_PARSER_VERSION = 'document-parser-v1';
+
+export function currentParser(version?: string | null) {
+  return version === CURRENT_PARSER_VERSION ||
+    !!version && version.startsWith(CURRENT_PARSER_VERSION + '+ocr1-') &&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(version.slice(CURRENT_PARSER_VERSION.length + 6));
+}

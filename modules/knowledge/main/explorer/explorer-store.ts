@@ -60,12 +60,13 @@ export class ExplorerStore {
       o.category AS manual_category,o.course_name AS manual_course,r.category AS legacy_category,
       COALESCE(s.n,0) AS assignment_count,COALESCE(s.has_assignment,0) AS has_assignment
       FROM knowledge_explorer_nodes n LEFT JOIN knowledge_documents d ON d.file_hash=n.file_hash
-      LEFT JOIN knowledge_document_profiles p ON p.file_hash=n.file_hash AND p.parser_version=d.parser_version AND p.parser_version=? AND p.analysis_version=? AND p.status='completed'
+      LEFT JOIN knowledge_document_profiles p ON p.file_hash=n.file_hash AND p.parser_version=d.parser_version AND (p.parser_version=? OR p.parser_version GLOB ?) AND p.analysis_version=? AND p.status='completed'
       LEFT JOIN knowledge_document_profile_overrides o ON o.file_hash=n.file_hash
       LEFT JOIN knowledge_classification_reviews r ON r.file_hash=n.file_hash
       LEFT JOIN (SELECT file_hash,source_parser_version,count(*) AS n,max(section_type='assignment') AS has_assignment FROM knowledge_assignment_sections
-        WHERE status IN ('candidate','confirmed') GROUP BY file_hash,source_parser_version) s ON s.file_hash=n.file_hash AND s.source_parser_version=d.parser_version AND d.parser_version=?
-      WHERE n.folder_id=?`).all(Number(includeTitles), CURRENT_PARSER_VERSION, ANALYSIS_VERSION, CURRENT_PARSER_VERSION, folderId) as
+        WHERE status IN ('candidate','confirmed') GROUP BY file_hash,source_parser_version) s ON s.file_hash=n.file_hash AND s.source_parser_version=d.parser_version AND (d.parser_version=? OR d.parser_version GLOB ?)
+      WHERE n.folder_id=?`).all(Number(includeTitles), CURRENT_PARSER_VERSION, CURRENT_PARSER_VERSION + '+ocr1-*',
+        ANALYSIS_VERSION, CURRENT_PARSER_VERSION, CURRENT_PARSER_VERSION + '+ocr1-*', folderId) as
       (Row & { document_title: string | null; document_status: string | null; parser_version: string | null; cached_category: string | null; cached_course: string | null; confidence: number | null; manual_category: string | null; manual_course: string | null; legacy_category: string | null; hints_json: string | null; assignment_count: number; has_assignment: number })[];
     return rows.map(row => ({ ...node(row), documentTitle: row.document_title, cachedCategory: row.cached_category, manualCategory: row.manual_category, legacyCategory: row.legacy_category,
       cachedCourse: row.cached_course, manualCourse: row.manual_course, confidence: row.confidence, contentCourses: row.hints_json ? JSON.parse(row.hints_json).contentCourses ?? [] : [],

@@ -9,7 +9,7 @@ import { KnowledgeSearch } from './KnowledgeSearch';
 import { KnowledgeDocumentProfile } from './KnowledgeDocumentProfile';
 import { KnowledgeAssignmentSections } from './KnowledgeAssignmentSections';
 import type { KnowledgeCourse } from '../contracts/analysis/analysis-types';
-import { CURRENT_PARSER_VERSION } from '../contracts/parser/document-types';
+import { currentParser } from '../contracts/parser/document-types';
 import './knowledge-settings.css';
 import { KnowledgeExplorer } from './KnowledgeExplorer';
 import type { AssignmentTaskActions } from '../contracts/tasks/assignment-task-types';
@@ -93,7 +93,7 @@ function KnowledgeAdvancedSettings({ api, taskActions }: { api?: KnowledgeDeskto
       })}>{busy ? '正在处理…' : '添加资料目录'}</Button></header>
     <div className="knowledge-summary"><strong>0 MB 复制空间</strong><span>支持 PDF、DOCX、PPTX、TXT、MD · 手动扫描子目录</span></div>
     <p className="knowledge-help">相同内容只计为一个文件；不同路径仍会保留。移除目录只移除索引，原文件不受影响。暂停目录保留上次索引。</p>
-    <p className="knowledge-help">点击“解析文本”后保存页文本，列表仅显示状态和页数。DOCX、TXT、MD 按一个逻辑文本页提取；扫描图片 PDF 暂不识别文字。</p>
+    <p className="knowledge-help">点击“解析文本”后保存页文本，列表仅显示状态和页数。DOCX、TXT、MD 按一个逻辑文本页提取；扫描图片 PDF 可在文件详情按页启动本地 OCR。</p>
     <p className="knowledge-analysis-disclosure">AI 文档分析按需运行，发送文件名、有限目录名、标题、匹配的课程名称和最多 8 页的文字片段（9,600 字符）；
       仅在判断不确定时补充至最多 12 页（14,400 字符），每次操作最多两轮。接口：{analyzer.configured ? `${analyzer.service}，模型 ${analyzer.model}` : '尚未配置'}。
       扫描、解析不会自动发送；相同内容与解析/分析版本复用缓存，更换模型需主动“重新分析”。</p>
@@ -140,8 +140,8 @@ function KnowledgeAdvancedSettings({ api, taskActions }: { api?: KnowledgeDeskto
       <strong>{file.filename}</strong><span>{file.extension.toUpperCase()} · {(file.size / 1024).toFixed(1)} KB</span>
       <div className="knowledge-parse-row"><span className={`knowledge-parse-status ${file.document?.status || 'unparsed'}`}>
         {parseLabel(file.document)}{file.document?.status === 'completed' && ` · ${pageLabel(file.document)}`}</span>
-        {file.document?.status === 'completed' && file.document.parserVersion !== CURRENT_PARSER_VERSION && <span className="knowledge-parse-error">解析版本已更新，请重新解析。</span>}
-        {(file.document?.status !== 'completed' || file.document.parserVersion !== CURRENT_PARSER_VERSION) && <Button size="sm" variant="outline"
+        {file.document?.status === 'completed' && !currentParser(file.document.parserVersion) && <span className="knowledge-parse-error">解析版本已更新，请重新解析。</span>}
+        {(file.document?.status !== 'completed' || !currentParser(file.document.parserVersion)) && <Button size="sm" variant="outline"
           disabled={busy || file.document?.status === 'pending' || file.document?.status === 'processing'}
           onClick={() => void run(async () => { await api.parseFile(file.hash); return '文档已加入解析队列。'; })}>
           {file.document?.status === 'failed' ? '重试解析' : '解析文本'}</Button>}

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { CURRENT_PARSER_VERSION, type ParserType } from '../../contracts/parser/document-types';
+import { currentParser, type ParserType } from '../../contracts/parser/document-types';
 import { ANALYSIS_VERSION } from '../../contracts/analysis/analysis-types';
 import { contentFingerprint, createLocator } from '../citation/citation-fragment';
 import { MAX_FRAGMENT_CHARACTERS, type KnowledgeCitationSource } from '../../contracts/citation/citation-types';
@@ -49,7 +49,7 @@ export class AssignmentSectionDetector {
   private input(id: string): { doc: Document; input: AssignmentDetectionInput } {
     const doc = this.document(id);
     if (!doc || doc.status !== 'completed' || !this.active(doc.file_hash)) throw new Error('请先解析当前索引中的文件');
-    if (doc.parser_version !== CURRENT_PARSER_VERSION) throw new Error('解析版本已更新，请先重新解析');
+    if (!currentParser(doc.parser_version)) throw new Error('解析版本已更新，请先重新解析');
     const profile = this.db.prepare(`SELECT candidate_pages_json,has_assignment,has_exercises,has_solution FROM knowledge_document_profiles
       WHERE file_hash=? AND parser_version=? AND analysis_version=? AND status='completed'`).get(doc.file_hash, doc.parser_version, ANALYSIS_VERSION) as
       { candidate_pages_json: string; has_assignment: number; has_exercises: number; has_solution: number } | undefined;
@@ -95,7 +95,7 @@ export class AssignmentSectionDetector {
     const doc = this.document(saved.documentId);
     if (!doc || doc.status !== 'completed') return invalid('missing_document', '文档没有可用解析结果');
     if (doc.file_hash !== saved.fileHash) return invalid('invalid_file_changed', '文档身份已变化');
-    if (doc.parser_version !== saved.sourceParserVersion || saved.sourceParserVersion !== CURRENT_PARSER_VERSION) return invalid('invalid_parser_version', '解析版本已变化');
+    if (doc.parser_version !== saved.sourceParserVersion || !currentParser(saved.sourceParserVersion)) return invalid('invalid_parser_version', '解析版本已变化');
     const ranges = saved.locator.ranges;
     if (saved.locator.version !== 1 || !ranges.length || ranges.length > 2000 || saved.pageStart !== Math.min(...ranges.map(range => range.pageNumber)) || saved.pageEnd !== Math.max(...ranges.map(range => range.pageNumber))) return invalid('invalid_location', '区域范围无效');
     const read = this.db.prepare('SELECT substr(content,?,?) AS text,length(content) AS size,substr(content,1,?) AS prefix FROM knowledge_document_pages WHERE document_id=? AND page_number=?');

@@ -25,6 +25,7 @@ export interface KnowledgeSearchHit {
   pageNumber: number;
   category: KnowledgeCategory | DocumentCategory | null;
   categorySource: 'manual' | 'ai' | null;
+  localOcr?: boolean;
   snippet: string;
   highlights: { start: number; end: number }[];
   before: boolean;

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { CURRENT_PARSER_VERSION, type ParserType } from '../../contracts/parser/document-types';
+import { currentParser, type ParserType } from '../../contracts/parser/document-types';
 import { contentFingerprint, createLocator, fragmentFromSource, isCitationSource } from './citation-fragment';
 import type { CitationResolution, KnowledgeCitation, KnowledgeCitationSource } from '../../contracts/citation/citation-types';
 
@@ -55,7 +55,7 @@ export class CitationStore {
       { file_hash: string; parser_version: string; parser_type: ParserType; status: string } | undefined;
     if (!row || row.status !== 'completed') return invalid('missing_document', '文档尚无可用解析结果');
     if (row.file_hash !== source.fileHash) return invalid('invalid_file_changed', '文档身份与引用不一致');
-    if (row.parser_version !== source.parserVersion || source.parserVersion !== CURRENT_PARSER_VERSION) return invalid('invalid_parser_version', '解析版本已变化，请重新解析并创建引用');
+    if (row.parser_version !== source.parserVersion || !currentParser(source.parserVersion)) return invalid('invalid_parser_version', '解析版本已变化，请重新解析并创建引用');
     const page = this.db.prepare(`SELECT substr(content,?,?) AS text,length(content) AS length,
       1+length(substr(content,1,?))-length(replace(substr(content,1,?),char(10),'')) AS start_line
       FROM knowledge_document_pages WHERE document_id=? AND page_number=?`)

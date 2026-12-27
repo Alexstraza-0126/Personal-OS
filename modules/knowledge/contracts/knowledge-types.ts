@@ -79,6 +79,9 @@ export interface KnowledgeDesktopApi {
   listFolders(): Promise<KnowledgeFolder[]>;
   listFiles(options?: KnowledgeFileQuery): Promise<KnowledgeFilePage>;
   searchFiles(query: string, options?: Omit<KnowledgeFileQuery, 'query'>): Promise<KnowledgeFilePage>;
+  previewPdfPage?(hash: string, page: number, token: string): Promise<{ text: string; page: number; token: string }>;
+  acceptPdfPage?(token: string): Promise<string>;
+  cancelPdfPage?(token: string): Promise<void>;
   parseFile(fileHash: string): Promise<DocumentStatus>;
   getStatus(fileHash: string): Promise<DocumentStatus | null>;
   getDocumentContent(fileHash: string): Promise<DocumentContent | null>;

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { CURRENT_PARSER_VERSION } from '../../contracts/parser/document-types';
+import { currentParser, CURRENT_PARSER_VERSION } from '../../contracts/parser/document-types';
 import { validateHash } from '../parser/document-store';
 import type { KnowledgeFile, KnowledgeFolder } from '../../contracts/knowledge-types';
 import { metadataHints, associateCourse, normalizeCourseName } from './course-association';
@@ -55,7 +55,7 @@ export class ProfileStore {
       AND EXISTS(SELECT 1 FROM knowledge_files f JOIN knowledge_file_locations l ON l.file_id=f.id WHERE f.hash=d.file_hash)`).get(hash) as
       { id: string; title: string; page_count: number; parser_version: string; attempt_id: string; updated_at: string } | undefined;
     if (!doc) throw new AnalysisError('NOT_PARSED', '请先完成当前文件解析');
-    if (doc.parser_version !== CURRENT_PARSER_VERSION) throw new AnalysisError('PARSER_CHANGED', '解析版本已更新，请先重新解析');
+    if (!currentParser(doc.parser_version)) throw new AnalysisError('PARSER_CHANGED', '解析版本已更新，请先重新解析');
     const whitespace = ' \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
     const pages = this.db.prepare('SELECT page_number,length(content) AS size FROM knowledge_document_pages WHERE document_id=? AND length(trim(content,?))>0 ORDER BY page_number')
       .all(doc.id, whitespace) as { page_number: number; size: number }[];
@@ -152,11 +152,11 @@ export class ProfileStore {
   }
   clearOverride(hash: string) { validateHash(hash); this.db.prepare('DELETE FROM knowledge_document_profile_overrides WHERE file_hash=?').run(hash); }
   candidates(folderId = '', limit = 20): { hashes: string[]; total: number } {
-    const where = `FROM knowledge_documents d WHERE d.status='completed' AND d.parser_version=?
+    const where = `FROM knowledge_documents d WHERE d.status='completed' AND (d.parser_version=? OR d.parser_version GLOB ?)
       AND EXISTS(SELECT 1 FROM knowledge_files f JOIN knowledge_file_locations l ON l.file_id=f.id JOIN knowledge_folders k ON k.id=l.folder_id
         WHERE f.hash=d.file_hash AND k.enabled=1 AND (?='' OR l.folder_id=?))
       AND NOT EXISTS(SELECT 1 FROM knowledge_document_profiles p WHERE p.file_hash=d.file_hash AND p.parser_version=d.parser_version AND p.analysis_version=?)`;
-    const args = [CURRENT_PARSER_VERSION, folderId, folderId, ANALYSIS_VERSION];
+    const args = [CURRENT_PARSER_VERSION, CURRENT_PARSER_VERSION + '+ocr1-*', folderId, folderId, ANALYSIS_VERSION];
     return { total: (this.db.prepare(`SELECT count(*) AS n ${where}`).get(...args) as { n: number }).n,
       hashes: (this.db.prepare(`SELECT d.file_hash ${where} ORDER BY d.created_at,d.file_hash LIMIT ?`).all(...args, limit) as { file_hash: string }[]).map(row => row.file_hash) };
   }

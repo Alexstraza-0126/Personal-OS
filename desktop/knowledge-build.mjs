@@ -15,6 +15,7 @@ export async function buildKnowledgeRuntime(outputDirectory) {
         rolldownOptions: { external: [/^node:/] } },
     });
   }
+  await cp(path.join(desktopRoot, 'knowledge-ocr-worker.cjs'), path.join(outputDirectory, 'knowledge-ocr-worker.cjs'));
   const vendor = path.join(outputDirectory, 'pdfjs'); await mkdir(vendor, { recursive: true });
   const pdfRoot = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
   for (const name of ['pdf.mjs', 'pdf.worker.mjs']) await cp(path.join(pdfRoot, 'legacy/build', name), path.join(vendor, name));

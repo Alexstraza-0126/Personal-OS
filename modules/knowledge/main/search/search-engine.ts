@@ -56,13 +56,14 @@ export function searchDocumentPages(filename: string, options: KnowledgeSearchQu
     const start = terms.length ? 'max(1,instr(lower(p.content),lower(?))-60)' : '1';
     const rows = db.prepare(`SELECT d.id AS document_id,d.file_hash,f.filename,f.path,d.title,d.parser_type,d.parser_version,p.page_number,
       ${effectiveCategory} AS category,CASE WHEN o.category IS NOT NULL OR r.category IS NOT NULL THEN 'manual' WHEN (ap.status='completed' AND ap.category IS NOT NULL) OR c.id IS NOT NULL THEN 'ai' END AS category_source,
+      EXISTS(SELECT 1 FROM knowledge_ocr_pages ocr WHERE ocr.page_id=p.id) AS local_ocr,
       substr(p.content,${start},240) AS snippet,${start} AS snippet_start,length(p.content) AS content_length,
       (SELECT COUNT(*) FROM knowledge_file_locations l WHERE l.file_id=f.id) AS location_count
       ${from} ORDER BY ${match ? 'bm25(knowledge_page_search),' : ''} f.filename COLLATE NOCASE,d.file_hash,p.page_number LIMIT ? OFFSET ?`)
       .all(...(terms.length ? [terms[0], terms[0]] : []), ...params, limit, offset) as {
         document_id: string; file_hash: string; filename: string; path: string; title: string; parser_type: ParserType; parser_version: string;
         page_number: number; category: KnowledgeCategory | DocumentCategory | null; category_source: 'manual' | 'ai' | null;
-        snippet: string; snippet_start: number; content_length: number; location_count: number;
+        snippet: string; local_ocr: number; snippet_start: number; content_length: number; location_count: number;
       }[];
     const location = db.prepare(`SELECT path,filename FROM knowledge_file_locations WHERE file_id=? AND folder_id=? ORDER BY path_key LIMIT 1`);
     const line = db.prepare(`SELECT 1+length(substr(content,1,?))-length(replace(substr(content,1,?),char(10),'')) AS start_line
@@ -77,6 +78,7 @@ export function searchDocumentPages(filename: string, options: KnowledgeSearchQu
       return { source, fragment: fragmentFromSource(source), fileHash: row.file_hash, filename: scoped?.filename ?? row.filename, path: scoped?.path ?? row.path,
         title: row.title, parserType: row.parser_type, parserVersion: row.parser_version, pageNumber: row.page_number,
         locationCount: row.location_count, category: row.category, categorySource: row.category_source,
+        ...(row.local_ocr ? { localOcr: true } : {}),
         snippet: row.snippet, highlights: highlightRanges(row.snippet, terms), before: row.snippet_start > 1,
         after: row.snippet_start + Array.from(row.snippet).length - 1 < row.content_length };
     });

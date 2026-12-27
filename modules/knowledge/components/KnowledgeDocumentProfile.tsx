@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { KnowledgeDesktopApi, KnowledgeFile } from '../contracts/knowledge-types';
 import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory, type KnowledgeCourse } from '../contracts/analysis/analysis-types';
-import { CURRENT_PARSER_VERSION } from '../contracts/parser/document-types';
+import { currentParser } from '../contracts/parser/document-types';
 
 export function KnowledgeDocumentProfile({ file, api, courses, busy, configured, run, showAnalysisActions = true }: {
   file: KnowledgeFile; api: KnowledgeDesktopApi; courses: KnowledgeCourse[]; busy: boolean; configured: boolean;
@@ -14,7 +14,7 @@ export function KnowledgeDocumentProfile({ file, api, courses, busy, configured,
   const id = useId(), [category, setCategory] = useState<DocumentCategory | ''>(''), [course, setCourse] = useState<string | null>(null);
   const view = file.profile, analysis = view?.analysis, profile = analysis?.profile;
   const waiting = analysis?.status === 'pending' || analysis?.status === 'processing';
-  if (file.document?.status !== 'completed' || file.document.parserVersion !== CURRENT_PARSER_VERSION) return null;
+  if (file.document?.status !== 'completed' || !currentParser(file.document.parserVersion)) return null;
   const confidence = profile ? profile.confidence >= 0.8 ? '高' : profile.confidence >= 0.55 ? '中' : '低' : null;
   return <section className="knowledge-document-profile" aria-label="资料理解">
     <div className="knowledge-actions"><strong>类别：{view?.category ? DOCUMENT_CATEGORY_LABELS[view.category] : '未判断'}</strong>

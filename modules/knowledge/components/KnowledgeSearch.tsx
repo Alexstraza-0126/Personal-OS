@@ -31,6 +31,7 @@ function SearchHit({ hit, api, folderId }: { hit: KnowledgeSearchHit; api: Knowl
       <span>{hit.category ? categoryLabels[hit.category] : '未分类'}{hit.categorySource === 'manual' ? ' · 人工确认' : hit.categorySource === 'ai' ? ' · AI 建议' : ''}</span>
     </div>
     {hit.title !== hit.filename && <p className="knowledge-help">{hit.title}</p>}
+    {hit.localOcr && <span>本地 OCR · 请对照原页核实</span>}
     <PageSnippet hit={hit} />
     <p className="knowledge-path">上次索引位置：{source?.path ?? hit.path}</p>
     <div className="knowledge-actions"><span>{hit.locationCount} 个已索引位置</span>

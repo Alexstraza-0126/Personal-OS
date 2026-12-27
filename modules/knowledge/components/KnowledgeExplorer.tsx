@@ -17,6 +17,7 @@ import {
   DOCUMENT_CATEGORY_LABELS,
   type KnowledgeCourse,
 } from '../contracts/analysis/analysis-types';
+import { PdfOcr } from './PdfOcr';
 import { KnowledgeSearch } from './KnowledgeSearch';
 import { KnowledgeDocumentProfile } from './KnowledgeDocumentProfile';
 import { KnowledgeAssignmentSections } from './KnowledgeAssignmentSections';
@@ -778,6 +779,9 @@ export function KnowledgeExplorer({
                     <p>暂不支持预览；可以使用系统默认程序打开原文件。</p>
                   ) : (
                     <>
+                      {selected.document?.parserType === 'pdf' && selected.document.status === 'completed' &&
+                        <PdfOcr api={api} key={selected.hash} hash={selected.hash} pages={selected.document.pageCount}
+                          onSaved={() => setRevision(value => value + 1)} />}
                       {selected.document?.status === 'failed' && (
                         <p className="knowledge-parse-error">
                           解析失败：{selected.document.errorMessage}
