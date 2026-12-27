@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "任务编辑器" as p1
+participant "首页" as p2
+p0 -> p1: 填写草稿
+p1 -> p2: 通知未保存
+p0 -> p2: 切换今日安排
+p2 -> p0: 确认放弃或继续编辑
+p0 -> p2: 取消并保留草稿
+@enduml
