@@ -98,6 +98,7 @@ function handleProactive(name, command) {
   });
 }
 handleProactive('snapshot', service => service.getSnapshot());
+handleProactive('check-recent', (_service, options) => proactiveCheck.check(options, true));
 handleProactive('check', (_service, options) => proactiveCheck.check(options));
 handleProactive('refresh', (service, options) => service.refresh(options));
 handleProactive('policy', (service, input, options) => service.updatePolicy(input, options));

@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "建议中心" as p1
+participant "建议服务" as p2
+participant "授权策略" as p3
+participant "任务端口" as p4
+p0 -> p1: 检查未来 48 小时
+p2 -> p3: 核验任务风险权限
+p2 -> p4: 按时间和已有提醒 ID 限定
+p4 -> p2: 在单一版本返回至多 101 条
+p1 -> p0: 展示限定结果或范围过大
+@enduml

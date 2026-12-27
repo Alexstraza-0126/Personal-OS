@@ -11,6 +11,7 @@ export type ProactiveResponse = Readonly<{ ok: true; snapshot: SuggestionSnapsho
 export type ProactiveDesktopApi = Readonly<{
   getSnapshot: () => Promise<ProactiveResponse>;
   refresh: (options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
+  checkRecent?: (options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   checkSuggestions: (options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   updatePolicy: (input: SuggestionPolicyUpdate, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   ignore: (id: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
