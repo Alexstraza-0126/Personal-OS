@@ -1297,3 +1297,7 @@ button svg { flex-shrink: 0; }
 .task-capture-card [role="alert"] { color: var(--destructive); }
 .task-capture-card button { white-space: normal; height: auto; min-height: 36px; }
 .task-capture-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ai-body.is-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.ai-body.is-collapsed > .ai-character-pane { display: none; }
+.ai-page > header { flex-wrap: wrap; }

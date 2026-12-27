@@ -138,6 +138,14 @@ async function verify() {
     await button('AI 助理').click();
     await button('问资料').click();
     await page.getByLabel('工具调用方式').waitFor();
+    const draftInput = page.getByLabel('AI 消息', { exact: true });
+    await draftInput.fill('界面重排保留草稿');
+    await button('折叠角色栏').press('Enter');
+    assert.equal(await page.locator('.ai-character-pane').isVisible(), false);
+    assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
+    await button('展开角色栏').press('Space');
+    assert.equal(await page.locator('.ai-character-pane').isVisible(), true);
+    assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
     assert.equal(await page.locator('.knowledge-mode').getByRole('combobox').count(), 1);
     async function send(text) {
       await page.getByLabel('AI 消息', { exact: true }).fill(text);
