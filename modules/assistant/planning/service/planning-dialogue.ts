@@ -244,7 +244,18 @@ export function updatePlanningDialogue(
       /点|时|:/.test(parsed.matched.time) &&
       parsed.startTime
     ) {
-      next.dailyWindow = { startTime: parsed.startTime, endTime: '00:00' };
+      const tail = text.slice(text.indexOf(parsed.matched.time) + parsed.matched.time.length).trim();
+      const rangeEnd = tail.match(/^(?:到|至|~|～|—|–)\s*(.*)$/);
+      const endTime = rangeEnd ? parsed.endTime : '00:00';
+      const explicitEnd = rangeEnd && parseQuickEvent(rangeEnd[1], today);
+      if (!endTime || (endTime !== '00:00' && endTime <= parsed.startTime)
+          || (rangeEnd && (!explicitEnd?.matched.time || !rangeEnd[1].startsWith(explicitEnd.matched.time)
+            || /[点时]/.test(rangeEnd[1].slice(explicitEnd.matched.time.length).replace(/时间/g, ''))))
+          || (!rangeEnd && /[零一二两三四五六七八九十\d]点/.test(tail))) {
+        next.issues.window = '请确认起止时间，例如“早上九点到十点”。';
+        return next;
+      }
+      next.dailyWindow = { startTime: parsed.startTime, endTime };
       delete next.issues.window;
       next.notBefore = null;
     } else if (period) {

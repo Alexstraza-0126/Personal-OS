@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "排期对话" as p1
+participant "快捷解析器" as p2
+participant "查询服务" as p3
+p0 -> p1: 早上九点到十点
+p1 -> p2: 校验显式结束词和时段继承
+p2 -> p1: 09:00 到 10:00
+p1 -> p3: 使用封闭时段
+@enduml

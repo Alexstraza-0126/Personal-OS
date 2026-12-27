@@ -111,6 +111,18 @@ test('E: pronoun follows the current unique task and fresh course occurrence', a
   assert.equal(result.dialogue.afterCourse.title, '示例课程28');
 });
 
+test('explicit spoken intervals do not become open-ended or default-duration windows', async () => {
+  for (const [text, expected] of [['早上九点到十点', '09:00–10:00'], ['下午三点到五点', '15:00–17:00'], ['九点以后', '09:00–']]) {
+    const result = await runPlanningAgent(`查看明天${text}的空闲时间`, options());
+    assert.equal(result.status, 'query', result.reply);
+    assert.ok(result.reply.includes(expected), result.reply);
+    if (text.endsWith('以后')) assert.ok(result.reply.includes('00:00'));
+  }
+  for (const text of ['十点到九点', '九点到几点', '九点到十点到十一点']) {
+    assert.equal((await runPlanningAgent(`查看明天${text}的空闲时间`, options())).status, 'clarification');
+  }
+});
+
 test('E: multiple targets ask one inline question; a numbered answer retains earlier date/duration', async () => {
   const readContext = async () => data({ calendar: { courses: [course()] }, tasks: { tasks: [task, other] } });
   const first = await runPlanningAgent('把它安排到课后吧', options({ readContext }));
