@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
+const { execFileSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { createCanvas } = require('@napi-rs/canvas');
 const { deflateSync } = require('node:zlib');
@@ -44,10 +45,30 @@ function scannedPdf(mixed) {
   return Buffer.concat(parts);
 }
 
-test('local page OCR requires confirmation and supersedes earlier citation versions', async () => {
-  const work = path.resolve(__dirname, '../work');
-  fs.mkdirSync(work, { recursive: true });
-  const root = fs.mkdtempSync(path.join(work, 'ocr-'));
+// Windows keeps the copied native canvas module mapped for the lifetime of
+// the process. Finish the entire exercise in a child before removing its files.
+if (process.argv[2] === '--exercise-ocr') {
+  exerciseOcr(process.argv[3]).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+} else {
+  test('local page OCR requires confirmation and supersedes earlier citation versions', () => {
+    const work = path.resolve(__dirname, '../work');
+    fs.mkdirSync(work, { recursive: true });
+    const root = fs.mkdtempSync(path.join(work, 'ocr-'));
+    try {
+      const env = { ...process.env };
+      delete env.NODE_TEST_CONTEXT;
+      execFileSync(process.execPath, [__filename, '--exercise-ocr', root], { env, stdio: 'inherit' });
+    } finally {
+      assert.equal(path.dirname(root), work);
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+}
+
+async function exerciseOcr(root) {
   const runtime = path.join(root, 'desktop-dist');
   const folder = path.join(root, 'source');
   const database = path.join(root, 'test.sqlite');
@@ -107,6 +128,5 @@ test('local page OCR requires confirmation and supersedes earlier citation versi
     finally { db.close(); }
   } finally {
     await manager?.close();
-    fs.rmSync(root, { recursive: true, force: true });
   }
-});
+}
