@@ -1,0 +1,62 @@
+@startuml
+title 资料问答的当轮消息与本地历史
+skinparam classAttributeIconSize 0
+hide empty members
+package "仅当轮使用" {
+  interface AgentModel {
+    invoke(messages, tools, signal, knowledgeRevision)
+  }
+  class AgentMessage <<type>> {
+    role : system | user | assistant | tool
+    content : string
+    tool_call_id : string?
+  }
+  class AgentCall <<type>> {
+    id : string
+    name : string
+    arguments : string
+  }
+  class AgentTool <<type>> {
+    name : string
+    description : string
+    parameters
+  }
+  class AgentResponse <<type>> {
+    content : string
+  }
+  AgentModel ..> AgentMessage : 输入
+  AgentModel ..> AgentTool : 本轮允许的函数
+  AgentModel ..> AgentResponse : 返回
+  AgentResponse "1" --> "0..4" AgentCall : calls
+  AgentMessage "1" --> "0..4" AgentCall : tool_calls
+}
+class KnowledgeAnswer <<type>> {
+  text : string
+  knowledgeRevision : string
+}
+package "可保留的聊天记录" {
+  class ChatMessage <<type>> {
+    role : assistant | user
+    text : string
+    createdAt : string?
+    knowledgeSession : string?
+    knowledgeTurnId : string?
+    knowledgeStopped : boolean?
+    knowledgeRevision : string?
+  }
+  class KnowledgeAnswerCitation <<type>> {
+    id : string
+    title : string
+    citationId : string
+    page : number
+  }
+  ChatMessage "1" --> "0..8" KnowledgeAnswerCitation : 资料回答引用
+}
+AgentResponse ..> KnowledgeAnswer : 无调用时解析并核实
+KnowledgeAnswer ..> ChatMessage : 补入会话和轮次
+KnowledgeAnswer "1" --> "0..8" KnowledgeAnswerCitation : citations
+note left of AgentModel
+AgentModel 是函数类型。
+图中 invoke 表示调用签名。
+end note
+@enduml

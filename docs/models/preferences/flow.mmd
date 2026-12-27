@@ -1,0 +1,31 @@
+sequenceDiagram
+    actor U as 用户
+    participant V as MemorySettings
+    participant H as 主进程 handleMemory
+    participant S as MemoryService
+    participant D as SQLite MemoryStore
+    U->>V: 打开编辑器并确认保存
+    V->>H: create 或 update，携带编辑时版本和确认标记
+    H->>H: 进入 writeQueue 并准备主库
+    H->>S: 运行对应命令
+    S->>S: 校验写入选项
+    S->>D: transact(expectedVersion, change)
+    D->>D: BEGIN IMMEDIATE，读取当前文档
+    alt generation 或 revision 不同
+        D->>D: ROLLBACK
+        D-->>S: VERSION_CONFLICT
+        S-->>H: 抛出 MemoryError
+        H-->>V: ok 为 false，显示错误并保留表单
+        U->>V: 重新载入并核对
+        V->>H: snapshot
+        H-->>V: 成功时用最新快照关闭编辑器
+    else 版本匹配且变更合法
+        D->>S: change(current)
+        S-->>D: 校验后的新快照，revision 加一
+        D->>D: UPSERT preferenceMemory 并 COMMIT
+        D-->>S: 新快照
+        S-->>H: 命令成功
+        H->>S: getSnapshot()
+        S-->>H: 重新读取的完整快照
+        H-->>V: ok 为 true，更新视图
+    end

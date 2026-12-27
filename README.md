@@ -17,6 +17,7 @@ pnpm desktop:dev
 - `pnpm typecheck`、`pnpm module:check`、`pnpm test` 执行静态检查和合成回归。
 - `pnpm desktop:renderer` 构建桌面运行资源。之后运行 `node desktop/e2e-course-import.cjs` 生成合成课表并验证导入和重启。运行 `node desktop/e2e-module-preview.cjs` 验证全部预览。模块预览验收占用 5187，请顺序运行。
 - `pnpm desktop:build` 生成 Windows portable 到 release。打包依赖可能需要下载额外工具。开发版标识与发行版分开。
+- [项目现状模型](docs/models/README.md)按 11 个业务模块和宿主组织 Mermaid 与 UML 图，附跨模块提交、IPC 与数据存储说明。
 
 ## 协作
 
