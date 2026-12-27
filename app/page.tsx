@@ -20,7 +20,7 @@ import type { DevDiagnosticsApi } from '@/desktop/dev-diagnostics/types';
 import { MemorySettings } from '@/modules/preferences/renderer';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { ManagedLibrary } from '@/modules/knowledge/renderer';
-import type { CourseMaterial, MaterialCollection } from '@/modules/knowledge';
+import type { CourseMaterial, MaterialCollection, MaterialCheck } from '@/modules/knowledge';
 import { KnowledgeSettings, standaloneEntries } from '@/application/composition/renderer';
 import type { KnowledgeDesktopApi } from '@/modules/knowledge';
 import { HomeworkDeadlinesCard, TASK_FILTER_KEY, readTaskBoardFilter, type TaskBoardFilter } from '@/modules/tasks/renderer';
@@ -207,6 +207,7 @@ declare global {
       removeCourseMaterial: (storedPath: string) => Promise<{ ok: boolean }>;
       managedMaterialsVersion?: number;
       syncMaterials: (collections: MaterialCollection[], expectedCollections?: MaterialCollection[]) => Promise<{ materials: CourseMaterial[]; collections: MaterialCollection[]; folders?: { courseId: string; path: string }[] }>;
+      reviewManagedMaterials?: () => Promise<MaterialCheck[]>;
       openMaterialFolder: (id: string) => Promise<{ ok: boolean }>;
       removeMaterialFolder: (id: string) => Promise<{ ok: boolean }>;
       notify: (title: string, body: string) => Promise<{ ok: boolean }>;
@@ -1992,6 +1993,11 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
               {libraryMode === 'indexed' && !modal && <KnowledgeSettings api={typeof window !== 'undefined' ? window.qishiDesktop?.knowledge : undefined} taskActions={assignmentTaskActions} />}
             </>}
             {view === 'materials' && libraryMode === 'local' && <ManagedLibrary
+              review={window.qishiDesktop?.reviewManagedMaterials ? {
+                inspect: window.qishiDesktop.reviewManagedMaterials,
+                sources: studyTasks.filter(task => task.knowledgeSource).map(({ id, title }) => ({ id, title })),
+                resolve: window.qishiDesktop.assignmentTasks?.resolve.bind(window.qishiDesktop.assignmentTasks),
+              } : undefined}
               materialsPath={materialsPath}
               movingMaterials={movingMaterials}
               changeMaterialsPath={changeMaterialsPath}

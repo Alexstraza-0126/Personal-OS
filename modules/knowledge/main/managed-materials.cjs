@@ -19,6 +19,59 @@ async function sha256(file) {
   return hash.digest('hex');
 }
 
+// All paths originate from the checked managed root. Stored records only label
+// scan results, never authorize a read, even if a previous root went offline.
+async function reviewManagedMaterials({ root, records, fs }) {
+  const pending = new Set(records.map(record => record.storedPath).filter(file => typeof file === 'string'));
+  const rows = [];
+  const bySize = new Map();
+  const relative = file => path.relative(root, file).split(path.sep).join('/');
+
+  async function scan(directory, staged = false) {
+    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name);
+      const registered = pending.delete(file);
+      const staging = staged || /^\.qishi-(import|copy)-/.test(entry.name);
+      const row = { path: relative(file), kind: staging ? 'staged' : registered ? 'registered' : 'unknown' };
+      const stat = await fs.lstat(file);
+      if (stat.isSymbolicLink() || path.relative(file, await fs.realpath(file))) {
+        rows.push({ ...row, kind: 'skipped' });
+      } else if (stat.isDirectory()) {
+        if (staging && !staged) rows.push(row);
+        else if (registered) rows.push({ ...row, kind: 'missing' });
+        await scan(file, staging);
+      } else if (stat.isFile()) {
+        row.bytes = stat.size;
+        rows.push(row);
+        if (!bySize.has(stat.size)) bySize.set(stat.size, []);
+        bySize.get(stat.size).push({ file, row, stat });
+      } else rows.push({ ...row, kind: 'skipped' });
+    }
+  }
+  await scan(root);
+  for (const file of pending) {
+    const name = relative(file);
+    rows.push({ kind: 'missing', path: !name || name === '..' || name.startsWith('../') || path.isAbsolute(name) ? '当前目录之外的登记记录' : name });
+  }
+  let group = 0;
+  for (const candidates of bySize.values()) {
+    if (candidates.length < 2) continue;
+    const seen = new Map();
+    for (const { file, row, stat } of candidates) {
+      const current = await fs.lstat(file);
+      if (!current.isFile() || current.ino !== stat.ino || current.mtimeMs !== stat.mtimeMs ||
+          path.relative(file, await fs.realpath(file))) throw new Error('检查期间文件有变化，请重新核对');
+      const digest = await sha256(file);
+      const first = seen.get(digest);
+      if (first) {
+        first.group ??= ++group;
+        row.group = first.group;
+      } else seen.set(digest, row);
+    }
+  }
+  return rows;
+}
+
 async function verifyCopiedTree(source, copy) {
   for (const entry of await fs.readdir(copy, { withFileTypes: true })) {
     const original = path.join(source, entry.name);
@@ -45,6 +98,17 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     return root;
   }
   
+  handleMaterial('qishi:material:review', async () => {
+    const state = await loadStateFile();
+    const records = state.materials ?? [];
+    let root;
+    try { root = await checkedRoot(); }
+    catch (error) {
+      if (error.code === 'ENOENT' && !state.materialsRoot && records.length === 0) return [];
+      throw error;
+    }
+    return reviewManagedMaterials({ root, records, fs });
+  });
   handleMaterial('qishi:material:root', async () => {
     await loadStateFile();
     return materialsRoot();

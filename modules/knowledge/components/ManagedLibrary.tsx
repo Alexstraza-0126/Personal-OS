@@ -3,10 +3,12 @@
 import { Fragment } from 'react';
 import { Archive, FileText, FolderOpen, FolderPlus, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import type { CourseMaterial, MaterialCollection } from '../contracts/managed';
+import { MaterialReview } from './MaterialReview';
+import type { CourseMaterial, MaterialCollection, MaterialReviewPort } from '../contracts/managed';
 import { matchesMaterialName, materialKind, type MaterialSort } from '../material-browser';
 
 export type ManagedLibraryProps = {
+  review?: MaterialReviewPort;
   materialsPath: string;
   movingMaterials: boolean;
   changeMaterialsPath: () => unknown;
@@ -52,6 +54,7 @@ export function ManagedLibrary(props: ManagedLibraryProps) {
   const { materialsPath, movingMaterials, changeMaterialsPath, materialSearch, setMaterialSearch, sortedMaterialCollections, filteredMaterialCourses, activeMaterialCourse, setActiveMaterialCourseKey, courseMaterials, activeCourseMaterials, refreshMaterials, newCollectionName, setNewCollectionName, addMaterialCollection, materialDragOver, setMaterialDragOver, materialImportBusy, dropMaterials, materialImportResult, materialFolders, setMaterialFolder, folderKey, currentFolder, materialSort, setMaterialSort, materialGrouped, setMaterialGrouped, focusInput, onQuickCourse, onNewFolder, openFolder, courseCatalog, associateCourse, moveMaterial, deleteMaterialCollection, openCourseMaterial, removeCourseMaterial, addCourseMaterials } = props;
   return (<div className="materials-view">
                 <section className="materials-rail">
+                  {props.review && <MaterialReview port={props.review} />}
                   <details className="material-storage"><summary>存储设置</summary><small>资料存储位置</small><p title={materialsPath}>{materialsPath || '桌面应用本地目录'}</p><Button variant="outline" disabled={movingMaterials} onClick={() => void changeMaterialsPath()}>{movingMaterials ? '正在复制资料…' : '更换存储文件夹'}</Button><small>选择空文件夹，复制现有资料并保留原件。</small></details>
 <div className="materials-search"><Search /><input className="library-text-input" onPointerDown={focusInput} autoComplete="off" aria-label="搜索资料分类或文件" value={materialSearch} onChange={(event) => setMaterialSearch(event.target.value)} placeholder="搜索分类或文件名" /></div>
 <div className="materials-course-list">{sortedMaterialCollections.map((collection) => { const count = courseMaterials.filter((material) => material.courseId === collection.id && (matchesMaterialName(collection.name, materialSearch) || matchesMaterialName(material.name, materialSearch))).length; return <button key={collection.id} className={activeMaterialCourse?.id === collection.id ? 'active' : ''} onClick={() => setActiveMaterialCourseKey(collection.id)}><i className={collection.tone}><Archive /></i><span><strong>{collection.name}</strong><small>{collection.note}</small></span><b>{count}</b></button>; })}{!filteredMaterialCourses.length && <div className="materials-no-course"><Archive /><span>{materialSearch.trim() ? '没有匹配的分类或文件' : '尚无资料分类'}</span></div>}</div>

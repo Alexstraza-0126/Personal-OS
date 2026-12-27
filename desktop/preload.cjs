@@ -133,6 +133,7 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
   assistantVersion: 1,
   wellnessVersion: 1,
   syncMaterials: (collections, expectedCollections) => ipcRenderer.invoke('qishi:material:sync', { collections, expectedCollections, profileGeneration }),
+  reviewManagedMaterials: () => ipcRenderer.invoke('qishi:material:review'),
   openMaterialFolder: (id) => ipcRenderer.invoke('qishi:material:folder', id),
   removeMaterialFolder: (id) => ipcRenderer.invoke('qishi:material:remove-folder', id),
   saveState: (patch) => ipcRenderer.invoke('qishi:state:save', { profileGeneration, ...patch }),

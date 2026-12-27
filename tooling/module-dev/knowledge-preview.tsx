@@ -114,7 +114,16 @@ function ManagedPreview() {
   const visible = materials.filter(item => item.name.includes(query) && (item.folder ?? '') === folderName);
   return <>
     <output>{message}</output>
-    <ManagedLibrary materialsPath="/fixtures/managed" movingMaterials={false} changeMaterialsPath={() => setMessage('已保留合成托管根目录')}
+    <ManagedLibrary review={{
+      inspect: async () => [
+        { path: '示例课/.qishi-import-001', kind: 'staged', bytes: 12, group: 1 },
+        { path: '示例课/复习.txt', kind: 'registered', bytes: 12, group: 1 },
+        { path: '示例课/复习 (2).txt', kind: 'unknown', bytes: 12, group: 1 },
+        { path: '示例课/上周练习.txt', kind: 'missing' },
+      ],
+      sources: [{ id: 'fixture-source', title: '合成作业' }],
+      resolve: async () => ({ valid: false, reason: '外部文件夹已离线' }),
+    }} materialsPath="/fixtures/managed" movingMaterials={false} changeMaterialsPath={() => setMessage('已保留合成托管根目录')}
       materialSearch={query} setMaterialSearch={search} sortedMaterialCollections={[managedCollection]} filteredMaterialCourses={[managedCollection]}
       activeMaterialCourse={managedCollection} setActiveMaterialCourseKey={noop} courseMaterials={materials} activeCourseMaterials={visible}
       refreshMaterials={() => setMessage('已同步合成资料')} newCollectionName="" setNewCollectionName={noop} addMaterialCollection={noop}
