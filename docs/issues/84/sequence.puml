@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "餐次表单" as p1
+participant "本地食物表" as p2
+p0 -> p1: 输入米饭与测试菜
+p1 -> p2: 识别别名与份量
+p2 -> p1: 返回识别范围及默认量
+p1 -> p0: 提示未计入的文字并允许补填
+@enduml

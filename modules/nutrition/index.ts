@@ -47,6 +47,23 @@ export function estimateFromFoodReference(text: string): NutritionEstimate | nul
   return { calories: Math.round(total.calories), protein: Math.round(total.protein * 10) / 10, carbs: Math.round(total.carbs * 10) / 10, fat: Math.round(total.fat * 10) / 10 };
 }
 
+export function describeLocalEstimate(text: string) {
+  const names = foodReference.flatMap(item => item.names).sort((a, b) => b.length - a.length);
+  const parts = text.split(new RegExp('(' + names.join('|') + ')', 'g'));
+  const defaults: string[] = [];
+  const unknown: string[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const name = parts[i - 1];
+    const food = foodReference.find(entry => entry.names.includes(name));
+    const amount = food && parts[i].match(/^\s*(?:大?约|为|共)?\s*\d+(?:\.\d+)?\s*(?:克|g|毫升|ml|个|杯|盒|碗|份)?/i);
+    if (food && !amount) defaults.push(`${name}默认 ${food.defaultAmount}${food.countUnits ? '份' : '克'}`);
+    const rest = parts[i].slice(amount?.[0].length ?? 0);
+    unknown.push(...rest.split(/[、,，;；\n]+/).map(value => value.trim()).filter(Boolean));
+  }
+  const status = parts.length === 1 ? '未识别任何食物，请手填' : unknown.length ? '仅部分识别' : '全部识别';
+  return [status, ...unknown.map(value => `${value}未识别`), ...defaults].join(' · ');
+}
+
 export function parseNutritionEstimate(raw: string): NutritionEstimate {
   const json = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').match(/\{[\s\S]*\}/)?.[0];
   if (!json) throw new Error('AI 没有返回可读取的营养数据');

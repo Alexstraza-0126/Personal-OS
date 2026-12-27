@@ -1,4 +1,5 @@
 import './styles.css';
+import { describeLocalEstimate } from './index';
 import { useRef, useState, type SubmitEvent } from 'react';
 import { Calculator, Flame, LoaderCircle, Plus, Target, Trash2, Utensils } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -101,13 +102,13 @@ export function useNutritionDialog(params: Params) {
         } catch (error) {
           aiFailure = error instanceof Error ? error.message : 'AI 连接失败';
           estimate = estimateFromFoodReference(foods);
-          if (estimate) source = `${aiFailure}；已用本地食物库粗估（可能未覆盖全部食物）`;
+          if (estimate) source = `${aiFailure}；已用本地食物库粗估 · ${describeLocalEstimate(foods)}`;
         }
       } else {
         estimate = estimateFromFoodReference(foods);
-        if (estimate) source = '由本地常见食物库估算';
+        if (estimate) source = `由本地常见食物库估算 · ${describeLocalEstimate(foods)}`;
       }
-      if (!estimate) throw new Error(aiFailure || '本地食物库暂未识别；可配置有效 AI，或手动填写包装营养表');
+      if (!estimate) throw new Error([aiFailure, describeLocalEstimate(foods)].filter(Boolean).join(' · '));
       setMealForm((form) => ({ ...form, calories: String(estimate.calories), protein: String(estimate.protein), carbs: String(estimate.carbs), fat: String(estimate.fat) }));
       setNutritionEstimateNote(`${source} · 默认份量仅粗估，需核对包装或重量；咖啡按无糖无奶，红豆卷按普通单个、香肠按小条。保存前可手动调整`);
       showNotice('营养数据已自动填入');
