@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "草案卡片" as p1
+participant "命令端口" as p2
+participant "桌面端" as p3
+p0 -> p1: 确认部分安排或取消
+p1 -> p2: 排他执行并等待自动保存
+p2 -> p3: 验证草案、预览并提交
+p3 -> p2: 返回冲突或实际剩余条目
+p2 -> p1: 按回执保留草案并反馈
+@enduml

@@ -38,3 +38,31 @@ test('known task planning shortcut retains explicit constraints and routes ambig
   assert.equal(needsInterpretation('帮我安排完成光电子作业，如果实验课取消','plan',false,tasks,false), true);
   assert.equal(needsInterpretation('聊聊吧','chat',true,tasks,true), false);
 });
+
+test('proposal commands serialize edits, reject duplicate clicks and release after cancellation or retry', async () => {
+  const { createProposalCommands } = readFunctions('modules/assistant/proposal-commands.ts');
+  const trace = [], commands = createProposalCommands(value => trace.push(value));
+  const draft = commands.enqueueEdit(async () => { trace.push('edit'); throw Error('offline'); });
+  const attempt = commands.exclusive(async () => { trace.push('apply'); throw Error('write failed'); });
+  assert.equal(commands.busy(), true);
+  await assert.rejects(commands.exclusive(async () => trace.push('duplicate')), /处理中/);
+  await assert.rejects(draft, /offline/);
+  await assert.rejects(attempt, /write failed/);
+  assert.equal(commands.busy(), false);
+  await commands.exclusive(async () => trace.push('retry'));
+  await commands.exclusive(async () => trace.push('cancel'));
+  assert.deepEqual(trace, [true, 'edit', 'apply', false, true, 'retry', false, true, 'cancel', false]);
+});
+
+test('partial receipts reflect actual saved actions and expired drafts cannot be submitted', () => {
+  const { checkPendingProposal, checkProposalSelection, savedProposalCount } = readFunctions('modules/assistant/proposal-commands.ts');
+  const draft = {status: 'pending', expiresAt: '2030-01-01T00:00:00Z'};
+  checkPendingProposal(draft, Date.parse(draft.expiresAt) - 1);
+  assert.throws(() => checkPendingProposal(draft, Date.parse(draft.expiresAt)), /已过期/);
+  assert.throws(() => checkPendingProposal({...draft, status: 'rejected'}, 0), /已处理/);
+  checkProposalSelection(3, [1,2]);
+  for (const selection of [[], [-1], [1,1], [3]]) assert.throws(() => checkProposalSelection(3, selection), /选择/);
+  assert.equal(savedProposalCount(3, 2), 1);
+  assert.equal(savedProposalCount(2, 0), 2);
+  assert.throws(() => savedProposalCount(2, 2), /回执/);
+});

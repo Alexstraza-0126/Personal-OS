@@ -23,7 +23,7 @@ import type { Course } from '../calendar';
 import type { PendingTaskAction } from '../tasks';
 import type { PlanningDialogue } from './planning/service/planning-dialogue';
 import type { TaskCapture } from './planning/service/task-capture';
-import type { PlanAction, HolidayAnnotation, ProposalOverlapPreview } from '../../lib/personal-os-model';
+import type { PlanAction, HolidayAnnotation } from '../../lib/personal-os-model';
 type Setter<T> = React.Dispatch<React.SetStateAction<T>>;
 type Ref<T> = React.RefObject<T>;
 type ChatMessageSetter = Setter<ChatMessage[]>;
@@ -76,14 +76,7 @@ export type TurnPorts = {
   saveError: string;
   saveGeneration: Ref<number>;
   setPlanningCanContinue: Setter<boolean>;
-  proposalLock: Ref<boolean>;
-  draftQueue: Ref<Promise<unknown>>;
-  pendingProposalId: string | null;
-  setBatchActions: Setter<PlanAction[]>;
-  setPendingProposalId: Setter<string | null>;
-  setProposalTaskDraft: Setter<TaskDraft | null>;
-  setProposalOverlaps: Setter<ProposalOverlapPreview | null>;
-  pendingProposalBasis: Ref<AgentProposalBasis | undefined>;
+  retireProposal: () => Promise<void>;
   setProposalError: Setter<string>;
   aiNeedsKey: boolean;
   showNotice: (message: string) => void;
@@ -91,7 +84,7 @@ export type TurnPorts = {
   requestJson: (prompt: string, system: string, signal: AbortSignal) => Promise<string>;
   readDetail: () => Promise<'concise' | 'standard' | 'detailed'>;
   refreshAgenda: (revision: number | null, generation: number) => Promise<void>;
-  desktop?: Pick<NonNullable<Window['qishiDesktop']>, 'getPlanningMemoryContext' | 'rejectPlanProposal'>;
+  desktop?: Pick<NonNullable<Window['qishiDesktop']>, 'getPlanningMemoryContext'>;
 };
 
 function knowledgeHistory(messages: ChatMessage[], session: string) {
@@ -125,8 +118,7 @@ export async function sendAssistantTurn({
   setTaskCapture, setTaskCaptureError, setTaskActionError, rejectBatch, stageActions,
   performTaskAction, hydrated, saveError, saveGeneration, 
   setPlanningCanContinue,
-  proposalLock, draftQueue, pendingProposalId, setBatchActions, setPendingProposalId,
-  setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
+  retireProposal, setProposalError, aiNeedsKey,
   showNotice,
   getAgentContext, requestJson, desktop, readDetail, refreshAgenda,
 }: TurnPorts, preset?: string) {
@@ -410,17 +402,13 @@ export async function sendAssistantTurn({
         const changed = 'dialogue' in agent && (agent.status === 'proposal' || JSON.stringify(agent.dialogue) !== JSON.stringify(previousPlanningDialogue));
         if (changed && batchActions.length) {
           // Changed requirements must not leave an older, still-confirmable candidate behind.
-          proposalLock.current = true;
           planningDialogue.current = invalidatePlanningDraft(planningDialogue.current, 'regenerate');
           try {
-            await draftQueue.current.catch(() => {});
-            if (desktop && pendingProposalId) await desktop.rejectPlanProposal(pendingProposalId);
-            setBatchActions([]); setPendingProposalId(null); setProposalTaskDraft(null); setProposalOverlaps(null);
-            pendingProposalBasis.current = undefined;
+            await retireProposal();
           } catch (error) {
             setProposalError('草案依据已变化，旧草案未能撤销；请先取消旧草案后继续。');
             throw error;
-          } finally { proposalLock.current = false; }
+          }
         }
         if (agent.status === 'cancelled') {
           planningContextStart.current = messages.length;

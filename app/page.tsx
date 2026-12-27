@@ -7,7 +7,7 @@ import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
 import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
 import { registeredPlanningFacts } from '@/application/module-registry';
-import { sendAssistantTurn } from '@/modules/assistant';
+import { sendAssistantTurn, createProposalCommands, checkPendingProposal, checkProposalSelection, savedProposalCount } from '@/modules/assistant';
 import { ChatLog, KnowledgeControls, KnowledgeQuestion, AnswerSources, type KnowledgeSession } from '@/modules/assistant/renderer';
 import { createAgentModel } from '@/shared/ai-provider/agent-model';
 import { AiEmptyState } from '@/components/ai/AiEmptyState';
@@ -270,9 +270,8 @@ export default function Home() {
   const [pendingProposalId, setPendingProposalId] = useState<string | null>(null);
   const [proposalTaskDraft,setProposalTaskDraft]=useState<TaskDraft|null>(null);
   const pendingProposalBasis = useRef<AgentProposalBasis | undefined>(undefined);
-  const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
-  const proposalLock = useRef(false);
   const [proposalBusy, setProposalBusy] = useState(false);
+  const [proposalCommands] = useState(() => createProposalCommands(setProposalBusy));
   const [eventLibrary, setEventLibrary] = useState(() => localStorage.getItem('qishi-last-library') || '');
   const [taskDraftDirty,setTaskDraftDirty]=useState(false);
   const [taskBoardFilter,setTaskBoardFilter]=useState<TaskBoardFilter>('unfinished');
@@ -1544,10 +1543,9 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setTaskCapture, setTaskCaptureError, setTaskActionError, rejectBatch, stageActions,
       performTaskAction, hydrated, saveError, saveGeneration,
       setPlanningCanContinue,
-      proposalLock, draftQueue, pendingProposalId, setBatchActions, setPendingProposalId,
-      setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
+      retireProposal, setProposalError, aiNeedsKey,
       showNotice,
-      desktop: desktop && { getPlanningMemoryContext: desktop.getPlanningMemoryContext, rejectPlanProposal: desktop.rejectPlanProposal },
+      desktop: desktop && { getPlanningMemoryContext: desktop.getPlanningMemoryContext },
       readDetail: async () => {
         const memory = await desktop?.memory?.getSnapshot().catch(() => null);
         return readResponseDetail(memory?.ok ? memory.snapshot : null);
@@ -1666,9 +1664,8 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     };
   }
 
-  const stageActions = async (actions: PlanAction[], expectedRevision?: number, taskId = aiSchedulingTaskId, basis?: AgentProposalBasis, newTask?:TaskDraft, previousRetired = false) => {
+  const stageActions = async (actions: PlanAction[], expectedRevision?: number, taskId = aiSchedulingTaskId, basis?: AgentProposalBasis, newTask?:TaskDraft, previousRetired = false) => proposalCommands.exclusive(async () => {
     await saveQueue.current;
-    await draftQueue.current.catch(() => {});
     setProposalError('');
     setProposalOverlaps(null);
     let stagedId: string | undefined;
@@ -1683,86 +1680,90 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     setProposalTaskDraft(newTask??null);
     setBatchActions(actions);
     return stagedId;
-  };
+  });
 
   useEffect(() => {
     if (!hydrated || proposalBusy) return;
     const timer = window.setTimeout(() => {
-      if (proposalLock.current) return;
+      if (proposalCommands.busy()) return;
       if (!window.qishiDesktop) {
         try { localStorage.setItem('qishi-plan-draft', JSON.stringify(batchActions)); } catch { setProposalError('草案保存失败，请检查本地存储'); }
       } else if (pendingProposalId && batchActions.every((action) => action.title.trim())) {
         const desktop = window.qishiDesktop;
-        draftQueue.current = draftQueue.current.catch(() => {}).then(() => desktop.updatePlanProposal(pendingProposalId, batchActions));
-        void draftQueue.current.catch((error: unknown) => setProposalError(error instanceof Error ? error.message : '草案保存失败'));
+        void proposalCommands.enqueueEdit(() => desktop.updatePlanProposal(pendingProposalId, batchActions))
+          .catch((error: unknown) => setProposalError(error instanceof Error ? error.message : '草案保存失败'));
       }
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [batchActions, pendingProposalId, hydrated, proposalBusy]);
+  }, [batchActions, pendingProposalId, hydrated, proposalBusy, proposalCommands]);
+
+  const retireProposal = () => proposalCommands.exclusive(async () => {
+    if (window.qishiDesktop && pendingProposalId) await window.qishiDesktop.rejectPlanProposal(pendingProposalId);
+    if (!window.qishiDesktop) localStorage.removeItem('qishi-plan-draft');
+    setBatchActions([]); setPendingProposalId(null); setProposalTaskDraft(null); setProposalOverlaps(null);
+    pendingProposalBasis.current = undefined;
+  });
 
   const rejectBatch = async () => {
-    if (proposalLock.current) return false;
-    proposalLock.current = true; setProposalBusy(true);
+    if (proposalCommands.busy()) return false;
     try {
-      await draftQueue.current.catch(() => {});
-      if (window.qishiDesktop && pendingProposalId) await window.qishiDesktop.rejectPlanProposal(pendingProposalId);
-      setBatchActions([]); setPendingProposalId(null); setAiSchedulingTaskId(null); setProposalError(''); setModal(null);
-      setProposalTaskDraft(null);
-      setProposalOverlaps(null);
+      await retireProposal();
+      setAiSchedulingTaskId(null); setProposalError(''); setModal(null);
       planningDialogue.current = null; planningContextStart.current = chatMessages.length; setPlanningCanContinue(false);
-      pendingProposalBasis.current = undefined;
-      if (!window.qishiDesktop) localStorage.removeItem('qishi-plan-draft');
       return true;
     } catch (error) { setProposalError(error instanceof Error ? error.message : '取消草案失败'); return false; }
-    finally { proposalLock.current = false; setProposalBusy(false); }
   };
 
   const confirmBatch = async (indices: number[], overlapConfirmation?: ProposalOverlapConfirmation) => {
-    if (proposalLock.current || !indices.length) return;
+    if (proposalCommands.busy() || !indices.length) return;
     const feedback = characterReaction.captureScheduleSave();
-    proposalLock.current = true; setProposalBusy(true); setProposalError('');
+    setProposalError('');
     try {
-      await draftQueue.current.catch(() => {});
-      const desktop = window.qishiDesktop;
-      if (planningDialogue.current?.draft?.status === 'invalid' || proposalFeedback(proposalError)?.invalid) throw new Error('草案已失效，原要求仍保留。请补充新的条件或回复“重新生成”，重新核对后再确认。');
-      if (saveError) throw new Error('当前修改尚未保存，请先处理保存提示');
-      const deadline = planningDialogue.current?.dueAt;
-      if (deadline && indices.some(index => batchActions[index].type === 'upsert' && interval(batchActions[index]).end > Date.parse(deadline)))
-        throw new Error('安排超出这次明确的截止时间，请调整草案时间或在对话中修改截止要求。');
-      const apply = async () => {
-        if (desktop) {
-          const proposal = pendingProposalId ? await desktop.updatePlanProposal(pendingProposalId, batchActions) : await desktop.createPlanProposal(batchActions, aiSchedulingTaskId, calendarRevision.current, undefined, proposalTaskDraft);
-          const preview = await desktop.previewPlanProposal(proposal.id, indices);
-          if (preview.conflicts.length && !overlapConfirmation) {
-            setPendingProposalId(proposal.id);
-            return { remaining: batchActions, savedCount: 0, review: preview };
+      await proposalCommands.exclusive(async () => {
+        checkProposalSelection(batchActions.length, indices);
+        const desktop = window.qishiDesktop;
+        if (planningDialogue.current?.draft?.status === 'invalid' || proposalFeedback(proposalError)?.invalid) throw new Error('草案已失效，原要求仍保留。请补充新的条件或回复“重新生成”，重新核对后再确认。');
+        if (saveError) throw new Error('当前修改尚未保存，请先处理保存提示');
+        const deadline = planningDialogue.current?.dueAt;
+        if (deadline && indices.some(index => batchActions[index].type === 'upsert' && interval(batchActions[index]).end > Date.parse(deadline)))
+          throw new Error('安排超出这次明确的截止时间，请调整草案时间或在对话中修改截止要求。');
+        const apply = async () => {
+          if (desktop) {
+            const proposal = pendingProposalId ? await desktop.updatePlanProposal(pendingProposalId, batchActions) : await desktop.createPlanProposal(batchActions, aiSchedulingTaskId, calendarRevision.current, undefined, proposalTaskDraft);
+            if (!pendingProposalId) setPendingProposalId(proposal.id);
+            checkPendingProposal(proposal);
+            const preview = await desktop.previewPlanProposal(proposal.id, indices);
+            if (preview.conflicts.length && !overlapConfirmation) {
+              return { remaining: batchActions, savedCount: 0, review: preview };
+            }
+            const applied = await desktop.applyPlanProposal(proposal.id, indices, pendingProposalBasis.current, overlapConfirmation);
+            const savedCount = savedProposalCount(proposal.actions.length, applied.remainingActions.length);
+            dataEpoch.current += 1;
+            calendarRevision.current = applied.revision;
+            if (applied.workouts && applied.workoutVersion) { setWorkouts(applied.workouts); healthBasis.current.workouts = applied.workoutVersion; }
+            setCustomEvents(applied.events); setAnnotations(applied.annotations); setBatchActions(applied.remainingActions);
+            if(applied.tasks) setStudyTasks(applied.tasks);
+            setPendingProposalId(applied.remainingActions.length ? proposal.id : null);
+            return { remaining: applied.remainingActions, savedCount };
           }
-          const applied = await desktop.applyPlanProposal(proposal.id, indices, pendingProposalBasis.current, overlapConfirmation);
+          const result = planChanges(indices.map((index) => batchActions[index]), { courses: courseEntries, events: customEvents, annotations });
+          const remaining = batchActions.filter((_, index) => !indices.includes(index));
+          // A single local commit keeps annotation and event changes together in the web fallback.
+          localStorage.setItem('qishi-calendar-commit', JSON.stringify({ events: result.events, annotations: result.annotations, remaining }));
           dataEpoch.current += 1;
-          calendarRevision.current = applied.revision;
-          if (applied.workouts && applied.workoutVersion) { setWorkouts(applied.workouts); healthBasis.current.workouts = applied.workoutVersion; }
-          setCustomEvents(applied.events); setAnnotations(applied.annotations); setBatchActions(applied.remainingActions);
-          if(applied.tasks) setStudyTasks(applied.tasks);
-          setPendingProposalId(applied.remainingActions.length ? proposal.id : null);
-          return { remaining: applied.remainingActions, savedCount: proposal.actions.length - applied.remainingActions.length };
-        }
-        const result = planChanges(indices.map((index) => batchActions[index]), { courses: courseEntries, events: customEvents, annotations });
-        const remaining = batchActions.filter((_, index) => !indices.includes(index));
-        // A single local commit keeps annotation and event changes together in the web fallback.
-        localStorage.setItem('qishi-calendar-commit', JSON.stringify({ events: result.events, annotations: result.annotations, remaining }));
-        dataEpoch.current += 1;
-        setCustomEvents(result.events); setAnnotations(result.annotations); setBatchActions(remaining);
-        return { remaining, savedCount: batchActions.length - remaining.length };
-      };
-      const pending = saveQueue.current.then(apply);
-      saveQueue.current = pending.catch(() => {});
-      const { remaining, savedCount, review } = await pending;
-      if (review) { setProposalOverlaps(review); return; }
-      setProposalOverlaps(null);
-      if (savedCount > 0) feedback.committed();
-      if (!remaining.length) { setModal(null); setAiSchedulingTaskId(null);setProposalTaskDraft(null); pendingProposalBasis.current = undefined; planningDialogue.current = null; setPlanningCanContinue(false); }
-      showNotice(`已保存 ${indices.length} 项${remaining.length ? '，其余草案继续保留' : ''}`);
-      appendChatMessage(setChatMessages, { role: 'assistant', text: `已保存 ${indices.length} 项安排${remaining.length ? '，其余草案等待补充或确认。' : '。'}` });
+          setCustomEvents(result.events); setAnnotations(result.annotations); setBatchActions(remaining);
+          return { remaining, savedCount: savedProposalCount(batchActions.length, remaining.length) };
+        };
+        const pending = saveQueue.current.then(apply);
+        saveQueue.current = pending.catch(() => {});
+        const { remaining, savedCount, review } = await pending;
+        if (review) { setProposalOverlaps(review); return; }
+        setProposalOverlaps(null);
+        if (savedCount > 0) feedback.committed();
+        if (!remaining.length) { setModal(null); setAiSchedulingTaskId(null);setProposalTaskDraft(null); pendingProposalBasis.current = undefined; planningDialogue.current = null; setPlanningCanContinue(false); }
+        showNotice(`已保存 ${savedCount} 项${remaining.length ? '，其余草案继续保留' : ''}`);
+        appendChatMessage(setChatMessages, { role: 'assistant', text: `已保存 ${savedCount} 项安排${remaining.length ? '，其余草案等待补充或确认。' : '。'}` });
+      });
     } catch (error) {
       setProposalOverlaps(null);
       const message = error instanceof Error ? error.message : '保存失败，请重试';
@@ -1770,7 +1771,6 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setProposalError(message);
       feedback.failed();
     }
-    finally { proposalLock.current = false; setProposalBusy(false); }
   };
 
   const knowledgeApi = isDesktop && typeof window !== 'undefined' ? window.qishiDesktop?.knowledge : undefined;
@@ -1875,7 +1875,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
 
   const devRestart = useDeveloperRestart(() => ({
     aiBusy: chatBusy || nutritionBusy || connectionStatus.state === 'testing',
-    proposalPending: batchActions.length > 0 || Boolean(pendingProposalId) || proposalBusy || proposalLock.current,
+    proposalPending: batchActions.length > 0 || Boolean(pendingProposalId) || proposalBusy || proposalCommands.busy(),
     editorOpen: Boolean(shownModal),
     // Closed dialogs can retain local drafts. R.2 conservatively protects those as well.
     unsavedInput: Boolean(taskCapture || pendingTaskAction || newCollectionName.trim() || taskDraftDirty || eventForm.title.trim() || eventForm.note.trim() ||
@@ -1888,7 +1888,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     loaded: hydrated,
     saveFailed: Boolean(saveError || proposalError),
     chatDraft: chatInput,
-    queues: [saveQueue.current, draftQueue.current],
+    queues: [saveQueue.current, proposalCommands.pending()],
   }));
 
   return (
