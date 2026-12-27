@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "饮食页" as p1
+participant "nutritionForDay" as p2
+p0 -> p1: 选择补记日期
+p1 -> p2: 传入所选日期和现有餐次
+p2 -> p1: 返回当日消费合计
+p1 -> p0: 分开标注今日建议与所选日明细
+@enduml
