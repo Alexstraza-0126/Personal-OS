@@ -10,6 +10,7 @@ import { createClassificationProvider } from './classification/classification-pr
 import type { ClassificationAiConfig, ClassificationProvider, KnowledgeCategory } from '../contracts/classification/classification-types';
 import type { KnowledgeContextRequest, KnowledgeContextResult, KnowledgeToolRequest, KnowledgeToolResult } from '../contracts/retrieval';
 import { checkKnowledgeContext, runKnowledgeTool } from './retrieval';
+import { normalizeSearchQuery } from './search/search-query';
 import { SearchService } from './search/search-service';
 import { checkSearchSource } from './search/search-source';
 import type { KnowledgeSearchQuery } from '../contracts/search/search-types';
@@ -329,7 +330,23 @@ export class KnowledgeManager {
   assertAccessRevision(revision: unknown): void {
     if (this.closed || revision !== this.accessRevision) throw new Error('资料库已变化，请重新提问。');
   }
-  searchDocuments(options: KnowledgeSearchQuery) { return this.searchService.search(options); }
+  searchDocuments(options: KnowledgeSearchQuery) {
+    if (options?.courseName === undefined) return this.searchService.search(options);
+    const { courseName, folderId } = normalizeSearchQuery(options);
+    const folders = this.database.listFolders();
+    const roots = folders.filter(root => !folderId || root.id === folderId);
+    const hashes = new Set<string>();
+    for (const root of roots) {
+      for (const node of this.database.explorer.snapshot(root.id)) {
+        if (!node.hash || node.missing || node.kind !== 'file') continue;
+        const file = explorerView(node, folders, this.courses);
+        if (file.course.courseName === courseName) hashes.add(node.hash);
+      }
+    }
+    return this.searchService.search(options, {
+      folderIds: roots.map(root => root.id), fileHashes: [...hashes],
+    });
+  }
   createCitation(source: KnowledgeCitationSource) { return this.enqueue(() => this.citationResolver.createCitation(source)); }
   getCitation(id: string) { return this.database.citations.get(id); }
   resolveCitation(citation: KnowledgeCitation) { return this.enqueue(() => this.citationResolver.resolveCitation(citation)); }

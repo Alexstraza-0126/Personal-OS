@@ -13,7 +13,7 @@ export function searchDocumentPages(filename: string, options: KnowledgeSearchQu
   const request = normalizeSearchQuery(options);
   const { query, category, folderId, limit, offset, terms, match } = request;
   const empty = { query, limit, offset, hits: [], totalPages: 0, totalFiles: 0 };
-  if (!query && category === 'all' && !folderId) return empty;
+  if (!query && category === 'all' && !folderId && request.courseName === undefined) return empty;
   const db = new DatabaseSync(filename, { readOnly: true });
   try {
     db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; BEGIN;');

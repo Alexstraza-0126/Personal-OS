@@ -76,6 +76,20 @@ void test('manual category overrides latest completed AI suggestion; unknown dif
   await ctx.manager.clearFileCategory(file.hash); assert.equal((await ctx.search('半导体')).hits[0].category, 'notes');
 }));
 
+void test('course restrictions apply before totals and pagination and reflect corrections', () => fixture(async ctx => {
+  await ctx.manager.listKnowledgeCourses();
+  const first = await ctx.add('课程资料一', 'a.txt');
+  const second = await ctx.add('课程资料二', 'b.txt');
+  for (const file of [first, second]) await ctx.manager.setProfileOverride(file.hash, { category: 'note', courseName: '光学' });
+  const filtered = await ctx.search('资料', { courseName: '光学', limit: 1 });
+  assert.equal(filtered.totalPages, 2);
+  assert.equal(filtered.hits.length, 1);
+  await ctx.manager.setProfileOverride(first.hash, { category: 'note', courseName: '' });
+  assert.equal((await ctx.search('', { courseName: null })).hits[0].fileHash, first.hash);
+  assert.equal((await ctx.search('资料', { courseName: '光学', limit: 1 })).hits[0].fileHash, second.hash);
+  assert.equal((await ctx.search('资料')).totalPages, 2);
+}, { getCourses: async () => [{ name: '光学', id: 'optics' }] }));
+
 void test('folder filtering chooses an in-scope duplicate path and does not multiply page hits', () => fixture(async ctx => {
   const file = await ctx.add(), other = path.join(ctx.root, 'backup'); fs.mkdirSync(other);
   fs.writeFileSync(path.join(other, 'duplicate.txt'), fs.readFileSync(file.path));

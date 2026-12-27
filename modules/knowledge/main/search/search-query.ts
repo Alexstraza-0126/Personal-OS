@@ -11,6 +11,10 @@ export function normalizeSearchQuery(input: KnowledgeSearchQuery) {
     || !(category === 'all' || category === 'unclassified' || isKnowledgeCategory(category) || isDocumentCategory(category))
     || typeof folderId !== 'string' || folderId.length > 100 || !Number.isInteger(limit) || limit < 1 || limit > 50
     || !Number.isInteger(offset) || offset < 0 || offset > 100000) throw new KnowledgeSearchError('INVALID_QUERY', '检索参数无效：最多 120 字符，每页最多 50 项');
+  if (input.courseName !== undefined && input.courseName !== null &&
+    (typeof input.courseName !== 'string' || !input.courseName.trim() || input.courseName.length > 500)) {
+    throw new KnowledgeSearchError('INVALID_QUERY', '课程筛选无效');
+  }
   const normalized = query.trim().replace(/\s+/g, ' ');
   const terms = [...new Set(normalized ? normalized.split(' ') : [])];
   if (terms.length > 8 || terms.some(term => Array.from(term).length < 2)) {
@@ -18,7 +22,7 @@ export function normalizeSearchQuery(input: KnowledgeSearchQuery) {
   }
   // MATCH syntax is built from quoted literal strings, never from caller-provided operators.
   const match = terms.filter(term => Array.from(term).length >= 3).map(term => `"${term.replace(/"/g, '""')}"`).join(' AND ');
-  return { query: normalized, category, folderId, limit, offset, terms, match };
+  return { courseName: input.courseName, query: normalized, category, folderId, limit, offset, terms, match };
 }
 export function asciiLower(text: string): string { return text.replace(/[A-Z]/g, char => char.toLowerCase()); }
 export function highlightRanges(snippet: string, terms: string[]) {

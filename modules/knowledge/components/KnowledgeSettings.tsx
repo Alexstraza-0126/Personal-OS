@@ -131,7 +131,7 @@ function KnowledgeAdvancedSettings({ api, taskActions }: { api?: KnowledgeDeskto
         </div>
       </article>)}
     </div>
-    <KnowledgeSearch api={api} folders={folders} revision={revision} />
+    <KnowledgeSearch courses={courses} api={api} folders={folders} revision={revision} />
     <div className="knowledge-search"><label htmlFor={searchId}>搜索已索引文件</label><input id={searchId} value={query} maxLength={500}
       placeholder="按文件名或路径搜索" onChange={event => { setQuery(event.target.value); setOffset(0); }} />
       <Button size="sm" variant="outline" disabled={busy || loading} onClick={() => setRevision(value => value + 1)}>刷新列表</Button></div>

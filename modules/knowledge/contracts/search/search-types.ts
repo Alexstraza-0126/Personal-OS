@@ -9,6 +9,8 @@ export interface KnowledgeSearchQuery {
   query: string;
   category?: SearchCategory;
   folderId?: string;
+  /** Undefined includes all courses, null selects unassociated documents. */
+  courseName?: string | null;
   limit?: number;
   offset?: number;
 }

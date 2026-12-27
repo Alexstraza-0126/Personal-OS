@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "检索面板" as p1
+participant "资料服务" as p2
+participant "浏览视图" as p3
+participant "查询线程" as p4
+p0 -> p1: 选择课程范围
+p1 -> p2: 提交可选课程名
+p2 -> p3: 读取人工确认及推断归属
+p2 -> p4: 传入候选哈希
+p4 -> p1: 返回限定总数及命中
+@enduml
