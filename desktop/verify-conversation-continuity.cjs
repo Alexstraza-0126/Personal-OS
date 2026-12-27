@@ -102,6 +102,16 @@ test('D: cancellation releases every condition; new task resolves its own durati
   assert.equal(fresh.dialogue.dueAt, null);
 });
 
+test('colon clocks preserve periods and refuse contradictory hours', async () => {
+  for (const [time, expected] of [['下午3:00', '15:00'], ['15:00', '15:00'], ['中午12:00', '12:00'],
+    ['凌晨12:00', '00:00'], ['下午3:00到5:00', '15:00–17:00'], ['上午9:00到下午3:00', '09:00–15:00']]) {
+    const result = await runPlanningAgent(`查看明天${time}的空闲时间`, options());
+    assert.equal(result.status, 'query', result.reply);
+    assert.ok(result.reply.includes(tomorrow + ' ' + expected), result.reply);
+  }
+  assert.equal((await runPlanningAgent('查看明天上午15:00的空闲时间', options())).status, 'clarification');
+});
+
 test('E: pronoun follows the current unique task and fresh course occurrence', async () => {
   const readContext = async () => data({ calendar: { courses: [course()] } });
   const first = proposal(await runPlanningAgent('帮我安排明天光电子作业两小时', options({ readContext })));

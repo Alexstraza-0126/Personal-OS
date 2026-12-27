@@ -204,10 +204,25 @@ export function updatePlanningDialogue(
   if (/重新找|换一个|换个|重新安排/.test(text) && previous?.draft) {
     next.excludedSlots.push({ startAt: previous.draft.startAt, endAt: previous.draft.endAt });
   }
-  const times = [...text.matchAll(/\d{1,2}:\d{2}/g)].map((match) =>
-    match[0].padStart(5, '0'),
-  );
-  if (times.length) {
+  let previousPeriod = '';
+  const times = [...text.matchAll(/(凌晨|早上|上午|中午|下午|傍晚|晚上|今晚|明晚)?\s*(\d{1,2}):(\d{2})/g)].map(([, explicit, h, m]) => {
+    let hour = Number(h);
+    const period = explicit ?? (hour < 12 && hour !== 0 ? previousPeriod : '');
+    previousPeriod = period;
+    if (period === '凌晨' && hour === 12) hour = 0;
+    if (period === '中午' && hour >= 1 && hour <= 2) hour += 12;
+    if (/下午|傍晚|晚上|今晚|明晚/.test(period) && hour >= 1 && hour <= 11) hour += 12;
+    if (/晚上|今晚|明晚/.test(period) && hour === 12) hour = 0;
+    if ((period === '凌晨' && hour >= 6) || (/早上|上午/.test(period) && hour > 12)
+        || (period === '中午' && (hour < 11 || hour > 14))
+        || (period === '下午' && (hour < 12 || hour > 18))
+        || (/傍晚|晚上|今晚|明晚/.test(period) && hour !== 0 && hour < 17)) return '';
+    return `${String(hour).padStart(2, '0')}:${m}`;
+  });
+  if (times.length === 2) text = text.replace(/(?:凌晨|早上|上午|中午|下午|傍晚|晚上)(?=\s*\d{1,2}:)/g, '');
+  if (times.includes('')) {
+    next.issues.window = '时段和钟点不一致，请用 24 小时制确认起止时间。';
+  } else if (times.length) {
     if (times.length === 1 && validTime(times[0])) {
       next.dailyWindow = { startTime: times[0], endTime: '00:00' };
       next.preferNow = false;
