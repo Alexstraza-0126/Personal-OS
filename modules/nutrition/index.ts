@@ -23,15 +23,18 @@ const foodReference = [
   { names: ['汉堡'], basis: 1, defaultAmount: 1, countUnits: true, value: { calories: 500, protein: 24, carbs: 45, fat: 25 } },
 ];
 
+const foodsByName = new Map(foodReference.flatMap(food => food.names.map(name => [name, food] as const)));
+const foodNames = [...foodsByName.keys()].sort((a, b) => b.length - a.length);
+
 export function estimateFromFoodReference(text: string): NutritionEstimate | null {
-  const normalized = text.toLowerCase().replace(/，/g, ',');
+  const normalized = text.toLowerCase();
   const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
   let matches = 0;
-  foodReference.forEach((food) => {
-    const name = food.names.find((candidate) => normalized.includes(candidate));
-    if (!name) return;
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const amountMatch = normalized.match(new RegExp(`${escaped}[^,、;；]{0,8}?(\\d+(?:\\.\\d+)?)\\s*(克|g|毫升|ml|个|杯|盒|碗|份)?`, 'i'));
+  for (const hit of normalized.matchAll(new RegExp(foodNames.join('|'), 'g'))) {
+    const name = hit[0];
+    const food = foodsByName.get(name)!;
+    const tail = normalized.slice(hit.index + name.length);
+    const amountMatch = tail.match(/^\s*(?:大?约|为|共)?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml|个|杯|盒|碗|份)?/);
     const amount = amountMatch ? Number(amountMatch[1]) : food.defaultAmount;
     const unit = amountMatch?.[2]?.toLowerCase();
     const massUnit = ['克', 'g', '毫升', 'ml'].includes(unit ?? '');
@@ -42,7 +45,7 @@ export function estimateFromFoodReference(text: string): NutritionEstimate | nul
     total.carbs += food.value.carbs * scale;
     total.fat += food.value.fat * scale;
     matches += 1;
-  });
+  }
   if (!matches) return null;
   return { calories: Math.round(total.calories), protein: Math.round(total.protein * 10) / 10, carbs: Math.round(total.carbs * 10) / 10, fat: Math.round(total.fat * 10) / 10 };
 }
