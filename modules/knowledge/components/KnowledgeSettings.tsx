@@ -1,4 +1,5 @@
 'use client';
+import { useFolderScan } from './useFolderScan';
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -77,8 +78,9 @@ function KnowledgeAdvancedSettings({ api, taskActions }: { api?: KnowledgeDeskto
     catch (cause) { setError(errorMessage(cause)); }
     finally { lock.current = false; setBusy(false); setRevision(value => value + 1); }
   }
+  const folderScan = useFolderScan(api);
   async function scan(id: string): Promise<string> {
-    const result = await api!.scanFolder(id);
+    const result = await folderScan.scan(id);
     return `扫描完成：${result.folder.fileCount} 个不同文件，${result.scannedFiles} 个文件位置。${result.skippedLinks ? `已跳过 ${result.skippedLinks} 个符号链接。` : ''}`;
   }
 
@@ -91,6 +93,7 @@ function KnowledgeAdvancedSettings({ api, taskActions }: { api?: KnowledgeDeskto
         if (!folder.enabled) return '该目录已添加但处于暂停状态，请先恢复索引。';
         return scan(folder.id);
       })}>{busy ? '正在处理…' : '添加资料目录'}</Button></header>
+    {folderScan.controls}
     <div className="knowledge-summary"><strong>0 MB 复制空间</strong><span>支持 PDF、DOCX、PPTX、TXT、MD · 手动扫描子目录</span></div>
     <p className="knowledge-help">相同内容只计为一个文件；不同路径仍会保留。移除目录只移除索引，原文件不受影响。暂停目录保留上次索引。</p>
     <p className="knowledge-help">点击“解析文本”后保存页文本，列表仅显示状态和页数。DOCX、TXT、MD 按一个逻辑文本页提取；扫描图片 PDF 暂不识别文字。</p>

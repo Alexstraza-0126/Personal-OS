@@ -35,8 +35,9 @@ export async function inspectKnowledgeFile(filename: string, sourceFolderId: str
     const initial = await handle.stat();
     if (!sameVersion(before, initial)) throw new Error(`文件已变化，请重新扫描：${filename}`);
     const digest = createHash('sha256');
-    const stream = handle.createReadStream({ highWaterMark: 256 * 1024, autoClose: false, signal });
-    for await (const chunk of stream) digest.update(chunk);
+    signal?.throwIfAborted();
+    const stream = handle.createReadStream({ highWaterMark: 256 * 1024, autoClose: false });
+    for await (const chunk of stream) { signal?.throwIfAborted(); digest.update(chunk); }
     const after = await handle.stat();
     const current = await lstat(filename);
     if (!sameVersion(initial, after) || !sameVersion(after, current) || current.isSymbolicLink()) {
@@ -49,13 +50,15 @@ export async function inspectKnowledgeFile(filename: string, sourceFolderId: str
 }
 
 /** A failure aborts the entire snapshot. The caller must never prune on an incomplete traversal. */
-export async function scanKnowledgeFolder(folderPath: string, folderId: string): Promise<FolderScan> {
+export async function scanKnowledgeFolder(folderPath: string, folderId: string,
+  progress?: { signal: AbortSignal; checked: (count: number) => void }): Promise<FolderScan> {
   const root = await resolveKnowledgeFolder(folderPath);
   if (pathKey(root) !== pathKey(folderPath)) throw new Error('资料目录已重定向，请移除索引后重新添加');
   const rootStat = await lstat(root);
   const directories = [root], files: IndexedLocation[] = [], scannedDirectories: ScanDirectory[] = [];
   let skippedLinks = 0, visited = 0;
   while (directories.length) {
+    progress?.signal.throwIfAborted();
     const directory = directories.pop()!;
     const directoryStat = await lstat(directory);
     scannedDirectories.push({ path: directory, modifiedAt: directoryStat.mtime.toISOString() });
@@ -64,13 +67,15 @@ export async function scanKnowledgeFolder(folderPath: string, folderId: string):
     }
     const entries = await readdir(directory, { withFileTypes: true });
     for (const entry of entries) {
+      progress?.signal.throwIfAborted();
       if (++visited > 100000) throw new Error('目录超过 100000 个条目，请选择更小的资料目录');
       if (entry.isSymbolicLink()) { skippedLinks++; continue; }
       const filename = path.join(directory, entry.name);
       if (entry.isDirectory()) { directories.push(filename); continue; }
       if (!entry.isFile()) continue;
       if (pathKey(await realpath(filename)) !== pathKey(filename)) throw new Error('文件路径已重定向，请重新扫描');
-      files.push(await inspectKnowledgeFile(filename, folderId));
+      files.push(await inspectKnowledgeFile(filename, folderId, progress?.signal));
+      progress?.checked(files.length);
     }
     const after = await lstat(directory);
     if (!sameVersion(directoryStat, after)) throw new Error('扫描中目录内容发生变化，请重新扫描');

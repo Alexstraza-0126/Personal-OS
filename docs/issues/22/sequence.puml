@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "扫描面板" as p1
+participant "索引管理器" as p2
+participant "文件枚举器" as p3
+p0 -> p1: 开始扫描
+p1 -> p2: 创建带编号的请求
+p2 -> p3: 传入取消信号与计数回调
+p1 -> p2: 读取进度或取消指定请求
+p2 -> p1: 返回完整快照或取消提示
+@enduml

@@ -46,6 +46,8 @@ function registerKnowledgeBridge({
     },
     'remove-folder': id => getManager().removeFolder(id),
     'set-enabled': (id, enabled) => getManager().setFolderEnabled(id, enabled),
+    'scan-progress': id => getManager().scanProgress(id),
+    'cancel-scan': id => getManager().cancelScan(id),
     'scan-folder': (id, options) => getManager().scanFolder(id, options),
     'explorer-directories': id => getManager().listExplorerDirectories(id),
     'browse-explorer': options => getManager().browseExplorer(options),
