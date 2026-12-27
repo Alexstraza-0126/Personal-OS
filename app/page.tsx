@@ -7,7 +7,7 @@ import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
 import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
 import { registeredPlanningFacts } from '@/application/module-registry';
-import { sendAssistantTurn } from '@/modules/assistant';
+import { sendAssistantTurn, type TurnPorts } from '@/modules/assistant';
 import { ChatLog, KnowledgeControls, KnowledgeQuestion, AnswerSources, type KnowledgeSession } from '@/modules/assistant/renderer';
 import { createAgentModel } from '@/shared/ai-provider/agent-model';
 import { AiEmptyState } from '@/components/ai/AiEmptyState';
@@ -276,6 +276,7 @@ export default function Home() {
   const [eventLibrary, setEventLibrary] = useState(() => localStorage.getItem('qishi-last-library') || '');
   const [taskDraftDirty,setTaskDraftDirty]=useState(false);
   const [taskBoardFilter,setTaskBoardFilter]=useState<TaskBoardFilter>('unfinished');
+  const calendarPage = useRef<NonNullable<TurnPorts['calendarPage']>['current']>(undefined);
   const planningDialogue = useRef<PlanningDialogue | null>(null);
   const capturedTaskId = useRef<string | null>(null);
   const taskReferenceUnclear = useRef(false);
@@ -563,6 +564,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           if (nativeTools) {
             const ownership = await nativeTools.read();
             if (!(ownership.ownedKeys.includes('milestones') && ownership.ownedKeys.includes('picker')) || ownership.generation !== state.profileGeneration) throw new Error('工具写入方不一致');
+            calendarPage.current = undefined;
             profileGeneration.current = ownership.generation;
           }
           if (!active) return;
@@ -1529,6 +1531,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       return;
     }
     return sendAssistantTurn({
+      calendarPage,
       knowledgeTurn: session && desktop?.knowledge ? {
         session: session.id, knowledge: desktop.knowledge, edit: edit && { ...edit, inline: true },
         readChatMessages: () => latestChatMessages.current,

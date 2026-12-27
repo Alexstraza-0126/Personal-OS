@@ -33,6 +33,7 @@ export async function runPlanningAgent(
   input: string,
   options: PlanningServiceOptions,
 ): Promise<PlanningServiceResult> {
+  if (input.trim() === '继续查看') return queryCalendar(input, options);
   const conversational = Object.hasOwn(options, 'dialogue');
   const turn = routeConversationIntent(input, options.dialogue);
   const followup = conversational && turn === 'revise';

@@ -30,6 +30,7 @@ type ChatMessageSetter = Setter<ChatMessage[]>;
 type ScheduleSnapshot = { courses: (Course & {fallbackEnd: string})[]; events: {id:string;title:string;date:string;startTime:string;endTime:string;endDate?:string;completed?:boolean;fixed?:boolean}[] };
 
 export type TurnPorts = {
+  calendarPage?: Ref<import('./planning/service/types').CalendarPage | undefined>;
   knowledgeTurn?: Omit<KnowledgeAgentOptions, 'question' | 'history' | 'signal'> & {
     session: string;
     isCurrent: () => boolean;
@@ -116,7 +117,7 @@ function knowledgeHistory(messages: ChatMessage[], session: string) {
 }
 
 export async function sendAssistantTurn({
-  knowledgeTurn, chatInput, chatBusy, proposalBusy, chatMessages, setChatMessages,
+  calendarPage, knowledgeTurn, chatInput, chatBusy, proposalBusy, chatMessages, setChatMessages,
   setChatInput, setChatBusy, characterReaction, providerRequest, setCanCancelProvider,
   planningDialogue, aiReady, planningContextStart, appendChatMessage, studyTasks,
   saveQueue, calendarRevision, readCaptureTasks, getAiScheduleSnapshot, annotations,
@@ -134,6 +135,8 @@ export async function sendAssistantTurn({
     const edit = knowledgeTurn?.edit;
     const text = (edit?.text ?? preset ?? chatInput).trim();
     if (!text || chatBusy || proposalBusy) return;
+    const page = !knowledgeTurn && text === '继续查看' ? calendarPage?.current : undefined;
+    if (calendarPage) calendarPage.current = undefined;
     const isTarget = (message: ChatMessage) => !!edit && message.knowledgeSession === knowledgeTurn?.session
       && message.knowledgeTurnId === edit.turnId;
     const hasTarget = (history: ChatMessage[]) => history.some(message => message.role === 'user' && isTarget(message));
@@ -225,7 +228,7 @@ export async function sendAssistantTurn({
 
       const agentClock = () => new Date().toISOString();
       const readAgentContext = getAgentContext(agentClock);
-      const turnIntent = routeConversationIntent(text, planningDialogue.current);
+      const turnIntent = text === '继续查看' ? 'query' : routeConversationIntent(text, planningDialogue.current);
       const dialogue = planningDialogue.current;
       const leavePlanning = /只是想聊|只想聊|先别排.*聊/.test(text);
       let continuation: string | undefined;
@@ -384,6 +387,7 @@ export async function sendAssistantTurn({
         throw new Error('当前任务指代不明确，请先说出要安排的任务名称，或从任务板选择');
       const responseDetail = await readDetail();
       const agentOptions = {
+        calendarPage: page,
         askForMissingDuration: true,
         now: agentClock, selectedTaskIds: capturedTaskId.current && refersToCurrentTask(text) ? [capturedTaskId.current] : aiSchedulingTaskId ? [aiSchedulingTaskId] : [],
         dialogue: capturedTaskId.current && refersToCurrentTask(text) ? null : planningDialogue.current,
@@ -441,6 +445,7 @@ export async function sendAssistantTurn({
         return true;
       };
       const agent = await runPlanningAgent(continuation ?? text, agentOptions);
+      if (calendarPage) calendarPage.current = agent.nextPage;
       if (await handleAgentResult(agent)) return;
       if (aiNeedsKey) showNotice('尚未填写 DeepSeek API Key，当前使用本地建议');
       appendChatMessage(setChatMessages, { role: 'assistant', text: localConversationReply(turnIntent) });
