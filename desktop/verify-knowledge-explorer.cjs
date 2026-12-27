@@ -34,6 +34,23 @@ void (async () => {
     const all = ctx.browse({query:'demo'}); assert.equal(all.total,9); assert.equal(all.summary.files,9); assert.equal(all.summary.unsupported,4);
     assert.equal(all.entries.find(node=>node.extension==='ppt').category,'lecture_slide'); assert.equal(ctx.parses,0);
   }));
+  void test('excluded subtrees leave other copies intact and can be indexed again', () => fixture(async ctx => {
+    ctx.write('资料/build/独有.txt', '独有内容');
+    ctx.write('资料/build/重复.txt', '相同内容');
+    ctx.write('资料/build2/有效.txt', '相同内容');
+    await ctx.scan(true);
+    const id = ctx.folder.id;
+    for (const bad of ['..', '/资料', 'C:/build', '目录/../目录']) {
+      await assert.rejects(ctx.manager.scanFolder(id, { excludedDirectories: [bad] }), /相对/);
+    }
+    await ctx.manager.scanFolder(id, { excludedDirectories: ['资料/build'] });
+    assert.equal(ctx.browse().summary.files, 1);
+    assert.equal((await ctx.manager.searchDocuments({ query: '独有内容' })).totalFiles, 0);
+    assert.equal((await ctx.manager.searchDocuments({ query: '相同内容' })).totalFiles, 1);
+    assert(fs.existsSync(path.join(ctx.source, '资料/build/独有.txt')));
+    await ctx.manager.scanFolder(id);
+    assert.equal(ctx.browse().summary.files, 3);
+  }));
   void test('physical directory browsing, parent navigation and global recursive filename search use indexed locations', () => fixture(async ctx => {
     ctx.write('课程/课件/a.pdf'); ctx.write('课程/笔记/b.md'); await ctx.scan();
     const root = ctx.browse(); assert.deepEqual(root.entries.map(node=>node.name),['课程']);

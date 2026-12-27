@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "扫描表单" as p1
+participant "索引服务" as p2
+participant "文件枚举器" as p3
+participant "位置索引" as p4
+p0 -> p1: 输入并核对相对目录
+p1 -> p2: 发送目录 ID 和排除项
+p2 -> p3: 校验并跳过指定子树
+p3 -> p2: 完整返回有效位置
+p2 -> p4: 原子替换该根快照
+@enduml

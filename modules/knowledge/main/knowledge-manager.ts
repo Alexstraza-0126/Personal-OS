@@ -104,12 +104,12 @@ export class KnowledgeManager {
   setFolderEnabled(id: string, enabled: boolean) {
     return this.enqueue(() => this.commitFolderChange(() => this.database.setFolderEnabled(id, enabled)));
   }
-  scanFolder(id: string, options: { recognize?: boolean } = {}) {
+  scanFolder(id: string, options: { recognize?: boolean; excludedDirectories?: string[] } = {}) {
     return this.enqueue(async () => {
-      if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => key !== 'recognize') || typeof options.recognize !== 'undefined' && typeof options.recognize !== 'boolean') throw new Error('扫描参数无效');
+      if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => key !== 'recognize' && key !== 'excludedDirectories') || typeof options.recognize !== 'undefined' && typeof options.recognize !== 'boolean') throw new Error('扫描参数无效');
       const folder = this.database.getFolder(id);
       if (!folder.enabled) throw new Error('该目录已暂停索引');
-      const scan = await scanKnowledgeFolder(folder.path, id);
+      const scan = await scanKnowledgeFolder(folder.path, id, options.excludedDirectories);
       const updated = this.commitFolderChange(() =>
         this.database.replaceFolderSnapshot(id, scan.files, new Date().toISOString(), scan.directories));
       if (options.recognize && !this.closed) this.scheduleRecognition(id);
