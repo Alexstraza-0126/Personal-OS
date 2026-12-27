@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "数据面板" as p1
+participant "文件端口" as p2
+p0 -> p1: 请求导出或兼容备份
+p1 -> p2: 提交只读快照
+p2 -> p1: 返回结果或抛出异常
+p1 -> p0: 提示结果，取消时保持安静
+@enduml

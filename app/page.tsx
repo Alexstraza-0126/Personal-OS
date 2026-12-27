@@ -201,7 +201,7 @@ declare global {
       setStartup: (enabled: boolean) => Promise<{ enabled: boolean; error?: string }>;
       exportData: (data: QishiBackup) => Promise<{ ok: boolean; path?: string; canceled?: boolean }>;
       importData: () => Promise<{ ok: boolean; data?: unknown; canceled?: boolean }>;
-      backupData: (data: QishiBackup) => Promise<{ ok: boolean; path: string }>;
+      backupData: (data: QishiBackup) => Promise<{ ok: boolean; path?: string; canceled?: boolean }>;
       addCourseMaterials: (courseId: string, folder?: string) => Promise<{ ok: boolean; materials?: CourseMaterial[]; canceled?: boolean }>;
       openCourseMaterial: (storedPath: string) => Promise<{ ok: boolean; error?: string }>;
       removeCourseMaterial: (storedPath: string) => Promise<{ ok: boolean }>;
@@ -1393,15 +1393,27 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     }
   };
 
-  const exportSchedule = async () => {
-    const data = { ...makeBackup(), ...(await tools.refresh()).values };
-    if (window.qishiDesktop) {
-      const result = await window.qishiDesktop.exportData(data);
-      if (result.ok) showNotice('导出成功');
-      return;
+  const saveScheduleFile = async (mode: '导出兼容日程' | '兼容格式备份') => {
+    try {
+      const desktop = window.qishiDesktop;
+      const data = { ...makeBackup(), ...(await tools.refresh()).values };
+      if (!desktop) {
+        downloadBackup(data, `汐刻日程-${new Date().toISOString().slice(0, 10)}.json`);
+        showNotice('已发起下载，请核对浏览器下载记录');
+        return;
+      }
+      const result = mode === '导出兼容日程'
+        ? await desktop.exportData(data)
+        : await desktop.backupData(data);
+      if (result.canceled) return;
+      if (!result.ok) throw new Error('未能保存文件');
+      showNotice(mode === '导出兼容日程' ? '导出成功' : '已备份到“文档/汐刻备份”');
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '无法读写文件';
+      showNotice(`${mode}失败：${reason}。请检查数据大小、目录权限和磁盘空间后再次点击“${mode}”。`);
     }
-    downloadBackup(data, `汐刻日程-${new Date().toISOString().slice(0, 10)}.json`);
   };
+  const exportSchedule = () => saveScheduleFile('导出兼容日程');
 
   const importScheduleFile = async () => {
     if (!window.qishiDesktop) { showNotice('请将 JSON 内容粘贴到下方导入框'); return; }
@@ -1411,11 +1423,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     } catch (error) { showNotice(error instanceof Error ? error.message : '导入失败：文件格式不正确'); }
   };
 
-  const backupSchedule = async () => {
-    if (!window.qishiDesktop) { await exportSchedule(); return; }
-    const result = await window.qishiDesktop.backupData(makeBackup());
-    if (result.ok) showNotice('已备份到“文档/汐刻备份”');
-  };
+  const backupSchedule = () => saveScheduleFile('兼容格式备份');
 
   const backupPersonalOs = async () => {
     if (!window.qishiDesktop) { showNotice('数据库备份仅在桌面版可用'); return; }
