@@ -45,6 +45,7 @@ import {
 import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
+import { groupLog, mergeLog, type MergeAction, type MergeChoices } from './merge-log';
 import { WorkoutHistory } from './workout-history';
 import { isActualWorkout } from './workout-records';
 
@@ -150,6 +151,7 @@ export function HealthPanel({
   const [parsedLog, setParsedLog] = useState<Awaited<
     ReturnType<typeof interpretTrainingLog>
   > | null>(null);
+  const [choices, setChoices] = useState<MergeChoices>({});
   const [percent, setPercent] = useState('100');
   const [feedback, setFeedback] = useState({
     fatigue: '',
@@ -320,12 +322,6 @@ export function HealthPanel({
     setBusy(true);
     setParsedLog(null);
     setMessage('正在整理记录，原文保留在训练中…');
-    if (!await onSave(draft, false)) {
-      setBusy(false);
-      setMessage('原文尚未保存，请先修正训练数据后重新解析');
-      return;
-    }
-    acceptSavedDraft(draft);
     try {
       const result = await interpretTrainingLog(
         draft.rawLog,
@@ -335,7 +331,8 @@ export function HealthPanel({
         token === generation.current &&
         latest.current.draft?.rawLog === draft.rawLog
       ) {
-        setParsedLog(result);
+        setChoices({});
+        setParsedLog({ ...result, entries: groupLog(result.entries) });
         setMessage(`${result.source}解析完成，请核对再应用。`);
       } else if (token === generation.current)
         setMessage('原文已修改，请重新解析；旧结果未应用');
@@ -702,6 +699,20 @@ export function HealthPanel({
                 </Button>
                 {parsedLog && (
                   <div className="health-log-preview">
+                    {parsedLog.entries.map(entry => {
+                      const key = exerciseKey(entry.exercise);
+                      const count = draft.exerciseEntries?.find(item => exerciseKey(item.name) === key)?.sets.length;
+                      if (!count) return null;
+                      return <label key={key}>
+                        {entry.exercise} · 已有 {count} 组，本次 {entry.sets.length} 组
+                        <select value={Object.hasOwn(choices, key) ? choices[key] : 'keep'}
+                          onChange={event => setChoices({ ...choices, [key]: event.target.value as MergeAction })}>
+                          <option value="keep">保留原记录</option>
+                          <option value="append">追加到已有组次</option>
+                          <option value="replace">替换已有组次</option>
+                        </select>
+                      </label>;
+                    })}
                     {parsedLog.entries.map((entry) => (
                       <p key={entry.exercise}>
                         {entry.exercise}：
@@ -715,24 +726,16 @@ export function HealthPanel({
                     ))}
                     <Button
                       onClick={async () => {
-                        const entries = [...(draft.exerciseEntries || [])];
-                        for (const record of parsedLog.entries) {
-                          const index = entries.findIndex(
-                            (item) =>
-                              exerciseKey(item.name) ===
-                              exerciseKey(record.exercise),
-                          );
-                          const target =
-                            index >= 0
-                              ? entries[index]
-                              : exercise(record.exercise, entries.length);
-                          const next = {
-                            ...target,
-                            sets: record.sets,
-                            done: true,
-                          };
-                          if (index >= 0) entries[index] = next;
-                          else entries.push(next);
+                        let entries;
+                        try { entries = mergeLog(draft.exerciseEntries ?? [], parsedLog.entries, choices); }
+                        catch (error) {
+                          setMessage(error instanceof Error ? error.message : '请核对组次');
+                          return;
+                        }
+                        if (entries.every((entry, i) => entry === draft.exerciseEntries?.[i])) {
+                          setMessage('已保留原记录');
+                          setParsedLog(null);
+                          return;
                         }
                         const next = { ...draft, exerciseEntries: entries };
                         if (await onSave(next, false)) {
