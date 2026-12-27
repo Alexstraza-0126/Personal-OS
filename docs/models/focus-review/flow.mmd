@@ -1,0 +1,38 @@
+sequenceDiagram
+    participant P as 宿主与复盘面板
+    participant M as Main 与个人库入口
+    participant F as FocusReviewStore
+    participant D as 个人库
+    participant A as 可选 AI
+    P->>M: 启动或换日时 captureDailyPlan(date)
+    M->>F: captureDailyPlan
+    F->>D: 查询该日首次快照
+    opt 尚无快照
+        F->>M: 通过注入的 blocks 读取当日日程
+        F->>D: 保存块摘要和采集时间
+    end
+    alt 面板手动生成
+        P->>M: previewDailyReview(date)
+        M->>F: factsForDay
+        F->>D: 读取计划、会话和片段
+        F->>M: 通过注入端口读取日程与完成任务数
+        F-->>P: 经主进程返回统计事实
+        P->>P: 先构造本地摘要
+        opt 已配置 AI
+            P->>A: 发送统计事实请求叙述
+            A-->>P: 采用有效叙述，失败时沿用本地摘要
+        end
+        P->>M: generateDailyReview(date, narrative)
+    else 主进程自动补录
+        M->>M: 核对日期、已有复盘与活动量
+        M->>F: 对候选日期读取事实
+        M->>M: 有记录时生成本地摘要
+    end
+    opt 已请求写入
+        M->>F: reviewDay(date, narrative)
+        F->>D: 开启事务
+        F->>F: 重新调用 factsForDay
+        F->>D: 查询当日最大版本并追加新版本
+        D-->>F: 提交成功
+        F-->>M: DailyReviewRecord
+    end

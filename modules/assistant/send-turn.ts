@@ -158,7 +158,7 @@ export async function sendAssistantTurn({
       setChatInput('');
     }
     // Preserve absolute history indices for the planner even when scoped turns are interleaved.
-    const nextMessages = messages.slice(planningContextStart.current).filter(message => !message.knowledgeSession);
+    const nextMessages = messages.slice(planningContextStart.current).filter(message => !message.knowledgeSession && !message.butler);
     setChatBusy(true);
     const feedback = characterReaction.startRequest(text);
     let characterPlanning = false;
@@ -183,7 +183,7 @@ export async function sendAssistantTurn({
         try {
           const result = await runKnowledgeAgent({
             knowledge, model, onProgress, question: text, signal: controller.signal,
-            history: knowledgeHistory(previous, session),
+            history: knowledgeHistory(previous.filter(message => !message.butler), session),
           });
           controller.signal.throwIfAborted();
           if (!isCurrent()) throw Error('资料档案已切换，请重新提问');
