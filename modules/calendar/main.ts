@@ -19,3 +19,11 @@ export function readDayPlanningFacts(db: DatabaseSync, day: { startAt: string; e
     json_extract(payload,'$.courseIds') AS courseIds FROM calendar_annotations WHERE status='active' LIMIT 1001`).all() as Array<Record<string, unknown>>;
   return { events, courses, annotations, hasCourses };
 }
+
+/** Explicit linked-slot review only. A sentinel keeps partial results from being used. */
+export function readLinkedIntervals(db: DatabaseSync, taskId: string) {
+  return db.prepare(`SELECT start_at AS startAt, end_at AS endAt
+    FROM calendar_blocks WHERE task_id=? ORDER BY id LIMIT 1001`).all(taskId) as Array<{
+    startAt: string | null; endAt: string | null;
+  }>;
+}

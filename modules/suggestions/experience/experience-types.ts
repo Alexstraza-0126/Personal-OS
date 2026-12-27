@@ -1,6 +1,9 @@
 import type { CalendarContext, TaskContext } from '../../../lib/agent/context-types';
 import type { Suggestion, SuggestionPolicyUpdate, SuggestionSnapshot, SuggestionUserWriteOptions } from '../types';
-export type SuggestionCheckSummary = Readonly<{ status: 'completed' | 'disabled' | 'error'; createdCount: number; invalidatedCount: number; message: string; errorCode?: string }>;
+export type LinkedScheduleWarning = Readonly<{
+  taskId: string; title: string; deadline: string; reason: 'late' | 'incomplete';
+}>;
+export type SuggestionCheckSummary = Readonly<{ linkedWarnings?: readonly LinkedScheduleWarning[]; status: 'completed' | 'disabled' | 'error'; createdCount: number; invalidatedCount: number; message: string; errorCode?: string }>;
 
 export type ProactivePlanningDraft = Readonly<{ prompt: string; taskId: string | null }>;
 export type ProactiveBusinessContext = Readonly<{ tasks: TaskContext | null; calendar: CalendarContext | null }>;
@@ -13,6 +16,7 @@ export type ProactiveDesktopApi = Readonly<{
   refresh: (options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   checkSuggestions: (options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   updatePolicy: (input: SuggestionPolicyUpdate, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
+  checkLate?: (options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   ignore: (id: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   snooze: (id: string, until: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   preparePlanning: (id: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;

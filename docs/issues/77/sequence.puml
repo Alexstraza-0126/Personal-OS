@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "建议中心" as p1
+participant "检查服务" as p2
+participant "任务端口" as p3
+participant "日程端口" as p4
+p0 -> p1: 手动启用本次排期核对
+p1 -> p2: 提交确认和版本
+p2 -> p3: 筛选近期未完成任务
+p2 -> p4: 读取关联时段，不取标题或备注
+p2 -> p1: 分别返回过晚提醒和待核对项
+@enduml

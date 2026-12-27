@@ -20,6 +20,32 @@ test('repeat, ignore and delete never bypass durable dedupe or change a successf
 test('Task Risk only reads Task associations; Calendar documents are not inspected',async t=>{const f=await fixture(t);f.enable({task_risk:true,daily_planning:false});f.personal.savePatch({tasks:[task()]});f.personal.db.prepare("UPDATE documents SET value='corrupt calendar' WHERE key='courses'").run();const result=await f.checker.check(confirmed(f.service));assert.equal(result.check.status,'completed');assert.equal(result.check.createdCount,1);assert.equal(f.scope().dailyPlanning,false);assert.equal(result.snapshot.suggestions[0].type,'task_risk');});
 test('Daily only does not inspect Task association IDs and supports a Calendar-only invitation',async t=>{const f=await fixture(t);f.enable({task_risk:false,daily_planning:true});f.personal.savePatch({events:[{id:'e1',title:'PRIVATE_CALENDAR',note:'PRIVATE_NOTE',date:'2030-01-01',startTime:'10:00',endTime:'11:00'}]});const result=await f.checker.check(confirmed(f.service));assert.equal(result.check.createdCount,1);assert.equal(result.snapshot.suggestions[0].type,'daily_planning');assert.equal(f.scope().taskRisk,false);assert.doesNotMatch(JSON.stringify(result.snapshot),/PRIVATE/);});
 test('blank date creates nothing and consumes no date ledger or storage revision',async t=>{const f=await fixture(t);f.enable();const before=f.service.getSnapshot(),result=await f.checker.check(confirmed(f.service));assert.equal(result.check.message,'暂无新的建议');assert.deepEqual(result.snapshot,before);});
+test('explicit linked review requires permission and complete, strictly late intervals', async t => {
+  const f = await fixture(t);
+  const review = (db = f.personal.db, options = confirmed(f.service)) =>
+    core.checkLateSchedules(db, f.service.getSnapshot, options, clock);
+  const denied = { exec: () => assert.fail('unexpected business read') };
+  const stale = confirmed(f.service);
+  assert.throws(() => review(denied), e => e.code === 'POLICY_DISABLED');
+  f.enable({ task_risk: true });
+  assert.throws(() => review(denied, stale), e => e.code === 'VERSION_CONFLICT');
+  assert.throws(() => review(denied, { ...confirmed(f.service), userConfirmed: false }), e => e.code === 'CONFIRMATION_REQUIRED');
+  const event = (taskId, startTime, endTime) => ({ id: taskId + startTime, title: 'PRIVATE_BLOCK',
+    taskId, date: '2030-01-02', startTime, endTime });
+  f.personal.savePatch({ tasks: [task('late'), task('mixed'), task('equal'), task('unlinked'), task('missing')],
+    events: [event('late','21:00','21:30'), event('late','22:00','22:30'), event('mixed','19:00','19:30'),
+      event('mixed','21:30','22:00'), event('equal','20:00','20:30'), event('missing','22:30','23:00')] });
+  f.personal.db.exec("UPDATE calendar_blocks SET start_at='' WHERE task_id='missing'");
+  const snapshot = f.service.getSnapshot();
+  const events = () => f.personal.db.prepare('SELECT * FROM calendar_blocks ORDER BY id').all();
+  const before = events();
+  const result = review();
+  assert.deepEqual(result.check.linkedWarnings.map(w => [w.taskId, w.reason]), [['late','late'], ['missing','incomplete']]);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
+  assert.deepEqual(f.service.getSnapshot(), snapshot);
+  assert.deepEqual(events(), before);
+});
+
 test('completed/cancelled/no-deadline/linked tasks do not produce new risk',async t=>{const f=await fixture(t);f.enable({task_risk:true,daily_planning:false});f.personal.savePatch({tasks:[task('completed',{status:'done'}),task('cancelled',{status:'cancelled'}),task('none',{dueAt:null}),task('linked')],events:[{id:'linked-block',taskId:'linked',title:'已安排',date:'2030-01-01',startTime:'09:00',endTime:'10:00'}]});const result=await f.checker.check(confirmed(f.service));assert.equal(result.check.createdCount,0);});
 test('explicitly rechecked completed tasks invalidate old risk without inventing new suggestions',async t=>{const f=await fixture(t);f.enable({task_risk:true,daily_planning:false});f.personal.savePatch({tasks:[task()]});await f.checker.check(confirmed(f.service));f.personal.savePatch({tasks:[task('t1',{status:'done'})]});const result=await f.checker.check(confirmed(f.service));assert.equal(result.check.invalidatedCount,1);assert.equal(result.snapshot.suggestions[0].status,'expired');});
 test('SQL save failure rolls back and the next explicit retry succeeds once',async t=>{const f=await fixture(t);f.enable();f.personal.savePatch({tasks:[task()]});f.personal.db.exec("CREATE TRIGGER reject_check BEFORE UPDATE ON documents WHEN NEW.key='proactiveSuggestions' BEGIN SELECT RAISE(FAIL,'test save failure'); END;");const before=f.service.getSnapshot();let result=await f.checker.check(confirmed(f.service));assert.equal(result.check.status,'error');assert.equal(result.check.errorCode,'STORAGE_ERROR');assert.equal(result.check.createdCount,0);assert.deepEqual(result.snapshot,before);

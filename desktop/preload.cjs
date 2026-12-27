@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
     checkSuggestions: options => ipcRenderer.invoke('qishi:proactive:check', options),
     refresh: options => ipcRenderer.invoke('qishi:proactive:refresh', options),
     updatePolicy: (input, options) => ipcRenderer.invoke('qishi:proactive:policy', input, options),
+    checkLate: options => ipcRenderer.invoke('qishi:proactive:check-late', options),
     ignore: (id, options) => ipcRenderer.invoke('qishi:proactive:ignore', id, options),
     snooze: (id, until, options) => ipcRenderer.invoke('qishi:proactive:snooze', id, until, options),
     preparePlanning: (id, options) => ipcRenderer.invoke('qishi:proactive:prepare', id, options),
