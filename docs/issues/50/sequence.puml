@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "番茄钟" as p1
+participant "确认框" as p2
+participant "专注会话" as p3
+p0 -> p1: 输入15分钟并应用
+p1 -> p2: 告知活动会话将被重置
+p2 -> p1: 返回决定
+p1 -> p3: 确认后才取消旧会话
+p1 -> p0: 准备新时长
+@enduml
