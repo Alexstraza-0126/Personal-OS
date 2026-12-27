@@ -45,6 +45,7 @@ import {
 import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
+import { isCurrentLog, type LogRevision } from './log-revision';
 import { WorkoutHistory } from './workout-history';
 import { isActualWorkout } from './workout-records';
 
@@ -147,9 +148,10 @@ export function HealthPanel({
         date: today,
       },
   );
-  const [parsedLog, setParsedLog] = useState<Awaited<
+  const [parsedLog, setParsedLog] = useState<(Awaited<
     ReturnType<typeof interpretTrainingLog>
-  > | null>(null);
+  > & { revision: LogRevision }) | null>(null);
+  const [applying, setApplying] = useState(false);
   const [percent, setPercent] = useState('100');
   const [feedback, setFeedback] = useState({
     fatigue: '',
@@ -320,7 +322,10 @@ export function HealthPanel({
     setBusy(true);
     setParsedLog(null);
     setMessage('正在整理记录，原文保留在训练中…');
-    if (!await onSave(draft, false)) {
+    const revision = { id: draft.id, text: draft.rawLog, token };
+    const saved = await onSave(draft, false);
+    if (!isCurrentLog(revision, latest.current.draft, generation.current)) return;
+    if (!saved) {
       setBusy(false);
       setMessage('原文尚未保存，请先修正训练数据后重新解析');
       return;
@@ -332,10 +337,9 @@ export function HealthPanel({
         input.health.preferences.shareHealth ? request : undefined,
       );
       if (
-        token === generation.current &&
-        latest.current.draft?.rawLog === draft.rawLog
+        isCurrentLog(revision, latest.current.draft, generation.current)
       ) {
-        setParsedLog(result);
+        setParsedLog({ ...result, revision });
         setMessage(`${result.source}解析完成，请核对再应用。`);
       } else if (token === generation.current)
         setMessage('原文已修改，请重新解析；旧结果未应用');
@@ -686,15 +690,20 @@ export function HealthPanel({
                   用一句话记训练
                   <Textarea
                     value={draft.rawLog || ''}
-                    onChange={(e) =>
-                      setDraft({ ...draft, rawLog: e.target.value })
-                    }
+                    disabled={applying}
+                    onChange={(e) => {
+                      generation.current++;
+                      if (parsedLog || busy) setMessage('原文已修改，请重新解析');
+                      setParsedLog(null);
+                      setBusy(false);
+                      setDraft({ ...draft, rawLog: e.target.value });
+                    }}
                     placeholder="卧推60公斤三组，8、8、7，最后一组RPE 9"
                   />
                 </label>
                 <Button
                   variant="outline"
-                  disabled={busy || !draft.rawLog?.trim()}
+                  disabled={busy || applying || !draft.rawLog?.trim()}
                   onClick={() => void parseLog()}
                 >
                   <Sparkles />
@@ -714,7 +723,13 @@ export function HealthPanel({
                       </p>
                     ))}
                     <Button
+                      disabled={applying}
                       onClick={async () => {
+                        if (!isCurrentLog(parsedLog.revision, latest.current.draft, generation.current)) {
+                          setParsedLog(null);
+                          setMessage('原文已修改，请重新解析');
+                          return;
+                        }
                         const entries = [...(draft.exerciseEntries || [])];
                         for (const record of parsedLog.entries) {
                           const index = entries.findIndex(
@@ -735,7 +750,12 @@ export function HealthPanel({
                           else entries.push(next);
                         }
                         const next = { ...draft, exerciseEntries: entries };
-                        if (await onSave(next, false)) {
+                        setApplying(true);
+                        let saved = false;
+                        try { saved = await onSave(next, false); }
+                        finally { setApplying(false); }
+                        if (!isCurrentLog(parsedLog.revision, latest.current.draft, generation.current)) return;
+                        if (saved) {
                           acceptSavedDraft(next);
                           setParsedLog(null);
                           setMessage('已应用记录，可在下方逐组修改');
@@ -747,7 +767,7 @@ export function HealthPanel({
                     >
                       确认应用到训练
                     </Button>
-                    <Button variant="ghost" onClick={() => setParsedLog(null)}>
+                    <Button variant="ghost" disabled={applying} onClick={() => setParsedLog(null)}>
                       取消
                     </Button>
                   </div>

@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "训练表单" as p1
+participant "解析器" as p2
+p0 -> p1: 解析原文
+p1 -> p2: 携带原文并记录代次
+p0 -> p1: 修正重量并撤销预览
+p2 -> p1: 丢弃旧代次结果
+@enduml
