@@ -1,3 +1,4 @@
+import { archivePreview } from './archive';
 import { SuggestionError } from './types';
 import type { Suggestion, SuggestionPolicyDecision, SuggestionService, SuggestionServiceOptions,
   SuggestionSnapshot, SuggestionStatus, SuggestionStore, SuggestionWriteOptions } from './types';
@@ -76,8 +77,8 @@ export function createSuggestionService(store: SuggestionStore, options: Suggest
       const data = validateCreateSuggestion(input);
       let suggestionId = '';
       const next = write(writeOptions, false, (snapshot, clock) => {
-        requireAllowed(evaluateSuggestionPolicy(snapshot, { type: data.type, topicKey: data.topicKey, episodeKey: data.episodeKey }, clock));
         if (data.expiresAt <= clock) throw new SuggestionError('INVALID_INPUT', '新建议必须在未来过期');
+        requireAllowed(evaluateSuggestionPolicy(snapshot, { type: data.type, topicKey: data.topicKey, episodeKey: data.episodeKey }, clock));
         if (snapshot.suggestions.length >= MAX_SUGGESTIONS || snapshot.ledger.length >= MAX_SUGGESTION_LEDGER) {
           throw new SuggestionError('CAPACITY_REACHED', '主动辅助记录达到上限，未自动清除忽略记录');
         }
@@ -142,6 +143,10 @@ export function createSuggestionService(store: SuggestionStore, options: Suggest
       });
       return find(next, suggestionId);
     },
+    archive: (cutoff, writeOptions) => write(writeOptions, true, (snapshot, clock) => {
+      if (validateSuggestionTimestamp(cutoff) > clock) throw new SuggestionError('CLOCK_ROLLBACK', '清理范围晚于当前时间，请核对时钟');
+      return archivePreview(snapshot, cutoff);
+    }),
     deleteSuggestion: (suggestionId, writeOptions) => {
       validateSuggestionId(suggestionId);
       write(writeOptions, true, (snapshot, clock) => {

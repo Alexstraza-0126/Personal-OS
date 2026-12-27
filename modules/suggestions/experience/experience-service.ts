@@ -58,6 +58,7 @@ export function createProactiveExperience(service: SuggestionService, readFacts:
     snooze: (id: string, until: string, options: SuggestionUserWriteOptions) => {
       service.updateSuggestionStatus(id, { status: 'snoozed', snoozedUntil: until }, options); return service.getSnapshot();
     },
+    archive: service.archive,
     refresh: (options: SuggestionUserWriteOptions) => {
       let snapshot = current(options); const clock = validateSuggestionTimestamp(now());
       service.expireSuggestions({ expectedVersion: version(snapshot) }); snapshot = service.getSnapshot();

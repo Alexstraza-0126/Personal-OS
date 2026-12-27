@@ -10,6 +10,7 @@ export type ProactiveResponse = Readonly<{ ok: true; snapshot: SuggestionSnapsho
 /** No detector creation, business writes, arbitrary SQL or executable actions. */
 export type ProactiveDesktopApi = Readonly<{
   getSnapshot: () => Promise<ProactiveResponse>;
+  archive?: (cutoff: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   refresh: (options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   checkSuggestions: (options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   updatePolicy: (input: SuggestionPolicyUpdate, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;

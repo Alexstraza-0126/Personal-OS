@@ -68,6 +68,37 @@ test('global and scenario switches independently block creation inside the trans
   assert.deepEqual(service.listAvailableSuggestions(), []); assert.equal(service.listSuggestions().length, 1);
   assert.throws(() => service.updateSuggestionStatus(record.id, { status: 'accepted' }, confirmed(service)), errorCode('POLICY_DISABLED'));
 }));
+test('confirmed archive frees both limits without reviving suppressed cycles', () => fixture(({ service, store, setClock }) => {
+  enable(service);
+  const deadline = '2030-01-04T00:00:00.000Z';
+  const ledger = Array.from({ length: 1000 }, (_, i) => ({
+    type: 'task_risk', topicKey: 'task-risk:' + i, episodeKey: deadline, suggestionId: 'r' + i,
+    status: 'dismissed', lastActivityAt: first, snoozedUntil: null, deletedAt: i < 200 ? null : first,
+  }));
+  ledger[999].episodeKey = 'unknown';
+  const suggestions = ledger.slice(0, 200).map(item => ({ ...input(key(item)), id: item.suggestionId,
+    createdAt: first, updatedAt: first, status: item.status, snoozedUntil: null }));
+  store.transact(version(service).expectedVersion, current => ({ ...current, revision: current.revision + 1, suggestions, ledger }));
+  const stale = confirmed(service);
+  setClock(deadline);
+  assert.throws(() => service.archive(deadline, version(service)), errorCode('CONFIRMATION_REQUIRED'));
+  assert.throws(() => service.archive('2030-02-01T00:00:00.000Z', stale), errorCode('CLOCK_ROLLBACK'));
+  const after = service.archive(deadline, stale);
+  assert.equal(after.suggestions.length, 0);
+  assert.equal(after.ledger.length, 1000);
+  assert.equal(after.ledger[0].lastActivityAt, first);
+  assert.throws(() => service.archive(deadline, stale), errorCode('VERSION_CONFLICT'));
+  const next = input({ expiresAt: '2030-03-01T00:00:00.000Z' });
+  assert.throws(() => service.createSuggestion(next, version(service)), errorCode('CAPACITY_REACHED'));
+  const later = '2030-02-01T00:00:00.000Z';
+  setClock(later);
+  const compact = service.archive(later, confirmed(service));
+  assert.deepEqual(compact.ledger, [ledger[999]]);
+  assert.equal(service.checkSuggestion(key(ledger[0])).reason, 'duplicate');
+  assert.equal(service.archive(later, confirmed(service)).revision, compact.revision);
+  assert.equal(service.createSuggestion(next, version(service)).status, 'new');
+}));
+
 test('policy and user commands require explicit confirmation without mutating data', () => fixture(({ service }) => {
   assert.throws(() => service.updatePolicy({ enabled: true }, version(service)), errorCode('CONFIRMATION_REQUIRED'));
   enable(service); const record = service.createSuggestion(input(), version(service)), before = service.getSnapshot();

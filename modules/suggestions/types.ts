@@ -100,6 +100,7 @@ export type SuggestionService = Readonly<{
   getSuggestion: (id: string) => Suggestion | null;
   updateSuggestion: (id: string, input: UpdateSuggestionInput, options: SuggestionUserWriteOptions) => Suggestion;
   updateSuggestionStatus: (id: string, input: SuggestionStatusUpdate, options: SuggestionWriteOptions) => Suggestion;
+  archive: (cutoff: string, options: SuggestionUserWriteOptions) => SuggestionSnapshot;
   deleteSuggestion: (id: string, options: SuggestionUserWriteOptions) => void;
   expireSuggestions: (options: SuggestionWriteOptions) => number;
 }>;
