@@ -1,4 +1,5 @@
 import './styles.css';
+import { correctMeal } from './correct-meal';
 import { useRef, useState, type SubmitEvent } from 'react';
 import { Calculator, Flame, LoaderCircle, Plus, Target, Trash2, Utensils } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -130,7 +131,55 @@ export function NutritionDialog({ todayMeals, dailyNutritionGoals, nutritionTota
           <div className="nutrition-advice"><Target /><p><strong>今日建议</strong><span>{nutritionAdvice}</span></p><button onClick={() => openAiWithPrompt(`根据我今天已记录的饮食给出简洁、非医疗性质的下一餐建议：${todayMeals.map((meal) => `${meal.meal}${meal.foods}，${meal.calories}千卡，蛋白质${meal.protein}克，碳水${meal.carbs}克，脂肪${meal.fat}克`).join('；') || '尚无记录'}。${trainingContext}我的每日目标是${dailyNutritionGoals.calories}千卡、蛋白质${dailyNutritionGoals.protein}克、碳水${dailyNutritionGoals.carbs}克、脂肪${dailyNutritionGoals.fat}克。`)}>问 AI</button></div>
           <form className="meal-form" onSubmit={addMeal}><div className="form-row"><label>日期<Input type="date" value={mealForm.date} onChange={(e) => setMealForm({ ...mealForm, date: e.target.value })} /></label><label>餐次<Select value={mealForm.meal} onValueChange={(value) => setMealForm({ ...mealForm, meal: value as MealRecord['meal'] })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['早餐', '午餐', '晚餐', '加餐'].map((meal) => <SelectItem key={meal} value={meal}>{meal}</SelectItem>)}</SelectContent></Select></label></div><label>吃了什么<Input value={mealForm.foods} onChange={(e) => { setMealForm({ ...mealForm, foods: e.target.value }); setNutritionEstimateNote(''); }} placeholder="尽量写份量，例如：米饭150g、鸡蛋2个、牛奶250ml" /></label><div className="nutrition-auto"><Button type="button" variant="outline" onClick={() => void estimateMealNutrition()} disabled={nutritionBusy || !mealForm.foods.trim()}>{nutritionBusy ? <LoaderCircle className="spin" /> : <Calculator />}{nutritionBusy ? '正在估算' : aiReady ? 'AI 自动计算' : '本地食物库计算'}</Button><span>{nutritionEstimateNote || (aiReady ? `使用 ${model}，失败时自动切换本地食物库` : '当前使用离线食物库；配置 DeepSeek 后可识别更多菜品')}</span></div><div className="macro-inputs"><label>蛋白质 g<Input type="number" min="0" step="0.1" value={mealForm.protein} onChange={(e) => setMealForm({ ...mealForm, protein: e.target.value })} /></label><label>碳水 g<Input type="number" min="0" step="0.1" value={mealForm.carbs} onChange={(e) => setMealForm({ ...mealForm, carbs: e.target.value })} /></label><label>脂肪 g<Input type="number" min="0" step="0.1" value={mealForm.fat} onChange={(e) => setMealForm({ ...mealForm, fat: e.target.value })} /></label><label>热量 kcal<Input type="number" min="0" step="1" value={mealForm.calories} onChange={(e) => setMealForm({ ...mealForm, calories: e.target.value })} placeholder="自动" /></label></div><Button type="submit"><Plus />记录这一餐</Button></form>
           <p className="health-nutrition-note">{healthSummary.nutrition.reason}。{healthSummary.mealAdvice}</p><details className="nutrition-goals"><summary>调整每日营养目标</summary><div className="macro-inputs"><label>热量<Input type="number" min="1" value={nutritionGoals.calories} onChange={(e) => setNutritionGoals({ ...nutritionGoals, calories: Number(e.target.value) || 1 })} /></label><label>蛋白质<Input type="number" min="1" value={nutritionGoals.protein} onChange={(e) => setNutritionGoals({ ...nutritionGoals, protein: Number(e.target.value) || 1 })} /></label><label>碳水<Input type="number" min="1" value={nutritionGoals.carbs} onChange={(e) => setNutritionGoals({ ...nutritionGoals, carbs: Number(e.target.value) || 1 })} /></label><label>脂肪<Input type="number" min="1" value={nutritionGoals.fat} onChange={(e) => setNutritionGoals({ ...nutritionGoals, fat: Number(e.target.value) || 1 })} /></label></div></details>
-          <p>饮食明细 · {mealForm.date}</p><div className="meal-list">{meals.some(meal => meal.date === mealForm.date) ? meals.filter(meal => meal.date === mealForm.date).slice().reverse().map((meal) => <div key={meal.id}><span><b>{meal.meal}</b><small>{meal.date}</small></span><p><strong>{meal.foods}</strong><small>{meal.calories} kcal · 蛋白质 {meal.protein}g · 碳水 {meal.carbs}g · 脂肪 {meal.fat}g</small></p><button aria-label={`删除${meal.foods}`} onClick={() => void saveMeals(meals.filter(item => item.id !== meal.id))}><Trash2 /></button></div>) : <div className="mini-empty"><Utensils /><p>当天暂无饮食记录</p><small>可使用上方表单补记这一餐。</small></div>}</div>
+          <p>饮食明细 · {mealForm.date}</p><div className="meal-list">{meals.some(meal => meal.date === mealForm.date) ? meals.filter(meal => meal.date === mealForm.date).slice().reverse().map(meal =>
+            <MealRow key={meal.id} meal={meal} meals={meals} save={saveMeals} />) : <div className="mini-empty"><Utensils /><p>当天暂无饮食记录</p><small>可使用上方表单补记这一餐。</small></div>}</div>
           <p className="nutrition-note">AI 与本地食物库给出的是近似值，烹饪方式和份量会造成差异；仅用于日常记录，不替代医生或营养师建议。</p>
         </DialogContent>);
+}
+
+function MealRow({ meal, meals, save }: {
+  meal: MealRecord; meals: MealRecord[]; save: (next: MealRecord[]) => Promise<boolean>;
+}) {
+  const [initial, setInitial] = useState<MealRecord | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!initial) return <div>
+    <span><b>{meal.meal}</b><small>{meal.date}</small></span>
+    <p><strong>{meal.foods}</strong><small>{meal.calories} kcal · 蛋白质 {meal.protein}g · 碳水 {meal.carbs}g · 脂肪 {meal.fat}g</small></p>
+    <span>
+      <Button variant="ghost" onClick={() => { setInitial(meal); setError(''); }}>更正</Button>
+      <Button variant="ghost" aria-label={`删除${meal.foods}`} onClick={() => void save(meals.filter(item => item.id !== meal.id))}><Trash2 /></Button>
+    </span>
+  </div>;
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!initial || busy) return;
+    const data = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const next = correctMeal(meals, initial, {
+        date: String(data.get('date')), meal: data.get('meal') as MealRecord['meal'], foods: String(data.get('foods')),
+        calories: Number(data.get('calories')), protein: Number(data.get('protein')),
+        carbs: Number(data.get('carbs')), fat: Number(data.get('fat')),
+      });
+      if (await save(next)) setInitial(null);
+      else setError('餐次未保存，请核对后重试');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '无法更正'); }
+    finally { setBusy(false); }
+  }
+  return <form className="meal-form" onSubmit={submit}>
+    <fieldset disabled={busy}>
+      <label>日期<Input type="date" required name="date" defaultValue={initial.date} /></label>
+      <label>餐次<select name="meal" defaultValue={initial.meal}>
+        {['早餐','午餐','晚餐','加餐'].map(name => <option key={name}>{name}</option>)}
+      </select></label>
+      <label>食物<Input required name="foods" defaultValue={initial.foods} /></label>
+      <div className="macro-inputs">{([['热量 kcal', 'calories'], ['蛋白质 g', 'protein'], ['碳水 g', 'carbs'], ['脂肪 g', 'fat']] as const)
+        .map(([label, key]) => <label key={key}>{label}<Input type="number" name={key} min="0" step="any" required defaultValue={initial[key]} /></label>)}</div>
+      {error && <p role="alert">{error}</p>}
+      <Button type="submit">保存更正</Button>
+      <Button type="button" variant="ghost" onClick={() => setInitial(null)}>取消</Button>
+    </fieldset>
+  </form>;
 }

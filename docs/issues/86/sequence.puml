@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "餐次行" as p1
+participant "校验器" as p2
+participant "提交端口" as p3
+p0 -> p1: 选择更正并编辑
+p1 -> p2: 核对基线并替换原编号
+p2 -> p3: 一次提交完整列表
+p3 -> p1: 成功退出或失败保留表单
+@enduml
