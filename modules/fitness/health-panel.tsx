@@ -46,6 +46,7 @@ import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
 import { WorkoutHistory } from './workout-history';
+import { repeatTraining } from './repeat-training';
 import { isActualWorkout } from './workout-records';
 
 type Summary = ReturnType<typeof dailyHealth>;
@@ -1003,7 +1004,11 @@ export function HealthPanel({
           )}
         </>
       )}
-      {tab === 'history' && <WorkoutHistory input={input} today={today} onEdit={item => setRecordEditor({ initial: item })} onDelete={onRecordDelete} onMeal={onMeal} />}
+      {tab === 'history' && <WorkoutHistory input={input} today={today} onRepeat={item => {
+        if (draft && JSON.stringify(draft) !== savedDraft.current &&
+            !window.confirm('当前训练有未保存修改，确定放弃并复用历史训练吗？')) return;
+        open(repeatTraining(item, today, `workout-${crypto.randomUUID()}`));
+      }} onEdit={item => setRecordEditor({ initial: item })} onDelete={onRecordDelete} onMeal={onMeal} />}
       {tab === 'preferences' && (
         <>
           <section className="health-section">

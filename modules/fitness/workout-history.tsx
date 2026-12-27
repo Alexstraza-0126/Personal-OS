@@ -5,7 +5,7 @@ import { dailyHealth, type WorkoutSession } from './health';
 import { workoutHistory } from './workout-records';
 import type { CoachInput } from './training-coach';
 
-export function WorkoutHistory({ input, today, onEdit, onDelete, onMeal }: { input: CoachInput; today: string; onEdit: (item: WorkoutSession) => void; onDelete: (id: string) => Promise<void>; onMeal: (date?: string) => void }) {
+export function WorkoutHistory({ input, today, onRepeat, onEdit, onDelete, onMeal }: { onRepeat: (item: WorkoutSession) => void; input: CoachInput; today: string; onEdit: (item: WorkoutSession) => void; onDelete: (id: string) => Promise<void>; onMeal: (date?: string) => void }) {
   const [date, setDate] = useState('');
   const [confirmId, setConfirmId] = useState('');
   const [message, setMessage] = useState('');
@@ -25,7 +25,7 @@ export function WorkoutHistory({ input, today, onEdit, onDelete, onMeal }: { inp
     {message && <p role="alert">{message}</p>}
     {!records.length && <p>暂无实际训练记录。点击「记录锻炼」即可补录，已安排的计划在「训练执行」查看。</p>}
     {records.map(item => <section className="health-section" key={item.id} aria-label={`训练记录：${item.title}`}>
-      <div className="health-heading"><h3>{item.title}</h3><div className="health-actions"><Button variant="outline" onClick={() => onEdit(item)}>编辑记录</Button><Button variant="ghost" onClick={() => { setConfirmId(item.id); setMessage(''); }}>删除记录</Button></div></div>
+      <div className="health-heading"><h3>{item.title}</h3><div className="health-actions"><Button variant="outline" onClick={() => onRepeat(item)}>复用为新计划</Button><Button variant="outline" onClick={() => onEdit(item)}>编辑记录</Button><Button variant="ghost" onClick={() => { setConfirmId(item.id); setMessage(''); }}>删除记录</Button></div></div>
       <p>{item.date} {item.startTime} · {item.workoutType || '未分类'} · {item.actualDuration ?? item.duration} 分钟{item.distanceKm !== undefined ? ` · ${item.distanceKm} 公里` : ''}{item.fatigue ? ` · 主观疲劳 ${item.fatigue}/5` : ''}</p>
       <p>{item.exercises}</p>{item.exerciseEntries?.filter(entry => entry.sets.length).map(entry => <p key={entry.id}>{entry.name}：{entry.sets.map(set => `${set.reps} 次 × ${set.weight} kg`).join(' / ')}</p>)}
       {item.notes && <p>感受：{item.notes}</p>}
