@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+participant "窗口甲" as p0
+participant "议程事务" as p1
+participant "窗口乙" as p2
+participant "读模型" as p3
+participant "任务编辑器" as p4
+p0 -> p1: 提交任务修改
+p1 -> p2: 提交成功后只通知失效
+p2 -> p3: 队列空闲后重读当前档案
+p3 -> p2: 返回当前代次和版本
+p2 -> p4: 保留原草稿并提示冲突
+p4 -> p2: 取消后查看最新记录
+@enduml
