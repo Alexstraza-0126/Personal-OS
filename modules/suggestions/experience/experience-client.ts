@@ -12,6 +12,9 @@ export function createProactiveClient(api: ProactiveDesktopApi) {
     updatePolicy: (...args: Parameters<ProactiveDesktopApi['updatePolicy']>) => response(api.updatePolicy(...args)),
     ignore: (...args: Parameters<ProactiveDesktopApi['ignore']>) => response(api.ignore(...args)),
     snooze: (...args: Parameters<ProactiveDesktopApi['snooze']>) => response(api.snooze(...args)),
+    resumePlanning: api.resumePlanning
+      ? (...args: Parameters<NonNullable<ProactiveDesktopApi['resumePlanning']>>) => response(api.resumePlanning!(...args))
+      : undefined,
     preparePlanning: (...args: Parameters<ProactiveDesktopApi['preparePlanning']>) => response(api.preparePlanning(...args)),
   });
 }

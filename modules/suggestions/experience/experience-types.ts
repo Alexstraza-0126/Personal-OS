@@ -15,5 +15,6 @@ export type ProactiveDesktopApi = Readonly<{
   updatePolicy: (input: SuggestionPolicyUpdate, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   ignore: (id: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   snooze: (id: string, until: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
+  resumePlanning?: (id: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
   preparePlanning: (id: string, options: SuggestionUserWriteOptions) => Promise<ProactiveResponse>;
 }>;

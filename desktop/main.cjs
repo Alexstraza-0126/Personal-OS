@@ -103,6 +103,7 @@ handleProactive('refresh', (service, options) => service.refresh(options));
 handleProactive('policy', (service, input, options) => service.updatePolicy(input, options));
 handleProactive('ignore', (service, id, options) => service.ignore(id, options));
 handleProactive('snooze', (service, id, until, options) => service.snooze(id, until, options));
+handleProactive('resume', (service, id, options) => service.resumePlanning(id, options));
 handleProactive('prepare', (service, id, options) => service.preparePlanning(id, options));
 // Durable protocol names also identify a dependent draft if its guard document is missing.
 const memoryProposalGuardPrefix = 'agentProposalMemoryGuard:';

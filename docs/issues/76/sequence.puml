@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "建议历史" as p1
+participant "宿主" as p2
+participant "建议服务" as p3
+participant "事实端口" as p4
+p0 -> p1: 重新填入请求
+p1 -> p2: 检查草稿和保存队列
+p2 -> p3: 检查版本、状态和授权
+p3 -> p4: 重读任务和截止
+p3 -> p2: 返回只读重建文本
+p2 -> p0: 再次确认输入空闲后填入
+@enduml

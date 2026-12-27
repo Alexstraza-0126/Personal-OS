@@ -105,6 +105,7 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
     updatePolicy: (input, options) => ipcRenderer.invoke('qishi:proactive:policy', input, options),
     ignore: (id, options) => ipcRenderer.invoke('qishi:proactive:ignore', id, options),
     snooze: (id, until, options) => ipcRenderer.invoke('qishi:proactive:snooze', id, until, options),
+    resumePlanning: (id, options) => ipcRenderer.invoke('qishi:proactive:resume', id, options),
     preparePlanning: (id, options) => ipcRenderer.invoke('qishi:proactive:prepare', id, options),
   },
   memory: {
