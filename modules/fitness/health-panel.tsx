@@ -45,6 +45,7 @@ import {
 import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
+import { hasWorkoutChanges, saveBeforeSwitch } from './draft-switch';
 import { WorkoutHistory } from './workout-history';
 import { isActualWorkout } from './workout-records';
 
@@ -195,13 +196,20 @@ export function HealthPanel({
     clearWorkoutDraft();
     setDraft(value);
   };
-  const open = (workout: WorkoutSession) => {
+  const [pendingWorkout, setPendingWorkout] = useState<WorkoutSession | null>(null);
+  const switching = useRef(false);
+  const open = (workout: WorkoutSession, discard = false) => {
+    if (switching.current || busy) return;
+    if (!discard && hasWorkoutChanges(draft, savedDraft.current)) {
+      setPendingWorkout(workout);
+      return;
+    }
+    setPendingWorkout(null);
     if (isActualWorkout(workout)) { setRecordEditor({ initial: workout }); setTab('history'); return; }
     generation.current++;
     setBusy(false);
     const normalized = normalizeWorkout(workout);
-    const persisted = input.workouts.some((item) => item.id === normalized.id);
-    savedDraft.current = persisted ? JSON.stringify(normalized) : '';
+    savedDraft.current = JSON.stringify(normalized);
     clearWorkoutDraft();
     setDraft(normalized);
     setParsedLog(null);
@@ -425,6 +433,29 @@ export function HealthPanel({
           {message}
         </output>
       )}
+      {pendingWorkout && draft && <fieldset className="health-section" disabled={busy}>
+        <legend>当前训练「{draft.title}」有未保存修改</legend>
+        <p>切换到「{pendingWorkout.title}」前，请选择如何处理当前草稿。</p>
+        <Button variant="outline" onClick={() => { setPendingWorkout(null); setTab('training'); }}>继续编辑</Button>
+        <Button onClick={async () => {
+          if (switching.current) return;
+          switching.current = true;
+          setBusy(true);
+          let saved = false;
+          try {
+            saved = await saveBeforeSwitch(draft, () => latest.current.draft, onSave);
+          } catch (error) {
+            setMessage(error instanceof Error ? error.message : '保存失败，已保留草稿');
+            return;
+          } finally {
+            switching.current = false;
+            setBusy(false);
+          }
+          if (saved) open(pendingWorkout, true);
+          else setMessage('未切换训练，请核对当前草稿并重试');
+        }}>保存后切换</Button>
+        <Button variant="destructive" onClick={() => open(pendingWorkout, true)}>放弃修改并切换</Button>
+      </fieldset>}
       {tab === 'overview' && (
         <>
           <DailyHealthCard
