@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import type { ImportantDate, MilestoneDraft, ToolsCommand, ToolsModel } from './contracts';
 import { errorCode } from './client';
+import { filterMilestones, type MilestoneStatus } from './milestone-filter';
 import { calendarDays, countdownLabel, occurrence } from './important-dates';
 
 const blank: MilestoneDraft = { title: '', date: '', note: '', annual: false };
@@ -22,6 +23,9 @@ type Props = {
 
 export function MilestoneManager({ model, today, initialId, intro, onClose, onNotice, onDirty }: Props) {
   const { milestones } = model.values;
+  const [keyword, setKeyword] = useState('');
+  const [status, setStatus] = useState<MilestoneStatus>('all');
+  const visible = filterMilestones(milestones, today, keyword, status);
   const [editing, setEditing] = useState(() => milestones.find(item => item.id === initialId));
   const [draft, setDraft] = useState<MilestoneDraft>(() => editing ?? blank);
   const [basis, setBasis] = useState(model.snapshot);
@@ -89,8 +93,15 @@ export function MilestoneManager({ model, today, initialId, intro, onClose, onNo
         {editing && <Button type="button" variant="ghost" disabled={busy} onClick={() => select()}>取消编辑</Button>}
       </form>
       {error && <p role="alert">{error}</p>}
+      <div className="form-row">
+        <Input aria-label="搜索重要日" placeholder="搜索名称或备注" type="search" value={keyword} onChange={e => setKeyword(e.target.value)} />
+        <select aria-label="发生状态" value={status} onChange={e => setStatus(e.target.value as MilestoneStatus)}>
+          <option value="all">全部日期</option><option value="upcoming">即将到来（含今天）</option><option value="past">已过去</option>
+        </select>
+        <Button variant="ghost" onClick={() => { setKeyword(''); setStatus('all'); }}>清除筛选</Button>
+      </div>
       <div className="milestone-list">
-        {milestones.length ? milestones.map(item => {
+        {visible.length ? visible.map(item => {
           const date = occurrence(item, today);
           return (
             <div key={item.id}>
@@ -101,7 +112,7 @@ export function MilestoneManager({ model, today, initialId, intro, onClose, onNo
                 onClick={() => void commit({ type: 'deleteMilestone', id: item.id }, '')}><Trash2 /></button>
             </div>
           );
-        }) : <div className="mini-empty"><Cake /><p>还没有重要日子</p><small>添加后，近期重要日会显示在首页。</small></div>}
+        }) : milestones.length ? <p role="status">没有匹配的重要日，请更改或清除筛选。</p> : <div className="mini-empty"><Cake /><p>还没有重要日子</p><small>添加后，近期重要日会显示在首页。</small></div>}
       </div>
       <DialogFooter><Button variant="outline" disabled={busy} onClick={onClose}>完成</Button></DialogFooter>
     </DialogContent>
