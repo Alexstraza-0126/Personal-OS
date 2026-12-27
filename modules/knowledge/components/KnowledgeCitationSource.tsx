@@ -1,16 +1,55 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { verifiedExcerpt } from './verified-excerpt';
 import { Button } from '@/components/ui/button';
 import type { KnowledgeDesktopApi } from '../contracts/knowledge-types';
 import type { CitationOpenResult, KnowledgeCitation, KnowledgeCitationSource } from '../contracts/citation/citation-types';
 
 export function KnowledgeCitationSourceButton({ api, source }: { api: KnowledgeDesktopApi; source: KnowledgeCitationSource }) {
+  return <CitationActions key={JSON.stringify(source)} api={api} source={source} />;
+}
+
+function CitationActions({ api, source }: { api: KnowledgeDesktopApi; source: KnowledgeCitationSource }) {
+  const [preview, setPreview] = useState('');
+  const [copied, setCopied] = useState(false);
   const [citation, setCitation] = useState<KnowledgeCitation | null>(null);
   const [result, setResult] = useState<CitationOpenResult | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, []);
+  async function inspect(copy: boolean) {
+    const current = generation.current;
+    setBusy(true); setCopied(false); setError('');
+    try {
+      const saved = citation ?? await api.createCitation(source);
+      if (current !== generation.current) return;
+      setCitation(saved);
+      const text = verifiedExcerpt(await api.resolveCitation(saved));
+      if (current !== generation.current) return;
+      if (!text || (copy && text !== preview)) throw Error();
+      if (!copy) { setPreview(text); return; }
+      try {
+        await navigator.clipboard.writeText(text);
+        if (current === generation.current) setCopied(true);
+      } catch {
+        if (current === generation.current) setError('无法写入剪贴板，请检查应用权限后重试。');
+      }
+    } catch {
+      if (current === generation.current) {
+        setPreview('');
+        setError('无法核验或原文已变化，请重新检索后预览。');
+      }
+    } finally { if (current === generation.current) setBusy(false); }
+  }
   return <div className="knowledge-citation-source">
+    <Button size="sm" variant="outline" disabled={busy || source.locator.endOffset <= source.locator.startOffset}
+      onClick={() => void inspect(false)}>预览摘录</Button>
+    {preview && <section aria-label="摘录预览">
+      <blockquote style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{preview}</blockquote>
+      <Button size="sm" disabled={busy} onClick={() => void inspect(true)}>核验并复制摘录</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPreview('')}>关闭预览</Button>
+      {copied && <output>已复制已核验的摘录。</output>}
+    </section>}
     <Button size="sm" variant="outline" disabled={busy || source.locator.endOffset <= source.locator.startOffset} onClick={() => {
       const current = generation.current; setBusy(true); setError(''); setResult(null);
       void (async () => {
