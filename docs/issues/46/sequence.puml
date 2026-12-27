@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "周课表" as p1
+participant "日历读模型" as p2
+participant "序列化器" as p3
+participant "文件保存" as p4
+p0 -> p1: 导出所选教学周
+p1 -> p2: 查询周一到周日
+p2 -> p3: 返回课次与相交安排
+p3 -> p0: 展示范围、条数与排除项
+p0 -> p4: 确认并选择保存位置
+@enduml

@@ -31,7 +31,7 @@ import { normalizeTaskDraft } from '@/desktop/task-domain.mjs';
 import type { MemoryDesktopApi } from '@/lib/memory/memory-client';
 import { SuggestionCenter } from '@/modules/suggestions/renderer';
 import { SuggestionPreview } from '@/modules/suggestions/renderer';
-import { CalendarAgenda, CalendarList, CourseMetadataEditor, CourseScheduleImport, EventEditor } from '@/modules/calendar/renderer';
+import { weekIcs, CalendarAgenda, CalendarList, CourseMetadataEditor, CourseScheduleImport, EventEditor } from '@/modules/calendar/renderer';
 import type { CourseImportApi, ImportPreview, ImportRequest } from '@/lib/course-import/types';
 import { courseWeekOnDate, SEMESTER_START } from '@/desktop/calendar-domain.mjs';
 import type { CourseMetadataPreview, CourseMetadataRules, CourseMetadataResult } from '@/desktop/course-metadata.mjs';
@@ -51,6 +51,7 @@ import { TaskActionChoice, type PendingTaskAction } from '@/components/tasks/Tas
 import { invalidatePlanningDraft, reflectPlanningDraft } from '@/lib/agent/service/planning-dialogue';
 import type { PlanningServiceResult } from '@/lib/agent/service/types';
 import { runPlanningAgent, createDesktopContextReader, type AgentProposalBasis, type AgentMemoryContextReader, type PlanningDialogue } from '@/lib/agent';
+import { queryCalendar } from '@/modules/calendar';
 import { assertCoursesUnchanged, interval, eventOnDate, dailySegments, holidayForCourse, planChanges } from '@/modules/calendar/domain.mjs';
 import { prepareTraining } from '@/modules/fitness';
 import { DailyHealthCard } from '@/modules/fitness/renderer';
@@ -172,6 +173,7 @@ declare global {
       getMaterialsRoot: () => Promise<string>;
       chooseMaterialsRoot: () => Promise<{ canceled?: boolean; path?: string; materials?: CourseMaterial[] }>;
       personalTools?: ToolsPort & { importBackup: (request: ToolsRequest, patch: Record<string, unknown>) => Promise<{ result: ToolsResult; wellness?: Record<string,string>; calendarRevision: number }> };
+      saveWeekCalendar?: (startDate: string, content: string) => Promise<boolean>;
       getPlanningCalendar?: () => Promise<{ calendarRevision?: number; courses?: Course[]; events?: CustomEvent[]; annotations?: HolidayAnnotation[] }>;
       assistantVersion?: number;
       wellnessVersion?: number;
@@ -1868,6 +1870,28 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     openAiWithPrompt(draft.prompt);
   };
 
+  const exportWeek = async () => {
+    const startDate = dateForWeekDay(weekNumber, 1);
+    const endDate = dateForWeekDay(weekNumber, 7);
+    try {
+      const selected = queryCalendar({
+        revision: calendarRevision.current, courses: courseEntries, events: customEvents, annotations,
+      }, { startDate, endDate });
+      const { count, content } = weekIcs(selected, courseEntries);
+      if (!count) { showNotice(`${startDate} 至 ${endDate} 没有可导出的安排`); return; }
+      if (!window.confirm(`导出 ${startDate} 至 ${endDate} 的 ${count} 项安排？包含标题和上课地点，排除请假课程和私人备注。`)) return;
+      if (window.qishiDesktop?.saveWeekCalendar) {
+        if (await window.qishiDesktop.saveWeekCalendar(startDate, content)) showNotice('已保存本周日历');
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }));
+      link.download = `汐刻周日历-${startDate}.ics`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch { showNotice('日历导出失败，请核对日程时间和保存目录后重试。'); }
+  };
+
   const changeWeek = (delta: number) => {
     const starts = courseSemesters.map(item => positionForDate(item.start).week);
     setWeekNumber((week) => Math.max(Math.min(1, livePosition.week, ...starts), Math.min(Math.max(semester.weeks, livePosition.week, ...starts.map(start => start + 29)), week + delta)));
@@ -1946,7 +1970,9 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
                   <button key={value} className={view === value ? 'active' : ''} role="tab" aria-selected={view === value} onClick={() => setView(value)}>{label}</button>
                 ))}
               </div>
-              <div className="toolbar-actions">{['week', 'list', 'day'].includes(view) && <button className="batch-course-btn" disabled={!hydrated || courseImportBusy} onClick={() => { if (!window.qishiDesktop?.courseImport) { showNotice('请在更新后的桌面应用中导入课程表'); return; } setModal('course-import'); }}><Upload size={17} />导入课程表</button>}{['week', 'list'].includes(view) && courseSemesters.length > 0 && <select aria-label="跳转学期" value="" onChange={event => setWeekNumber(positionForDate(event.target.value).week)}><option value="" disabled>跳转学期</option>{courseSemesters.map(item => <option key={item.start} value={item.start}>{item.name}</option>)}</select>}{['week', 'list'].includes(view) && <button className="batch-course-btn course-metadata-entry" disabled={!hydrated || courseMetadataBusy} onClick={() => openBatchCourseEdit()}><Layers3 size={17} />批量修改课程</button>}{['week', 'day', 'agenda', 'list'].includes(view) && <button className="batch-course-btn" onClick={() => setModal('holidays')}>假期标注</button>}{view === 'materials' ? libraryMode === 'indexed' ? null : <button className="add-btn" onClick={() => void addCourseMaterials(activeMaterialCourse)} disabled={!activeMaterialCourse}><FolderOpen size={17} />添加到当前分类</button> : <button className="add-btn" onClick={() => { setEditingEventId(null); setEventForm({ title: '', note: '', date: dateForWeekDay(weekNumber, selectedDay), startTime: '09:00', endTime: '10:00' }); setModal('add'); }}><Plus size={17} />安排时间</button>}</div>
+              <div className="toolbar-actions">
+                {view === 'week' && <button className="batch-course-btn" disabled={!hydrated} onClick={() => void exportWeek()}><Download size={17} />导出本周 ICS</button>}
+                {['week', 'list', 'day'].includes(view) && <button className="batch-course-btn" disabled={!hydrated || courseImportBusy} onClick={() => { if (!window.qishiDesktop?.courseImport) { showNotice('请在更新后的桌面应用中导入课程表'); return; } setModal('course-import'); }}><Upload size={17} />导入课程表</button>}{['week', 'list'].includes(view) && courseSemesters.length > 0 && <select aria-label="跳转学期" value="" onChange={event => setWeekNumber(positionForDate(event.target.value).week)}><option value="" disabled>跳转学期</option>{courseSemesters.map(item => <option key={item.start} value={item.start}>{item.name}</option>)}</select>}{['week', 'list'].includes(view) && <button className="batch-course-btn course-metadata-entry" disabled={!hydrated || courseMetadataBusy} onClick={() => openBatchCourseEdit()}><Layers3 size={17} />批量修改课程</button>}{['week', 'day', 'agenda', 'list'].includes(view) && <button className="batch-course-btn" onClick={() => setModal('holidays')}>假期标注</button>}{view === 'materials' ? libraryMode === 'indexed' ? null : <button className="add-btn" onClick={() => void addCourseMaterials(activeMaterialCourse)} disabled={!activeMaterialCourse}><FolderOpen size={17} />添加到当前分类</button> : <button className="add-btn" onClick={() => { setEditingEventId(null); setEventForm({ title: '', note: '', date: dateForWeekDay(weekNumber, selectedDay), startTime: '09:00', endTime: '10:00' }); setModal('add'); }}><Plus size={17} />安排时间</button>}</div>
             </div>}
             {standalonePage && <standalonePage.Slot />}
 
