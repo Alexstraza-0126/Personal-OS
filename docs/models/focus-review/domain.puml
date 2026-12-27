@@ -1,0 +1,62 @@
+@startuml
+title 会话片段和按日版本
+hide empty members
+skinparam classAttributeIconSize 0
+class PersonalOsStore {
+  open()
+  get focusReview
+  listModels()
+}
+class FocusReviewStore {
+  recordSession(command, clock)
+  captureDailyPlan(localDate, clock)
+  factsForDay(localDate)
+  reviewDay(localDate, narrative)
+  listReviews(limit)
+}
+class activity_sessions <<SQLite>> {
+  id : TEXT
+  task_id : TEXT [0..1]
+  block_id : TEXT [0..1]
+  status : TEXT
+  active_seconds : INTEGER
+}
+class activity_segments <<SQLite>> {
+  id : TEXT
+  session_id : TEXT
+  started_at : TEXT
+  ended_at : TEXT [0..1]
+}
+class daily_plan_snapshots <<SQLite>> {
+  local_date : TEXT
+  blocks : JSON
+  captured_at : TEXT
+}
+class DailyReviewRecord {
+  id : string
+  date : string
+  version : number
+  narrative : string
+  createdAt : string
+}
+class DailyReviewFacts {
+  planSource : snapshot / reconstructed
+  scheduledBlocks : number
+  completedBlocks : number
+  addedBlocks : number
+  confirmedTasks : number
+  focusSeconds : number
+  missingExecutionData : number
+}
+PersonalOsStore ..> FocusReviewStore : 注入查询和事务
+FocusReviewStore ..> activity_sessions : 记录和统计
+activity_sessions "1" *-- "1..*" activity_segments : session_id
+FocusReviewStore ..> daily_plan_snapshots : 按日期读取或首次写入
+FocusReviewStore ..> DailyReviewRecord : 写入 daily_reviews
+DailyReviewRecord "1" *-- "1" DailyReviewFacts : facts
+DailyReviewRecord "0..*" ..> "0..1" daily_plan_snapshots : 按同一日期计算
+note bottom of DailyReviewRecord
+local_date 与 version 唯一。
+facts 与 narrative 一同保存。
+end note
+@enduml

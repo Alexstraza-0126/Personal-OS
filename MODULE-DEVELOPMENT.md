@@ -17,6 +17,8 @@
 | [focus-review](modules/focus-review/README.md) | 专注计时与复盘 | [预览](http://127.0.0.1:5186/?module=focus-review) | `pnpm module:focus-review:test` |
 | [宿主](application/composition/renderer.ts) | 卡片组合与空状态 | [预览](http://127.0.0.1:5186/?module=dashboard) | `pnpm module:dashboard:test` |
 
+[模块模型与场景索引](docs/models/README.md)可用于追踪从页面、IPC 到数据写入的完整路径。
+
 ## 修改已有模块
 
 先读模块 README 和 manifest.ts。通过 index、renderer 或 main 的现有公开导出协作。页面和卡片在 application/composition/renderer.ts 组合。预览入口及合成端口在 tooling/module-dev 下，Dashboard 示例在 preview.tsx 的 DashboardPreview。Node 测试放在模块 tests/ 下。保持 Renderer 和 Main 分离。

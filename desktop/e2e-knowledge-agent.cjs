@@ -136,16 +136,38 @@ async function verify() {
     const button = name => page.getByRole('button', { name, exact: true });
     await page.reload();
     await button('AI 助理').click();
+    const draftInput = page.getByLabel('AI 消息', { exact: true });
+    const character = page.locator('.ai-character-pane');
+    const conversation = page.locator('.ai-conversation-pane');
+    async function checkCollapse(hint) {
+      const notice = page.locator('.ai-page > header').getByText(hint);
+      await notice.waitFor();
+      await draftInput.fill('界面重排保留草稿');
+      const before = await conversation.boundingBox();
+      await button('折叠角色栏').press('Enter');
+      assert.equal(await button('展开角色栏').getAttribute('aria-expanded'), 'false');
+      assert.equal(await character.isVisible(), false);
+      const after = await conversation.boundingBox();
+      assert.ok(after.width > before.width || after.height > before.height);
+      assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
+      assert.ok(await notice.isVisible());
+      await button('展开角色栏').press('Space');
+      assert.equal(await button('折叠角色栏').getAttribute('aria-expanded'), 'true');
+      assert.equal(await character.isVisible(), true);
+      assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
+      assert.ok(await notice.isVisible());
+    }
+
+    await checkCollapse('对话保存在本机');
+    await button('管家').click();
+    await checkCollapse('管家可并行处理多项任务');
+    await page.getByRole('region', { name: '管家任务' }).waitFor();
+    assert.equal(await page.locator('.ai-empty-state').count(), 0);
+    await button('退出管家模式').click();
     await button('问资料').click();
     await page.getByLabel('工具调用方式').waitFor();
-    const draftInput = page.getByLabel('AI 消息', { exact: true });
-    await draftInput.fill('界面重排保留草稿');
-    await button('折叠角色栏').press('Enter');
-    assert.equal(await page.locator('.ai-character-pane').isVisible(), false);
-    assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
-    await button('展开角色栏').press('Space');
-    assert.equal(await page.locator('.ai-character-pane').isVisible(), true);
-    assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
+    await checkCollapse('资料问答保存在本机');
+    assert.equal(await application.evaluate(() => global.requests.length), 0);
     assert.equal(await page.locator('.knowledge-mode').getByRole('combobox').count(), 1);
     async function send(text) {
       await page.getByLabel('AI 消息', { exact: true }).fill(text);

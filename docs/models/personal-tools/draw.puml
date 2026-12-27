@@ -1,0 +1,32 @@
+@startuml
+title 随机抽取 · 名单写入和结果展示
+start
+if (入口为 PickerManager.draw?) then (是)
+  if (有活动项目、至少两个选项且没有计时器?) then (是)
+    :清空结果并开始滚动;
+    repeat
+      :每 90 毫秒从启动时的候选项中抽取并更新结果;
+    repeat while (未满九次?) is (是)
+    :停止计时器并结束滚动;
+  else (否)
+    stop
+  endif
+else (draw_random_choice)
+  :checkedDrawOptions 校验并去首尾空白;
+  if (校验通过?) then (是)
+    :pickRandomItem 暂存结果;
+    if (有活动项目?) then (有)
+      :等待 setDrawOptions 保存候选;
+      if (保存失败?) then (是)
+        :将错误交还调用方;
+        stop
+      endif
+    endif
+    :更新会话结果并打开抽取对话框;
+  else (否)
+    :拒绝请求;
+    stop
+  endif
+endif
+stop
+@enduml

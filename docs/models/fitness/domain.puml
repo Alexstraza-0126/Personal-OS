@@ -1,0 +1,70 @@
+@startuml
+title 健身 · 训练文档与日历引用
+hide empty methods
+skinparam classAttributeIconSize 0
+class WorkoutSession {
+  id : string
+  title : string
+  date : string
+  startTime : string
+  duration : number
+  status? : WorkoutStatus
+  completed : boolean
+  recordKind? : actual
+  actualDuration? : number
+  completionPercent? : number
+  mode? : TrainingMode
+  scheduleEventId? : string
+}
+class WorkoutExercise {
+  id : string
+  name : string
+  order : number
+  targetSets : number
+  minReps : number
+  maxReps : number
+  targetWeight : number
+  targetRPE : number
+  done : boolean
+}
+class WorkoutSet {
+  reps : number
+  weight : number
+  rpe? : number
+}
+class CalendarEvent <<Calendar>> {
+  id : string
+  fixed? : boolean
+  completed? : boolean
+}
+class HealthData {
+  version : 1
+  advice : Array
+}
+class CoachPreferences {
+  goal : string
+  weeklyFrequency : number
+  dynamicNutrition : boolean
+  shareHealth : boolean
+}
+class RecoveryLog {
+  date : string
+  sleep? : number
+  fatigue? : number
+  soreness? : number
+}
+class "health.ts" as Rules <<module>> {
+  finishWorkout()
+  progression()
+  trainingDaySummary()
+  dailyHealth()
+}
+WorkoutSession "1" *-- "0..*" WorkoutExercise : exerciseEntries
+WorkoutExercise "1" *-- "0..*" WorkoutSet : sets
+WorkoutSession --> "0..1" CalendarEvent : scheduleEventId
+WorkoutSession *--> "0..1" WorkoutSession : plannedSession 仅一层
+HealthData "1" *-- "1" CoachPreferences : preferences
+HealthData "1" *-- "0..*" RecoveryLog : recovery
+Rules ..> WorkoutSession
+Rules ..> HealthData
+@enduml

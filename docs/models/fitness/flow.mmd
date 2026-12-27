@@ -1,0 +1,28 @@
+sequenceDiagram
+    actor U as 用户
+    participant P as HealthPanel
+    participant H as 宿主与 prepareTraining
+    participant M as Agenda 主进程
+    participant S as PersonalOsStore
+    U->>P: 更新训练日程
+    P->>H: onSave(draft, true)
+    H->>H: 校验固定项和占用窗口，构造关联 ID
+    alt 本地校验失败
+        H-->>P: 返回 false，保留草稿
+    else 生成关联日程
+        H->>M: training(events, workouts, health) 与基线
+        M->>M: 核对代次、时效、范围和回执
+        M->>S: 新命令进入 savePatch
+        S->>S: 事务内核对版本，校验训练和日程
+        alt 写入冲突或失败
+            S-->>M: 回滚并抛错
+            M-->>H: ok=false
+            H-->>P: 显示错误，不确认草稿
+        else 提交完成并收到回执
+            S-->>M: 最新档案
+            M-->>H: 日历版本和文档指纹
+            H->>H: 更新训练、健康和日程
+            H-->>P: 返回 true
+            P-->>U: 确认保存
+        end
+    end
