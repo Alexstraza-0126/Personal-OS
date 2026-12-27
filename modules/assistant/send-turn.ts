@@ -89,6 +89,7 @@ export type TurnPorts = {
   showNotice: (message: string) => void;
   getAgentContext: (now: () => string) => AgentContextReader | null;
   requestJson: (prompt: string, system: string, signal: AbortSignal) => Promise<string>;
+  readFocusMinutes?: () => Promise<number | null>;
   readDetail: () => Promise<'concise' | 'standard' | 'detailed'>;
   refreshAgenda: (revision: number | null, generation: number) => Promise<void>;
   desktop?: Pick<NonNullable<Window['qishiDesktop']>, 'getPlanningMemoryContext' | 'rejectPlanProposal'>;
@@ -128,7 +129,7 @@ export async function sendAssistantTurn({
   proposalLock, draftQueue, pendingProposalId, setBatchActions, setPendingProposalId,
   setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
   showNotice,
-  getAgentContext, requestJson, desktop, readDetail, refreshAgenda,
+  getAgentContext, requestJson, desktop, readFocusMinutes, readDetail, refreshAgenda,
 }: TurnPorts, preset?: string) {
 
     const edit = knowledgeTurn?.edit;
@@ -388,7 +389,7 @@ export async function sendAssistantTurn({
         now: agentClock, selectedTaskIds: capturedTaskId.current && refersToCurrentTask(text) ? [capturedTaskId.current] : aiSchedulingTaskId ? [aiSchedulingTaskId] : [],
         dialogue: capturedTaskId.current && refersToCurrentTask(text) ? null : planningDialogue.current,
         hasPendingProposal: batchActions.length > 0,
-        responseDetail,
+        responseDetail, readFocusMinutes,
         readMemoryContext: desktop?.getPlanningMemoryContext,
         readContext: async (query: Parameters<NonNullable<typeof readAgentContext>>[0]) => {
           await saveQueue.current;

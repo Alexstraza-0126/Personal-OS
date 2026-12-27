@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+participant "助理" as p0
+participant "任务端口" as p1
+participant "偏好端口" as p2
+actor "用户" as p3
+p0 -> p1: 核对已有工作量
+p0 -> p2: 缺少时长时读取分钟数
+p0 -> p3: 提供专注时长选择
+p3 -> p0: 明确回复采用专注时长
+p0 -> p2: 复核开关与原数值
+p0 -> p3: 展示待确认草案和时长来源
+@enduml

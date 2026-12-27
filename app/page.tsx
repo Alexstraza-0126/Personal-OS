@@ -1548,6 +1548,12 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
       showNotice,
       desktop: desktop && { getPlanningMemoryContext: desktop.getPlanningMemoryContext, rejectPlanProposal: desktop.rejectPlanProposal },
+      readFocusMinutes: async () => {
+        const memory = await desktop?.memory?.getSnapshot().catch(() => null);
+        if (!memory?.ok || !memory.snapshot.enabled) return null;
+        const item = memory.snapshot.memories.find(record => record.enabled && record.key === 'preferred_focus_minutes');
+        return item?.category === 'task_preference' ? item.value : null;
+      },
       readDetail: async () => {
         const memory = await desktop?.memory?.getSnapshot().catch(() => null);
         return readResponseDetail(memory?.ok ? memory.snapshot : null);

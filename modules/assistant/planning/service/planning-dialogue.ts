@@ -29,6 +29,7 @@ export type PlanningDialogue = {
   draft: { status: 'candidate' | 'pending' | 'invalid'; proposalId?: string; startAt: string; endAt: string; durationMinutes: number } | null;
   recovery: 'adjust_constraints' | 'refresh_facts' | 'regenerate' | null;
   afterCourse: { id: string | null; title: string | null } | null;
+  offeredFocusMinutes?: number;
   notBefore: string | null;
   excludedSlots: { startAt: string; endAt: string }[];
 };

@@ -178,6 +178,27 @@ test('F: later and alternative candidates exclude old placement while retaining 
   assert.equal(alternate.dialogue.dueAt, first.dialogue.dueAt);
 });
 
+test('focus duration is opt-in, checked again and never displaces a workload', async () => {
+  let minutes = 45;
+  const opts = options({ askForMissingDuration: true, readFocusMinutes: async () => minutes,
+    readContext: async () => data({ tasks: { tasks: [{ ...task, estimatedMinutes: null, remainingMinutes: null }] } }) });
+  const first = await runPlanningAgent('帮我安排明天光电子作业', opts);
+  assert.equal(first.status, 'clarification');
+  assert.match(first.reply, /45 分钟/);
+  const next = { ...opts, dialogue: first.dialogue };
+  const chosen = proposal(await runPlanningAgent('采用专注时长', next));
+  assert.equal(chosen.dialogue.draft.durationMinutes, 45);
+  assert.match(chosen.reply, /选择的专注时长/);
+  minutes = 30;
+  assert.equal((await runPlanningAgent('采用专注时长', next)).status, 'clarification');
+  minutes = null;
+  assert.doesNotMatch((await runPlanningAgent('采用专注时长', next)).reply, /45 分钟/);
+  const direct = proposal(await runPlanningAgent('帮我安排明天光电子作业20分钟', opts));
+  assert.equal(direct.dialogue.draft.durationMinutes, 20);
+  const existing = proposal(await runPlanningAgent('采用专注时长', { ...next, readContext: async () => data() }));
+  assert.equal(existing.dialogue.draft.durationMinutes, 120);
+});
+
 test('G: invalid date, expired deadline, oversized delta and course conflicts remain guarded', async () => {
   const first = proposal(await runPlanningAgent('帮我安排明天晚上光电子作业两小时', options()));
   for (const input of ['昨天', '2026-02-30', '再加24小时']) {
