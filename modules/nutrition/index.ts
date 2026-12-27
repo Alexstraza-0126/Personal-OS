@@ -24,13 +24,13 @@ const foodReference = [
 ];
 
 const foodsByName = new Map(foodReference.flatMap(food => food.names.map(name => [name, food] as const)));
-const foodNames = [...foodsByName.keys()].sort((a, b) => b.length - a.length);
+const foodNames = Array.from(foodsByName.keys()).sort((a, b) => b.length - a.length);
 
 export function estimateFromFoodReference(text: string): NutritionEstimate | null {
   const normalized = text.toLowerCase();
   const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
   let matches = 0;
-  for (const hit of normalized.matchAll(new RegExp(foodNames.join('|'), 'g'))) {
+  for (const hit of Array.from(normalized.matchAll(new RegExp(foodNames.join('|'), 'g')))) {
     const name = hit[0];
     const food = foodsByName.get(name)!;
     const tail = normalized.slice(hit.index + name.length);
