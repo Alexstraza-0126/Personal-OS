@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "饮食页" as p1
+participant "提交端口" as p2
+p0 -> p1: 请求删除餐次
+p1 -> p2: 提交删除失败
+p0 -> p1: 修改目标
+p2 -> p1: 目标成功，保留删除错误
+p0 -> p1: 重试删除
+p1 -> p2: 核对原列表后仅重试餐次
+@enduml

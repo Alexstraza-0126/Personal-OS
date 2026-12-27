@@ -18,12 +18,21 @@ type Params = {
 export function useNutritionDialog(params: Params) {
   const { todayIso, initialDate, meals, healthSummary, request, model, showNotice, createRecordId } = params;
   const [edits, setEdits] = useState<Partial<NutritionData>>({});
-  const [saveMessage, setSaveMessage] = useState('');
+  type Field = 'bodyProfile' | 'nutritionGoals';
+  type Failure = { message: string; label: string };
+  const [failures, setFailures] = useState<Partial<Record<keyof NutritionData, Failure>>>({});
+  const pendingFields = useRef<Partial<Record<Field, unknown>>>({});
+  function report(key: keyof NutritionData, label: string, error?: unknown) {
+    setFailures(last => ({ ...last, [key]: error === undefined ? undefined :
+      { label, message: error instanceof Error ? error.message : '保存失败，草稿已保留' } }));
+  }
   const queue = useRef(Promise.resolve());
   const editingMeals = useRef(false);
   const bodyProfile = edits.bodyProfile ?? params.bodyProfile;
   const nutritionGoals = edits.nutritionGoals ?? params.nutritionGoals;
   function saveField<K extends 'bodyProfile' | 'nutritionGoals'>(key: K, value: NutritionData[K]) {
+    if (pendingFields.current[key] === value) return;
+    pendingFields.current[key] = value;
     setEdits(last => ({ ...last, [key]: value }));
     queue.current = queue.current.then(async () => {
       try {
@@ -34,18 +43,43 @@ export function useNutritionDialog(params: Params) {
           delete next[key];
           return next;
         });
-        setSaveMessage('');
-      } catch (error) { setSaveMessage(error instanceof Error ? error.message : '保存失败，草稿已保留'); }
+        if (pendingFields.current[key] === value) report(key, '');
+      } catch (error) {
+        if (pendingFields.current[key] === value) report(key, key === 'bodyProfile' ? '身体资料' : '营养目标', error ?? null);
+      } finally {
+        if (pendingFields.current[key] === value) delete pendingFields.current[key];
+      }
     });
   }
   const setBodyProfile = (value: Profile) => saveField('bodyProfile', value);
   const setNutritionGoals = (value: NutritionGoals) => saveField('nutritionGoals', value);
-  async function saveMeals(next: MealRecord[]) {
+  type MealChange = { before: MealRecord[]; next: MealRecord[]; added?: () => void };
+  const failedMeal = useRef<MealChange | null>(null);
+  async function saveMeals(next: MealRecord[], added?: () => void) {
     if (editingMeals.current) return false;
     editingMeals.current = true;
-    try { await params.commit({ meals: next }); setSaveMessage(''); return true; }
-    catch (error) { setSaveMessage(error instanceof Error ? error.message : '保存失败，请重试'); return false; }
-    finally { editingMeals.current = false; }
+    try {
+      await params.commit({ meals: next });
+      report('meals', '');
+      failedMeal.current = null;
+      added?.();
+      return true;
+    } catch (error) {
+      failedMeal.current = { before: meals, next, added };
+      report('meals', added ? '新增餐次' : '删除餐次', error ?? null);
+      return false;
+    } finally { editingMeals.current = false; }
+  }
+  function retry(key: keyof NutritionData) {
+    if (key === 'meals') {
+      const change = failedMeal.current;
+      if (!change || editingMeals.current) return;
+      if (JSON.stringify(meals) !== JSON.stringify(change.before)) {
+        showNotice('餐次已变化，请先核对明细再操作');
+        return;
+      }
+      void saveMeals(change.next, change.added);
+    } else if (edits[key]) saveField(key, edits[key]);
   }
   const aiReady = Boolean(request);
   const todayMeals = meals.filter(meal => meal.date === todayIso);
@@ -78,10 +112,12 @@ export function useNutritionDialog(params: Params) {
     const fat = Math.max(0, Number(mealForm.fat) || 0);
     const calculated = Math.round(protein * 4 + carbs * 4 + fat * 9);
     const calories = Math.max(0, Number(mealForm.calories) || calculated);
-    if (!await saveMeals([...meals, { id: createRecordId('meal'), date: mealForm.date, meal: mealForm.meal, foods: mealForm.foods.trim(), protein, carbs, fat, calories }])) return;
-    setMealForm((form) => ({ ...form, foods: '', protein: '', carbs: '', fat: '', calories: '' }));
-    setNutritionEstimateNote('');
-    showNotice('这一餐已记录');
+    const added = { id: createRecordId('meal'), date: mealForm.date, meal: mealForm.meal, foods: mealForm.foods.trim(), protein, carbs, fat, calories };
+    await saveMeals([...meals, added], () => {
+      setMealForm(form => form === mealForm ? { ...form, foods: '', protein: '', carbs: '', fat: '', calories: '' } : form);
+      setNutritionEstimateNote('');
+      showNotice('这一餐已记录');
+    });
   };
 
   const estimateMealNutrition = async () => {
@@ -119,11 +155,16 @@ export function useNutritionDialog(params: Params) {
     }
   };
 
-  return { ...params, bodyProfile, nutritionGoals, setNutritionGoals, setBodyProfile, saveMeals, saveMessage, retry: () => { if (edits.bodyProfile) setBodyProfile(edits.bodyProfile); if (edits.nutritionGoals) setNutritionGoals(edits.nutritionGoals); }, todayMeals, dailyNutritionGoals, nutritionTotal, nutritionAdvice, nutritionEstimate, nutritionBasis, setNutritionEstimate, calculateNutritionTarget, mealForm, setMealForm, nutritionBusy, nutritionEstimateNote, setNutritionEstimateNote, addMeal, estimateMealNutrition, aiReady };
+  return { ...params, bodyProfile, nutritionGoals, setNutritionGoals, setBodyProfile, saveMeals, failures, retry, todayMeals, dailyNutritionGoals, nutritionTotal, nutritionAdvice, nutritionEstimate, nutritionBasis, setNutritionEstimate, calculateNutritionTarget, mealForm, setMealForm, nutritionBusy, nutritionEstimateNote, setNutritionEstimateNote, addMeal, estimateMealNutrition, aiReady };
 }
-export function NutritionDialog({ todayMeals, dailyNutritionGoals, nutritionTotal, nutritionAdvice, nutritionEstimate, nutritionBasis, setNutritionEstimate, calculateNutritionTarget, mealForm, setMealForm, nutritionBusy, nutritionEstimateNote, setNutritionEstimateNote, addMeal, estimateMealNutrition, aiReady, meals, saveMeals, saveMessage, retry, bodyProfile, setBodyProfile, nutritionGoals, setNutritionGoals, openAiWithPrompt, healthSummary, trainingContext = "", model, showNotice }: ReturnType<typeof useNutritionDialog>) {
+export function NutritionDialog({ todayMeals, dailyNutritionGoals, nutritionTotal, nutritionAdvice, nutritionEstimate, nutritionBasis, setNutritionEstimate, calculateNutritionTarget, mealForm, setMealForm, nutritionBusy, nutritionEstimateNote, setNutritionEstimateNote, addMeal, estimateMealNutrition, aiReady, meals, saveMeals, failures, retry, bodyProfile, setBodyProfile, nutritionGoals, setNutritionGoals, openAiWithPrompt, healthSummary, trainingContext = "", model, showNotice }: ReturnType<typeof useNutritionDialog>) {
   return (<DialogContent className="qishi-dialog meal-dialog">
-          {saveMessage && <p role="alert">{saveMessage} <Button variant="outline" onClick={retry}>重试目标或身体资料</Button></p>}
+          {(['meals', 'nutritionGoals', 'bodyProfile'] as const).map(key => {
+            const failure = failures[key];
+            return failure && <p key={key} role="alert">{failure.label}未保存 · {failure.message}
+              <Button variant="outline" onClick={() => retry(key)}>重试{failure.label}</Button>
+            </p>;
+          })}
           <details className="body-target-panel"><summary>根据身体数据计算每日目标</summary><div className="macro-inputs">{([['年龄（岁）', 'age'], ['身高（cm）', 'height'], ['体重（kg）', 'weight']] as const).map(([label, key]) => <label key={key}>{label}<Input type="number" value={bodyProfile[key]} onChange={(event) => { setBodyProfile({ ...bodyProfile, [key]: event.target.value }); setNutritionEstimate(null); }} /></label>)}</div><div className="macro-inputs"><label>公式生理性别<select value={bodyProfile.sex} onChange={(e) => { setBodyProfile({ ...bodyProfile, sex: e.target.value }); setNutritionEstimate(null); }}><option value="male">男性</option><option value="female">女性</option></select></label><label>活动水平<select value={bodyProfile.activity} onChange={(e) => { setBodyProfile({ ...bodyProfile, activity: e.target.value }); setNutritionEstimate(null); }}><option value="1.2">久坐为主 ×1.2</option><option value="1.375">轻量活动 ×1.375</option><option value="1.55">中等活动 ×1.55</option><option value="1.725">高活动量 ×1.725</option></select></label><label>目标<select value={bodyProfile.goal} onChange={(e) => { setBodyProfile({ ...bodyProfile, goal: e.target.value }); setNutritionEstimate(null); }}><option value="maintain">维持体重</option><option value="lose">温和减脂</option><option value="gain">温和增重</option></select></label></div><label className="body-consent"><input type="checkbox" checked={bodyProfile.eligible} onChange={(e) => { setBodyProfile({ ...bodyProfile, eligible: e.target.checked }); setNutritionEstimate(null); }} />我已满 18 岁，非孕期或哺乳期，且没有需要特殊饮食管理的疾病。</label><p>使用本地 Mifflin–St Jeor 公式估算，不上传身体数据。结果不是测量值或医疗建议，活动系数与营养比例可导致估算误差。</p><Button variant="outline" onClick={calculateNutritionTarget}><Calculator />计算目标预览</Button>{nutritionEstimate && <div className="target-preview"><strong>{nutritionEstimate.calories} kcal / 天</strong><p>蛋白质 {nutritionEstimate.protein}g · 碳水 {nutritionEstimate.carbs}g · 脂肪 {nutritionEstimate.fat}g</p><small>{nutritionBasis}</small><Button onClick={() => { setNutritionGoals(nutritionEstimate); }}>应用此目标</Button></div>}<small>依据：<a href="https://pubmed.ncbi.nlm.nih.gov/2305711/" target="_blank" rel="noreferrer">Mifflin–St Jeor 原始研究</a>。默认比例为应用的可调起点，不是个体化处方。</small></details>
           <DialogHeader><div className="detail-icon meal"><Utensils /></div><DialogTitle>饮食与营养</DialogTitle><DialogDescription>写下食物和大致份量，汐刻会优先调用已配置的 AI，并在离线时使用本地常见食物库估算。</DialogDescription></DialogHeader>
           <section className="nutrition-overview"><div><span><Flame />今日热量</span><strong>{Math.round(nutritionTotal.calories)}<small> / {dailyNutritionGoals.calories} kcal</small></strong><i><b style={{ width: `${Math.min(100, nutritionTotal.calories / dailyNutritionGoals.calories * 100)}%` }} /></i></div><div className="macro-row">{([['蛋白质', 'protein'], ['碳水', 'carbs'], ['脂肪', 'fat']] as const).map(([label, key]) => <span key={key}><small>{label}</small><b>{Math.round(nutritionTotal[key])} / {dailyNutritionGoals[key]}g</b><i><em style={{ width: `${Math.min(100, nutritionTotal[key] / dailyNutritionGoals[key] * 100)}%` }} /></i></span>)}</div></section>
