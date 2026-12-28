@@ -161,7 +161,7 @@ void (async () => {
           clearTimeout,
         },
       );
-      manager = new KnowledgeManager(path.join(data, 'knowledge.sqlite'), {
+      manager = new KnowledgeManager(path.join(data, 'qishi-knowledge.sqlite'), {
         getCourses: () => bridgeOptions.getCourses(),
         searchWorkerPath: path.join(runtime, 'knowledge-search-worker.cjs'),
         documentAnalyzer: {
@@ -246,17 +246,18 @@ void (async () => {
       state: () => call('state:load'),
       resolve: (id) => call('personal:assignment-task:resolve', id),
       sql(run) {
-        const db = new DatabaseSync(path.join(data, 'knowledge.sqlite'));
+        const db = new DatabaseSync(path.join(data, 'qishi-knowledge.sqlite'));
         try {
           return run(db);
         } finally {
           db.close();
         }
       },
-      async restart() {
+      async restart(offline) {
         await manager.close();
         stores.forEach((store) => store.close());
         handlers.clear();
+        if (offline) await offline(data);
         boot();
         await call('state:load');
       },
@@ -403,6 +404,73 @@ void (async () => {
       assert.equal(resolved.file.filename, '移动后的课件.pdf');
       assert.equal(resolved.pageStart, 1);
       assert.equal(fs.readFileSync(moved, 'utf8'), ctx.body);
+    }));
+  void test('lost replies require fact checks across restarts and restored profiles', () =>
+    fixture(async ctx => {
+      const { backupProfile, restoreProfile } = require('../tooling/profile-maintenance.cjs');
+      const { recheckAssignment } = load(path.resolve(__dirname, '../modules/knowledge/components/recheck-assignment.ts'));
+      const section = await ctx.confirmed();
+      const first = await ctx.prepare(section.id);
+      const key = assignmentTaskKey(first.source);
+      const read = () => recheckAssignment({ prepare: ctx.prepare }, section.id, first);
+      // Interruption between Knowledge confirmation and the personal write.
+      await ctx.restart();
+      assert.equal((await read()).existingTasks.length, 0);
+      const request = {
+        source: first.source, draft: { title: '合成编辑标题', note: '保留草稿' }, allowDuplicate: false,
+        commandId: require('node:crypto').randomUUID(), issuedAt: Date.now(), profileGeneration: (await ctx.state()).profileGeneration,
+      };
+      const send = value => ctx.call('personal:assignment-task:create', value);
+      const loseReply = async value => { await send(value); throw new Error('reply dropped'); };
+      await assert.rejects(loseReply(request), /reply dropped/);
+      const checked = await read();
+      assert.equal(checked.existingTasks.length, 1);
+      const saved = checked.existingTasks[0];
+      assert.equal(saved.title, request.draft.title);
+      assert.equal(request.draft.note, '保留草稿');
+      assert.equal((await send(request)).task.id, saved.id);
+      await assert.rejects(recheckAssignment({ prepare: async () => ({
+        ...checked, source: { ...checked.source, sectionFingerprint: 'different' },
+      }) }, section.id, first), /来源已变化/);
+      const duplicate = { ...request, allowDuplicate: true, commandId: require('node:crypto').randomUUID() };
+      await assert.rejects(loseReply(duplicate), /reply dropped/);
+      const pair = await read();
+      assert.equal(pair.existingTasks.length, 2);
+      assert.equal(new Set(pair.existingTasks.map(task => task.id)).size, 2);
+      await ctx.restart();
+      await assert.rejects(send(duplicate), /档案代次/);
+      await assert.rejects(send({ ...duplicate, profileGeneration: (await ctx.state()).profileGeneration,
+        issuedAt: Date.now() - 600001 }), /过期/);
+      assert.equal((await read()).existingTasks.length, 2);
+
+      const material = path.join(ctx.data, 'course-materials', 'test', 'synthetic.txt');
+      fs.mkdirSync(path.dirname(material), { recursive: true });
+      fs.writeFileSync(material, 'managed assignment');
+      ctx.store.savePatch({ materials: [{ id: 'm1', name: 'synthetic.txt', courseId: 'test', storedPath: material }] });
+      const bundle = path.join(ctx.root, 'offline-copy');
+      await ctx.restart(async profile => {
+        const manifest = await backupProfile(profile, bundle);
+        assert.deepEqual(manifest.databases.map(row => row.version), [5, 8]);
+        const { previous } = await restoreProfile(bundle, profile, { replace: true });
+        assert.equal(fs.readFileSync(path.join(previous, 'course-materials', 'test', 'synthetic.txt'), 'utf8'), 'managed assignment');
+      });
+      const state = await ctx.state();
+      assert.equal(state.materials[0].id, 'm1');
+      assert.equal(fs.readFileSync(state.materials[0].storedPath, 'utf8'), 'managed assignment');
+      assert.deepEqual((await read()).existingTasks.map(task => task.id).sort(), pair.existingTasks.map(task => task.id).sort());
+      for (const task of state.tasks.filter(item => item.knowledgeSource)) {
+        assert.equal(assignmentTaskKey(task.knowledgeSource), key);
+        assert.equal((await ctx.resolve(task.id)).valid, true);
+      }
+      assert.equal(fs.readFileSync(ctx.filePath, 'utf8'), ctx.body);
+      await ctx.restart(async profile => {
+        await assert.rejects(restoreProfile(bundle, profile, {
+          replace: true, publish: async () => { throw new Error('publication failed'); },
+        }), /publication failed/);
+      });
+      assert.equal((await read()).existingTasks.length, 2);
+      assert.equal((await ctx.resolve(saved.id)).valid, true);
+      assert.equal(fs.readFileSync(material, 'utf8'), 'managed assignment');
     }));
   void test('replayed explicit duplicate confirmation returns its original Task and rejects edited or expired commands', () =>
     fixture(async (ctx) => {

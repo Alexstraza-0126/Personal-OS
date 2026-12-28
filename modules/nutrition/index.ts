@@ -58,4 +58,22 @@ export function parseNutritionEstimate(raw: string): NutritionEstimate {
 }
 
 
-export { estimateBodyTargets, nutritionForDay, nutritionSuggestion, nutritionRules } from './calculations';
+export {
+  MACRO_SPLIT_BOUNDS,
+  MACRO_SPLIT_PRESETS,
+  estimateBodyTargets,
+  nutritionForDay,
+  nutritionSuggestion,
+  nutritionRules,
+  validateMacroSplit,
+} from './calculations';
+export type { MacroSplit, MacroSplitPreset, MacroSplitPresetId } from './calculations';
+export { MEAL_SLOTS, nutritionTrends } from './trends';
+export type {
+  DailyNutritionBucket,
+  MacroEnergyShare,
+  MealSlot,
+  MealSlotSummary,
+  NutritionAdherence,
+  NutritionTrendsResult,
+} from './trends';

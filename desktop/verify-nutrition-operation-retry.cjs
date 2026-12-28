@@ -66,3 +66,26 @@ test('retries target only the selected failed field', async () => {
   assert.ok(render().failures.nutritionGoals);
   assert.equal(render().failures.bodyProfile, undefined);
 });
+
+void test('retrying one field leaves the chosen macro preset, trends and other failures intact', async () => {
+  const keys = [];
+  const render = dialogMock({
+    commit: async patch => {
+      keys.push(Object.keys(patch)[0]);
+      if (keys.length <= 2) throw new Error('离线');
+    },
+  });
+  render().setNutritionGoals({ calories: 2000, protein: 90, carbs: 250, fat: 65 });
+  render().setBodyProfile({ age: '21' });
+  await new Promise(setImmediate);
+  render().selectMacroPreset('high_protein');
+  render().setTrendWindow(14);
+  render().retry('bodyProfile');
+  await new Promise(setImmediate);
+  const state = render();
+  assert.deepEqual(keys, ['nutritionGoals', 'bodyProfile', 'bodyProfile']);
+  assert.equal(state.failures.bodyProfile, undefined);
+  assert.equal(state.failures.nutritionGoals.label, '营养目标');
+  assert.equal(state.macroPreset, 'high_protein');
+  assert.equal(state.trendSummary.windowDays, 14);
+});

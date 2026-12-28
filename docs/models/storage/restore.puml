@@ -1,0 +1,30 @@
+@startuml
+title restoreProfile · 整档恢复
+start
+:检查路径和替换选项;
+if (目标已存在且未允许替换?) then (是)
+  :拒绝恢复;
+  stop
+endif
+:checkBundle 校验清单和副本;
+:在目标同级暂存两库和托管树;
+:核对校验和并重写必要的托管引用;
+:检查个人库并完成检查点;
+if (已有目标?) then (是)
+  :把原目录移至 previous;
+endif
+if (发布暂存目录成功?) then (是)
+  :返回原目录位置和文件清单;
+else (否)
+  if (有 previous?) then (是)
+    if (改回原名成功?) then (是)
+      :保留原有档案并抛出发布错误;
+    else (否)
+      :报告两次错误及保留路径;
+    endif
+  else (否)
+    :抛出发布错误;
+  endif
+endif
+stop
+@enduml

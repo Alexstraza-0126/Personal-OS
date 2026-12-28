@@ -1,0 +1,42 @@
+sequenceDiagram
+    participant V as sendAssistantTurn
+    participant A as runKnowledgeAgent
+    participant K as 桌面资料接口
+    participant M as AgentModel 与转发层
+    V->>A: 问题、同会话历史、信号与协议
+    A->>K: knowledge_catalog 空参数
+    K-->>A: 概览与本机访问版本
+    alt 无可用资料
+        A-->>V: 直接返回本地提示
+    else 有可用目录内容
+        loop 最多五轮模型响应，遇到最终回答即结束
+            A->>K: checkKnowledgeContext 历史引用与当轮定位
+            K-->>A: 可用旧摘录、当前标题或空值、访问版本
+            opt 版本或可见内容已变化
+                A->>A: 丢弃旧工具往返，按需刷新目录，仅保留可核验证据
+            end
+            A->>M: 核验后的历史、问题与概览、工具或末轮要求
+            M->>M: 主进程发送前核对版本
+            alt 发送前版本已变化
+                M-->>A: 尚未外发，在刷新额度内重新核验
+            else 请求工具
+                M-->>A: 已校验的调用批次
+                loop 按顺序处理每项
+                    A->>A: 参数、重复及剩余额度检查
+                    opt 允许执行
+                        A->>K: 查目录、检索或补读
+                        K-->>A: 元数据和本地证据
+                    end
+                    A->>A: 记录匹配的工具结果或错误
+                end
+            else 最终回答
+                M-->>A: answer 与 citations
+                A->>A: 对照可见编号和引用顺序
+                opt 存在正文引用
+                    A->>K: 对每个来源 createCitation
+                    K-->>A: 本机 citationId 或失效错误
+                end
+                A-->>V: 核对成功的回答、本地统计或无依据提示
+            end
+        end
+    end
