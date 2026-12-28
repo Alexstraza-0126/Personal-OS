@@ -1,0 +1,28 @@
+sequenceDiagram
+    participant E as MilestoneManager
+    participant C as useToolsModel
+    participant A as 桌面工具写入方
+    participant S as PersonalOsStore
+    participant W as 其他订阅窗口
+    E->>C: send(saveMilestone, 编辑基线)
+    C->>A: commandId、generation、milestones 版本和命令
+    A->>A: 检查代次、写入范围和近期回执
+    alt 相同请求已有成功回执
+        A-->>C: 复用原快照
+    else 新命令
+        A->>S: savePatch 在事务中读取工具文档
+        S->>S: 执行回调，核对版本并计算补丁
+        alt 编辑期间重要日已变化
+            S-->>A: 回滚
+            A-->>C: VERSION_CONFLICT
+            C->>A: 重读快照
+            C-->>E: 显示冲突，保留草稿
+        else 文档修改并提交
+            S-->>A: 新状态
+            A->>A: 更新版本与缓存，记录回执
+            A-->>W: changed 仅发送失效信息
+            W->>A: read
+            A-->>C: 返回成功快照
+            C-->>E: 清除已保存的编辑值
+        end
+    end

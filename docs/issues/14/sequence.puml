@@ -1,0 +1,10 @@
+@startuml
+hide footbox
+autonumber
+actor "开发者" as p0
+participant "指南" as p1
+participant "项目清单" as p2
+p0 -> p1: 查阅运行环境
+p1 -> p2: 比对 engines 与 packageManager
+p2 -> p0: 按 CI 版本检查并安装
+@enduml

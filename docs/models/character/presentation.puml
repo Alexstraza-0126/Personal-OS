@@ -1,0 +1,26 @@
+@startuml
+title 角色 · 呈现组件与依赖
+top to bottom direction
+component "CharacterPane" as Pane
+component "CharacterPortrait" as Portrait
+component "CharacterView" as View
+interface "CharacterLifeSource" as Source
+component "resolveCharacterRenderModel" as Model
+component "resolveCharacterAsset" as Asset
+component "resolveCharacterMotion" as Motion
+component "SpriteCharacterRenderer" as Sprite
+component "resolveCharacterPresentationFrame" as Frame
+component "resolveCharacterTransition" as Transition
+component "character-motion.css" as CSS
+Pane --> Portrait : 传入只读源
+Portrait --> View : 选择精灵渲染器
+View ..> Source : 订阅快照
+View --> Model : 计算呈现参数
+Model ..> Asset
+Model ..> Motion
+Model ..> Transition
+View --> Sprite : 快照和呈现参数
+Sprite --> Frame : 保留两帧
+Frame ..> Transition
+Sprite ..> CSS : 类名与样式变量
+@enduml

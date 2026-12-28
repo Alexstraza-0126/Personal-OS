@@ -1,0 +1,41 @@
+@startuml
+title 汐刻 · 用户目标和外部协作者
+left to right direction
+skinparam packageStyle rectangle
+actor "使用者" as User
+actor "开发者" as Dev
+rectangle "Personal OS" {
+  usecase "导入课程与调整日程" as Calendar
+  usecase "记录任务与跟踪截止" as Task
+  usecase "启动专注并查看复盘" as Focus
+  usecase "管理资料并核对作业" as Library
+  usecase "基于资料问答" as Ask
+  usecase "复核可用来源" as Verify
+  usecase "确认排期草案" as Plan
+  usecase "管理偏好与主动建议" as Suggest
+  usecase "记录训练和饮食" as Health
+  usecase "管理重要日和随机抽取" as Tools
+  usecase "查看角色反馈" as Character
+  usecase "导入或备份数据" as Backup
+  usecase "预览模块、导出诊断与重启" as Debug
+}
+actor "模型服务" as Model
+actor "本地文件系统" as Files
+User --> Calendar
+User --> Task
+User --> Focus
+User --> Library
+User --> Ask
+User --> Plan
+User --> Suggest
+User --> Health
+User --> Tools
+User --> Character
+User --> Backup
+Dev --> Debug
+Ask ..> Verify : <<include>>
+Ask -- Model
+Library -- Files
+Backup -- Files
+Calendar -- Files
+@enduml
