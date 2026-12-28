@@ -1,0 +1,36 @@
+sequenceDiagram
+    participant V as 资源浏览器
+    participant K as KnowledgeManager
+    participant B as 索引库
+    participant Q as ParserQueue
+    participant W as 解析 Worker
+    V->>K: scanFolder(id, recognize 为 true)
+    K->>B: 读取已登记目录
+    K->>K: 检查启用状态，遍历原目录并计算散列
+    K->>B: 事务替换目录快照、位置及浏览节点
+    B-->>K: 已提交的目录
+    K->>K: 换发 accessRevision，安排后台识别
+    K-->>V: 已扫描的位置数和跳过的链接数
+    loop 按内容散列遍历可识别文件
+        opt 需要首次解析或更新解析版本
+            K->>Q: enqueueParse(hash)
+            Q->>B: schedule，随后按 attemptId 尝试 start
+            Q->>W: 传入已登记位置与预期散列
+            W->>W: 验证原件并按格式生成页面
+            alt 解析成功且仍是同一尝试
+                W-->>Q: 页面与标题
+                Q->>B: complete 事务替换页，触发检索索引更新
+            else 解析失败且仍是同一尝试
+                W-->>Q: 错误
+                Q->>B: fail 清除页面并保存失败信息
+            else 原任务已被删除或替换
+                Q->>B: 旧尝试的完成或失败结果不生效
+            end
+        end
+        K->>Q: 等待解析队列空闲
+        opt 文件仍在索引、解析完成且需要识别
+            K->>B: 检测作业区域并标记已识别散列
+        end
+    end
+    V->>K: 刷新浏览结果
+    K-->>V: 状态、课程、分类与作业位置
