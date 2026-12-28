@@ -66,3 +66,299 @@ test('partial receipts reflect actual saved actions and expired drafts cannot be
   assert.equal(savedProposalCount(2, 0), 2);
   assert.throws(() => savedProposalCount(2, 2), /回执/);
 });
+
+const moduleCache = new Map();
+function loadTsModule(filename) {
+  const normalized = path.resolve(filename);
+  if (moduleCache.has(normalized)) return moduleCache.get(normalized).exports;
+  const mod = { exports: {} };
+  moduleCache.set(normalized, mod);
+  const compiled = ts.transpileModule(fs.readFileSync(normalized, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const repoRoot = path.resolve(__dirname, '..');
+  vm.runInThisContext(`(function(exports, require, module) {\n${compiled}\n})`, { filename: normalized })(
+    mod.exports,
+    (specifier) => {
+      if (specifier.startsWith('@/')) {
+        const target = path.resolve(repoRoot, specifier.slice(2));
+        if (target.endsWith('.mjs') || target.endsWith('.cjs') || target.endsWith('.js')) return require(target);
+        if (fs.existsSync(`${target}.ts`)) return loadTsModule(`${target}.ts`);
+        return loadTsModule(path.join(target, 'index.ts'));
+      }
+      if (!specifier.startsWith('.')) return require(specifier);
+      const target = path.resolve(path.dirname(normalized), specifier);
+      if (target.endsWith('.mjs') || target.endsWith('.cjs') || target.endsWith('.js')) return require(target);
+      if (fs.existsSync(`${target}.ts`)) return loadTsModule(`${target}.ts`);
+      return loadTsModule(path.join(target, 'index.ts'));
+    },
+    mod,
+  );
+  return mod.exports;
+}
+
+const { sendAssistantTurn } = loadTsModule(path.resolve(__dirname, '../modules/assistant/send-turn.ts'));
+const { createCharacterReaction } = loadTsModule(path.resolve(__dirname, '../application/composition/character-reaction.ts'));
+const { createCharacterSession } = loadTsModule(path.resolve(__dirname, '../modules/character/index.ts'));
+
+function createSendTurnReactionRig(overrides = {}) {
+  let now = 0;
+  let timerId = 0;
+  const timers = new Map();
+  const clock = {
+    now: () => now,
+    schedule: (callback, delay) => {
+      const handle = ++timerId;
+      timers.set(handle, { callback, at: now + delay, canceled: false });
+      return handle;
+    },
+    cancel: (handle) => {
+      const entry = timers.get(handle);
+      if (entry) entry.canceled = true;
+    },
+  };
+  const session = createCharacterSession(clock);
+  let requestCounter = 0;
+  const baseReaction = createCharacterReaction(() => session, () => `req-${++requestCounter}`);
+  const feedbackCalls = [];
+  const characterReaction = {
+    startRequest(text) {
+      feedbackCalls.push('startRequest');
+      const handle = baseReaction.startRequest(text);
+      return {
+        answer() { feedbackCalls.push('answer'); handle.answer(); },
+        failed() { feedbackCalls.push('failed'); handle.failed(); },
+        planPrepared() { feedbackCalls.push('planPrepared'); handle.planPrepared(); },
+        planFailed() { feedbackCalls.push('planFailed'); handle.planFailed(); },
+      };
+    },
+  };
+
+  const state = {
+    chatInput: '',
+    chatBusy: false,
+    proposalBusy: false,
+    chatMessages: [],
+    aiSchedulingTaskId: null,
+    taskCapture: null,
+    taskCaptureError: 'stale-capture-error',
+    pendingTaskAction: null,
+    taskActionError: 'stale-action-error',
+    batchActions: [],
+    pendingProposalId: null,
+    ...overrides,
+  };
+  const setter = (key) => (update) => {
+    state[key] = typeof update === 'function' ? update(state[key]) : update;
+  };
+  const ports = {
+    chatInput: state.chatInput,
+    chatBusy: state.chatBusy,
+    proposalBusy: state.proposalBusy,
+    chatMessages: state.chatMessages,
+    setChatMessages: setter('chatMessages'),
+    setChatInput: setter('chatInput'),
+    setChatBusy: setter('chatBusy'),
+    characterReaction,
+    providerRequest: { current: null },
+    setCanCancelProvider() {},
+    planningDialogue: { current: null },
+    aiReady: false,
+    planningContextStart: { current: 0 },
+    appendChatMessage: (setMessages, message) => setMessages((current) => [...current, message]),
+    studyTasks: [],
+    saveQueue: { current: Promise.resolve() },
+    calendarRevision: { current: 1 },
+    readCaptureTasks: async () => [],
+    getAiScheduleSnapshot: () => ({ courses: [], events: [] }),
+    annotations: [],
+    taskCourses: [],
+    taskReferenceUnclear: { current: false },
+    capturedTaskId: { current: null },
+    aiSchedulingTaskId: state.aiSchedulingTaskId,
+    taskCapture: state.taskCapture,
+    pendingTaskAction: state.pendingTaskAction,
+    batchActions: state.batchActions,
+    setAiSchedulingTaskId: setter('aiSchedulingTaskId'),
+    setPendingTaskAction: setter('pendingTaskAction'),
+    acknowledgeCapturedTask() {},
+    setTaskCapture: setter('taskCapture'),
+    setTaskCaptureError: setter('taskCaptureError'),
+    setTaskActionError: setter('taskActionError'),
+    rejectBatch: async () => true,
+    stageActions: async () => undefined,
+    performTaskAction: async () => undefined,
+    hydrated: true,
+    saveError: '',
+    saveGeneration: { current: 1 },
+    setPlanningCanContinue() {},
+    retireProposal: async () => {
+      state.batchActions = [];
+      state.pendingProposalId = null;
+    },
+    setProposalError() {},
+    aiNeedsKey: false,
+    showNotice() {},
+    getAgentContext: () => null,
+    requestJson: async () => { throw new Error('unexpected provider call'); },
+    readDetail: async () => 'standard',
+    refreshAgenda: async () => undefined,
+    ...overrides,
+  };
+
+  function advance(ms) {
+    const target = now + ms;
+    while (true) {
+      let nextHandle = null;
+      let nextTimer = null;
+      for (const [handle, timer] of timers) {
+        if (timer.canceled || timer.at > target) continue;
+        if (!nextTimer || timer.at < nextTimer.at) {
+          nextHandle = handle;
+          nextTimer = timer;
+        }
+      }
+      if (!nextTimer) break;
+      now = nextTimer.at;
+      timers.get(nextHandle).canceled = true;
+      nextTimer.callback();
+    }
+    now = target;
+  }
+
+  return {
+    state,
+    ports,
+    session,
+    baseReaction,
+    feedbackCalls,
+    snapshot: () => session.source.getSnapshot(),
+    advance,
+    dispose: () => session.dispose(),
+  };
+}
+
+const syntheticTask = {
+  id: 'task-synth-1',
+  title: '示例实验报告',
+  status: 'inbox',
+  priority: 'medium',
+  dueAt: '2026-10-25T12:00:00+08:00',
+  estimatedMinutes: 60,
+  remainingMinutes: 60,
+  source: 'manual',
+  revision: 1,
+};
+
+const syntheticTaskCapture = {
+  draft: {
+    title: '示例实验报告',
+    dueAt: '2026-10-25T12:00:00+08:00',
+    priority: 'medium',
+    estimatedMinutes: 60,
+    source: 'ai',
+  },
+  similar: [],
+};
+
+test('sendAssistantTurn early-return reply paths call feedback.answer() and transition character thinking -> speaking -> idle', async (t) => {
+  const cases = [
+    {
+      name: 'cancel pendingTaskAction',
+      text: '取消本次操作',
+      overrides: {
+        pendingTaskAction: { kind: 'complete', input: '把示例实验报告完成了', candidates: [syntheticTask] },
+      },
+      expectedReply: '已取消本次任务操作。',
+      assertState: (state) => {
+        assert.equal(state.pendingTaskAction, null);
+        assert.equal(state.taskActionError, '');
+      },
+    },
+    {
+      name: 'cancel pendingTaskAction when aiReady is true',
+      text: '取消',
+      overrides: {
+        aiReady: true,
+        pendingTaskAction: { kind: 'complete', input: '把示例实验报告完成了', candidates: [syntheticTask] },
+      },
+      expectedReply: '已取消本次任务操作。',
+      assertState: (state) => {
+        assert.equal(state.pendingTaskAction, null);
+        assert.equal(state.taskActionError, '');
+      },
+    },
+    {
+      name: 'cancel taskCapture',
+      text: '取消登记',
+      overrides: {
+        taskCapture: syntheticTaskCapture,
+      },
+      expectedReply: '已取消本次任务登记，没有新增任务。',
+      assertState: (state) => {
+        assert.equal(state.taskCapture, null);
+        assert.equal(state.taskCaptureError, '');
+      },
+    },
+    {
+      name: 'schedule unconfirmed taskCapture',
+      text: '帮我安排这项任务',
+      overrides: {
+        taskCapture: syntheticTaskCapture,
+      },
+      expectedReply: '请先确认任务登记，再继续为这项任务排期。',
+      assertState: (state) => {
+        assert.equal(state.taskCapture, syntheticTaskCapture);
+      },
+    },
+  ];
+
+  for (const scenario of cases) {
+    await t.test(scenario.name, async () => {
+      const rig = createSendTurnReactionRig(scenario.overrides);
+      try {
+        await sendAssistantTurn(rig.ports, scenario.text);
+        assert.equal(rig.state.chatBusy, false, `${scenario.name}: chatBusy resets`);
+        assert.equal(rig.state.chatMessages.at(-1)?.role, 'assistant', `${scenario.name}: assistant message appended`);
+        assert.equal(rig.state.chatMessages.at(-1)?.text, scenario.expectedReply, `${scenario.name}: reply text`);
+        scenario.assertState(rig.state);
+        assert.deepEqual(rig.feedbackCalls, ['startRequest', 'answer'], `${scenario.name}: feedback.answer() called`);
+        assert.equal(rig.snapshot().activity, 'speaking', `${scenario.name}: transitions from thinking to speaking`);
+        assert.equal(rig.snapshot().visualState, 'speaking', `${scenario.name}: visualState is speaking`);
+
+        // Business completion arriving while speaking should celebrate once speaking finishes (not stay deferred forever).
+        rig.baseReaction.taskCommitted();
+        rig.advance(2200);
+        assert.equal(rig.snapshot().activity, 'idle', `${scenario.name}: speaking completes to idle`);
+        assert.equal(rig.snapshot().visualState, 'celebrating', `${scenario.name}: deferred business_completed celebrates`);
+
+        // After celebration ends, character returns to idle and can later enter sleepy idle state.
+        rig.advance(5000);
+        assert.equal(rig.snapshot().activity, 'idle', `${scenario.name}: idle after celebration`);
+        assert.equal(rig.snapshot().visualState, 'idle', `${scenario.name}: visualState idle after celebration`);
+        rig.advance(60000);
+        assert.equal(rig.snapshot().visualState, 'sleepy', `${scenario.name}: idle sleep is not suppressed`);
+      } finally {
+        rig.dispose();
+      }
+    });
+  }
+});
+
+test('sendAssistantTurn error path still calls feedback.failed() and recovers character to idle', async () => {
+  const rig = createSendTurnReactionRig({
+    taskReferenceUnclear: { current: true },
+  });
+  try {
+    await sendAssistantTurn(rig.ports, '帮我安排这项任务');
+    assert.equal(rig.state.chatBusy, false);
+    assert.deepEqual(rig.feedbackCalls, ['startRequest', 'failed']);
+    assert.equal(rig.snapshot().activity, 'idle');
+    assert.equal(rig.snapshot().visualState, 'surprised');
+    rig.advance(1600);
+    assert.equal(rig.snapshot().visualState, 'idle');
+  } finally {
+    rig.dispose();
+  }
+});
+

@@ -1,6 +1,8 @@
 # Personal OS 协作开发
 
-使用 Node 22.13+ 和 pnpm，在完整源码根目录运行 `pnpm install --frozen-lockfile`，再运行 `pnpm module:preview`。通过下表打开预览。并行运行时可指定 `pnpm module:preview --port 5211`，同时调整链接端口。预览使用合成数据，按场景切换失败、冲突或空态。需要真实文件解析时运行 Knowledge 测试。
+支持 Node.js `>=24.21.0 <25`，推荐与 Windows CI 一致的 Node.js 24.21.0 和 pnpm 12.11.2。预览前运行 `node --version` 和 `pnpm --version` 核对版本。如需安装 pnpm，运行 `npm install --global pnpm@12.11.2`。
+
+在完整源码根目录运行 `pnpm install --frozen-lockfile`，再运行 `pnpm module:preview`。通过下表打开预览。并行运行时可指定 `pnpm module:preview --port 5211`，同时调整链接端口。预览使用合成数据，按场景切换失败、冲突或空态。需要真实文件解析时运行 Knowledge 测试。
 
 | 目录与说明 | 修改范围 | 合成页面 | 独立验证 |
 |---|---|---|---|
