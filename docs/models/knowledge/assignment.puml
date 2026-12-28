@@ -1,0 +1,41 @@
+@startuml
+title 从已确认的作业区域登记任务
+autonumber
+actor "用户" as User
+participant "作业区域与任务表单" as View
+participant "主进程写队列" as Host
+participant "资料队列与索引库" as Index
+database "个人主库" as Main
+User -> View : 确认有效区域并选择添加任务
+View -> Host : prepare(sectionId)
+Host -> Index : prepareAssignmentTask
+Index -> Index : 核实非纯答案、状态和定位\n创建引用并解析原件
+Index --> Host : 来源和区域指纹
+Host -> Main : findAssignmentTasks(source)
+Main --> Host : 同来源任务列表
+Host --> View : 来源、草稿、已有任务和档案代次
+User -> View : 核对标题、截止时间及是否另建
+View -> Host : create(request)
+Host -> Host : 校验输入，有命令编号时核对代次、时效和签名
+alt 同编号、同签名且进程内回执仍有效
+  Host -> Main : 重读当前任务和日程版本
+  Host --> View : 回放创建结果并附当前快照
+else 新确认
+  Host -> Index : withAssignmentTaskSource
+  Index -> Index : 重新核对区域、引文和当前文件
+  alt 无法核实来源
+    Index --> Host : 拒绝写入
+    Host --> View : 重新核对来源
+  else 来源有效
+    Index -> Main : 同步回调 createAssignmentTask
+    Main -> Main : 事务内按文件散列和区域指纹判重
+    alt 已有同源任务且未选择另建
+      Main --> Index : 返回既有任务
+    else 首次创建或已明确另建
+      Main --> Index : 保存 inbox 任务与来源并返回
+    end
+    Index --> Host : 任务结果和最新列表
+    Host --> View : 有命令编号时缓存回执，再返回结果
+  end
+end
+@enduml

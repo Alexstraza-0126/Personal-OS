@@ -1,0 +1,54 @@
+@startuml
+title 渲染器公开契约与实际装配
+hide empty members
+skinparam classAttributeIconSize 0
+class ModuleManifest <<type>> {
+  id : string
+  contractVersion : number
+  requires : string[]
+  optional : string[]
+  pages : EntryId[]
+  dashboardCards : EntryId[]
+  navigation : Navigation[]
+}
+class PlanningFactTool <<type>> {
+  id : string
+  permission : read
+  context : calendar | tasks
+}
+class RendererContribution <<type>> {
+  id : string
+  title : string
+  load() : Promise
+}
+class RendererModule <<type>> {
+  pages : RendererContribution[]
+  dashboardCards : RendererContribution[]
+}
+class StandaloneModule <<type>> {
+  standalone : true
+  context : optional
+}
+class ModuleAvailability <<union>> {
+  available : boolean
+  reason or missingOptional
+}
+class Registry <<functions>> {
+  validateRegistry(manifests) : Map
+}
+class Composition <<functions>> {
+  bindModuleSlot(entry, status)
+}
+ModuleManifest "1" o-- "0..*" PlanningFactTool : planningFacts
+RendererModule ..> ModuleManifest : 替换两组入口的类型
+RendererModule "1" o-- "0..*" RendererContribution : 页面或卡片
+StandaloneModule --|> RendererModule
+Registry ..> ModuleManifest : 校验
+Registry ..> ModuleAvailability : 每个模块一项
+Composition ..> ModuleAvailability
+Composition ..> RendererContribution
+note bottom of StandaloneModule
+  当前 0 个实例
+  可选 context.readSummary()
+end note
+@enduml
