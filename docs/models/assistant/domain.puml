@@ -1,0 +1,72 @@
+@startuml
+title 单次排期的输入、候选与草案参数
+skinparam classAttributeIconSize 0
+hide empty members
+class PlanningDialogue <<session>> {
+  goal : string
+  selectedTaskIds : string[]
+  pendingQuestion
+  excludedSlots
+  draft
+  recovery
+}
+class PlanningRequest <<type>> {
+  intent : AgentIntent
+  userGoal : string
+  timeframe : PlanningTimeframe?
+  requiredContext : AgentContextKind[]
+  needsClarification : boolean
+}
+class PlanningConstraints <<type>> {
+  durationMinutes : number?
+  dailyWindow
+  selectedTaskIds : string[]
+}
+class PlanningContext <<type>> {
+  calendar : CalendarContext?
+  tasks : TaskContext?
+}
+class CandidatePlan <<type>> {
+  taskId : string?
+  durationSource : DurationSource
+  strategy : earliest_contiguous_fit
+  basis
+  confidence
+}
+class CandidateSlot <<type>> {
+  startAt : string
+  endAt : string
+  durationMinutes : number
+  reason : string
+}
+class PlanningServiceResult <<union>> {
+  handled : boolean
+  status
+  reply
+}
+class ProposalInput <<type>> {
+  actions : PlanAction[]
+  taskId : string?
+  expectedRevision : number
+  newTask : TaskDraft?
+}
+class AgentProposalBasis <<type>> {
+  expectedRevision : number
+  taskId : string?
+  taskRevision : number?
+  memory : PlanningMemoryBasis?
+}
+PlanningDialogue ..> PlanningRequest : 本地追问更新约束
+PlanningRequest "1" *-- "1" PlanningConstraints : constraints
+PlanningRequest ..> CandidatePlan : planRequest 成功
+PlanningContext ..> CandidatePlan : 可用时间和任务
+CandidatePlan "1" *-- "1" CandidateSlot : slots
+CandidatePlan ..> PlanningServiceResult : 重新取数并转换
+PlanningServiceResult "1" *-- "0..1" ProposalInput : input
+PlanningServiceResult "1" *-- "0..1" AgentProposalBasis : basis
+note bottom of PlanningServiceResult
+只有 proposal 分支同时返回 input 和 basis。
+单次规划器输出一个连续时段。
+其他入口可产生批量日历动作。
+end note
+@enduml

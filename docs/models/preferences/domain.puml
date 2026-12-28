@@ -1,0 +1,57 @@
+@startuml
+title 偏好文档、用户命令与存储端口
+hide empty members
+skinparam classAttributeIconSize 0
+class MemorySnapshot <<type>> {
+  schemaVersion : 1
+  enabled : boolean
+  generation : string | null
+  revision : number
+}
+class MemoryRecord <<type>> {
+  id : string
+  source : user_confirmed
+  enabled : boolean
+  category
+  key
+  value
+  createdAt : string
+  updatedAt : string
+}
+class PlanningWindowPreference <<type>> {
+  startTime : string
+  endTime : string
+  timeZone : Asia/Shanghai
+}
+class MemoryWriteOptions <<type>> {
+  userConfirmed : true
+}
+class MemoryVersion <<type>> {
+  generation : string | null
+  revision : number
+}
+interface MemoryService {
+  getSnapshot() : MemorySnapshot
+  createMemory(input, options) : MemoryRecord
+  updateMemory(id, input, options) : MemoryRecord
+  disableMemory(id, options) : MemoryRecord
+  deleteMemory(id, options)
+  setMemoryEnabled(enabled, options) : MemorySnapshot
+  restoreMemories(snapshot, options) : MemorySnapshot
+}
+interface MemoryStore {
+  read() : MemorySnapshot
+  transact(expectedVersion, change) : MemorySnapshot
+}
+MemoryService ..> MemoryWriteOptions : 写入前验证
+MemoryWriteOptions "1" *-- "1" MemoryVersion : expectedVersion
+MemoryService --> "1" MemoryStore : 创建服务时注入
+MemoryStore ..> MemorySnapshot : 返回
+MemorySnapshot "1" *-- "0..3" MemoryRecord : memories
+MemoryRecord "1" *-- "0..1" PlanningWindowPreference : 仅常用时段
+note right of MemoryRecord
+其余两个值分支
+  专注分钟数为整数
+  回复详略为三选一
+end note
+@enduml
