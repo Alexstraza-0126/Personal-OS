@@ -202,3 +202,96 @@ test('AI priority and planning success priority remain owned by Controller', () 
   emit(controller, 'user_clicked_character', 400);
   assert.equal(model(controller).state, 'happy');
 });
+
+test('idle → listening → idle without thinking_start keeps 200ms frame transitions', () => {
+  const controller = new CharacterLifeController(0);
+  const frame0 = resolveCharacterPresentationFrame(null, model(controller));
+  assert.equal(frame0.current.state, 'idle');
+  assert.equal(frame0.current.assetKey, 'main-neutral');
+  assert.equal(frame0.transition.durationMs, 0);
+
+  controller.dispatch({ type: 'user_message_received', requestId: 'a', empathy: false }, 10);
+  const frame1 = resolveCharacterPresentationFrame(frame0, model(controller));
+  assert.equal(frame1.current.state, 'listening');
+  assert.equal(frame1.current.assetKey, 'interaction');
+  assert.equal(frame1.transition.fromAssetKey, 'main-neutral');
+  assert.equal(frame1.transition.toAssetKey, 'interaction');
+  assert.equal(frame1.transition.durationMs, 200);
+
+  controller.advance(370);
+  assert.equal(controller.getSnapshot().previousVisualState, null);
+  const frame2 = resolveCharacterPresentationFrame(frame1, model(controller));
+  assert.equal(frame2.current.state, 'idle');
+  assert.equal(frame2.current.assetKey, 'main-neutral');
+  assert.equal(frame2.previous.assetKey, 'interaction');
+  assert.equal(frame2.transition.previousState, 'listening');
+  assert.equal(frame2.transition.currentState, 'idle');
+  assert.equal(frame2.transition.fromAssetKey, 'interaction');
+  assert.equal(frame2.transition.toAssetKey, 'main-neutral');
+  assert.equal(frame2.transition.durationMs, 200);
+});
+
+test('initial idle experience transitions (system_ready and evening_period) animate at 200ms', () => {
+  const startup = new CharacterLifeController(0);
+  let frame = resolveCharacterPresentationFrame(null, model(startup));
+  assert.equal(frame.transition.durationMs, 0);
+  emit(startup, 'system_ready', 100);
+  assert.equal(startup.getSnapshot().previousVisualState, null);
+  frame = resolveCharacterPresentationFrame(frame, model(startup));
+  assert.equal(frame.current.startupActive, true);
+  assert.equal(frame.current.motionPreset, 'curious');
+  assert.equal(frame.transition.durationMs, 200);
+  startup.advance(1000);
+  frame = resolveCharacterPresentationFrame(frame, model(startup));
+  assert.equal(frame.current.startupActive, false);
+  assert.equal(frame.current.motionPreset, 'idle');
+  assert.equal(frame.transition.durationMs, 200);
+
+  const evening = new CharacterLifeController(0);
+  let eveningFrame = resolveCharacterPresentationFrame(null, model(evening));
+  assert.equal(eveningFrame.transition.durationMs, 0);
+  emit(evening, 'evening_period', 100);
+  assert.equal(evening.getSnapshot().previousVisualState, null);
+  eveningFrame = resolveCharacterPresentationFrame(eveningFrame, model(evening));
+  assert.equal(eveningFrame.current.motionPreset, 'idle-evening');
+  assert.equal(eveningFrame.transition.durationMs, 200);
+});
+
+test('reducedMotion: true keeps all presentation frame transitions instant (0ms)', () => {
+  const reduced = controller => resolveCharacterRenderModel(controller.getSnapshot(), { reducedMotion: true });
+
+  const listening = new CharacterLifeController(0);
+  let frame = resolveCharacterPresentationFrame(null, reduced(listening));
+  assert.equal(frame.transition.durationMs, 0);
+  listening.dispatch({ type: 'user_message_received', requestId: 'a', empathy: false }, 10);
+  frame = resolveCharacterPresentationFrame(frame, reduced(listening));
+  assert.equal(frame.current.state, 'listening');
+  assert.equal(frame.transition.durationMs, 0);
+  listening.advance(370);
+  frame = resolveCharacterPresentationFrame(frame, reduced(listening));
+  assert.equal(frame.current.state, 'idle');
+  assert.equal(frame.transition.durationMs, 0);
+
+  const startup = new CharacterLifeController(0);
+  let startupFrame = resolveCharacterPresentationFrame(null, reduced(startup));
+  emit(startup, 'system_ready', 100);
+  startupFrame = resolveCharacterPresentationFrame(startupFrame, reduced(startup));
+  assert.equal(startupFrame.current.motionPreset, 'curious');
+  assert.equal(startupFrame.transition.durationMs, 0);
+  emit(startup, 'evening_period', 200);
+  startup.advance(1000);
+  startupFrame = resolveCharacterPresentationFrame(startupFrame, reduced(startup));
+  assert.equal(startupFrame.current.motionPreset, 'idle-evening');
+  assert.equal(startupFrame.transition.durationMs, 0);
+
+  const semantic = new CharacterLifeController(0);
+  let semanticFrame = resolveCharacterPresentationFrame(null, reduced(semantic));
+  emit(semantic, 'ai_thinking_start', 100, 'a');
+  semanticFrame = resolveCharacterPresentationFrame(semanticFrame, reduced(semantic));
+  assert.equal(semanticFrame.current.state, 'thinking');
+  assert.equal(semanticFrame.transition.durationMs, 0);
+  emit(semantic, 'ai_response_start', 200, 'a');
+  semanticFrame = resolveCharacterPresentationFrame(semanticFrame, model(semantic));
+  assert.equal(semanticFrame.current.state, 'speaking');
+  assert.equal(semanticFrame.transition.durationMs, 200);
+});

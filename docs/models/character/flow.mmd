@@ -1,0 +1,36 @@
+sequenceDiagram
+    participant A as 助手发送流程
+    participant B as 宿主反应桥
+    participant S as CharacterSession
+    participant C as 生命周期控制器
+    participant V as CharacterView
+    A->>B: startRequest(text)
+    B->>B: 生成请求 ID，提取共情布尔值
+    B->>S: user_message_received
+    S->>C: 收到消息并通知倾听
+    B->>S: ai_thinking_start
+    S->>C: 开始思考并通知处理
+    C-->>V: 通过只读源发布快照
+    B-->>A: 返回绑定本次请求的回调
+    alt 当前请求得到答复
+        opt 返回规划草案
+            A->>B: planPrepared()
+            B->>S: planning_success
+            S->>C: 暂存本次规划结果
+        end
+        A->>B: answer()
+        B->>S: ai_response_start
+        S->>C: 切换到 speaking 并通知回答
+        C-->>V: 更新快照
+        S->>S: 根据 nextUpdateAt 安排恢复
+        S->>C: 到期结束回答
+        C-->>V: 业务完成、规划反馈或恢复基础状态
+    else 当前请求失败
+        A->>B: failed()
+        B->>S: ai_request_failed
+        S->>C: 结束当前请求并尝试失败反馈
+        C-->>V: 发布恢复后的快照
+    else 异步回调所属会话已卸载
+        A->>B: 调用已捕获的回调
+        B->>B: 会话实例不同，忽略
+    end
