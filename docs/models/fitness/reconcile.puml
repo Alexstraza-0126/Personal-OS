@@ -1,0 +1,27 @@
+@startuml
+title 日历变更如何影响训练
+start
+:PersonalOsStore.savePatch 进入事务;
+if (补丁含 events?) then (是)
+  :校验事件并调用 replaceBlocks;
+  if (补丁已带 workouts?) then (是)
+    :使用提交方提供的训练文档;
+  else (否)
+    :收集已变化或删除的日历块;
+    while (还有受影响的关联训练?) is (是)
+      if (日程已删除?) then (是)
+        :移除记录和原计划快照的 scheduleEventId;
+      elseif (实绩或状态为完成或部分完成?) then (是)
+        :保留原记录;
+      else (否)
+        :同步日期、开始时间、时长和标题;
+      endif
+    endwhile (否)
+    :内容变化时写回 workouts;
+  endif
+else (否)
+  :跳过日历关联处理;
+endif
+:按写集更新文档并返回状态;
+stop
+@enduml
