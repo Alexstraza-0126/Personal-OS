@@ -1,0 +1,54 @@
+@startuml
+title 营养数据与跨模块计算
+hide empty methods
+skinparam classAttributeIconSize 0
+class NutritionData {
+  meals : MealRecord[]
+  bodyProfile : BodyProfile
+  nutritionGoals : NutritionGoals
+}
+class BodyProfile {
+  age : string
+  height : string
+  weight : string
+  sex : string
+  activity : string
+  goal : string
+  eligible : boolean
+}
+class NutritionGoals {
+  calories : number
+  protein : number
+  carbs : number
+  fat : number
+}
+class MealRecord {
+  id : string
+  date : string
+  meal : 早餐 / 午餐 / 晚餐 / 加餐
+  foods : string
+  calories : number
+  protein : number
+  carbs : number
+  fat : number
+}
+class TrainingDay <<readonly>> {
+  qualifyingHighIntensity : boolean
+  dynamicNutrition : boolean
+  completed : number
+  hasPlan : boolean
+  minutesUntilPlan? : number
+}
+class "calculations.ts" as Calculation <<module>> {
+  estimateBodyTargets(bodyProfile)
+  nutritionSuggestion(base, profile, training)
+  nutritionForDay(date, base, meals, profile, training)
+}
+NutritionData "1" *-- "0..*" MealRecord
+NutritionData "1" *-- "1" NutritionGoals
+NutritionData "1" *-- "1" BodyProfile
+Calculation ..> MealRecord : 摄入投影
+Calculation ..> NutritionGoals : 基础目标
+Calculation ..> BodyProfile : 资料投影
+Calculation ..> TrainingDay : 可选输入
+@enduml

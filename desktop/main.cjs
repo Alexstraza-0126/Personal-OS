@@ -672,10 +672,15 @@ handleApplicationIpc('qishi:personal:review:list', async () => {
   return personalStore.listReviews();
 });
 
+// For labels only. Persist instants in the original ISO time zone.
+function shanghaiDisplayTime(now = new Date()) {
+  return new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 19);
+}
+
 handleApplicationIpc('qishi:personal:backup', async () => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  const result = await dialog.showSaveDialog({ title: '备份 Personal OS 数据库', defaultPath: path.join(app.getPath('documents'), `汐刻-Personal-OS-${new Date().toISOString().slice(0, 10)}.sqlite`), filters: [{ name: 'SQLite 数据库', extensions: ['sqlite'] }] });
+  const result = await dialog.showSaveDialog({ title: '备份 Personal OS 数据库', defaultPath: path.join(app.getPath('documents'), `汐刻-Personal-OS-${shanghaiDisplayTime().slice(0, 10)}.sqlite`), filters: [{ name: 'SQLite 数据库', extensions: ['sqlite'] }] });
   if (result.canceled || !result.filePath) return { ok: false, canceled: true };
   await personalStore.backupTo(result.filePath);
   return { ok: true, path: result.filePath };
@@ -684,7 +689,7 @@ handleApplicationIpc('qishi:personal:backup', async () => {
 async function generateDueDailyReviews(now = new Date()) {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  const local = new Date(now.getTime() + 8 * 3600000).toISOString();
+  const local = shanghaiDisplayTime(now);
   const today = local.slice(0, 10);
   const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
   const dates = [yesterday, ...(local.slice(11, 16) >= '21:30' ? [today] : [])];
@@ -842,7 +847,7 @@ require('../modules/knowledge/main.cjs').registerManagedMaterials({
 
 handleApplicationIpc('qishi:data:export', async (_event, data) => {
   const serialized = validateBackup(data);
-  const result = await dialog.showSaveDialog({ title: '导出汐刻日程', defaultPath: path.join(app.getPath('documents'), `汐刻日程-${new Date().toISOString().slice(0, 10)}.json`), filters: [{ name: '汐刻日程 JSON', extensions: ['json'] }] });
+  const result = await dialog.showSaveDialog({ title: '导出汐刻日程', defaultPath: path.join(app.getPath('documents'), `汐刻日程-${shanghaiDisplayTime().slice(0, 10)}.json`), filters: [{ name: '汐刻日程 JSON', extensions: ['json'] }] });
   if (result.canceled || !result.filePath) return { ok: false, canceled: true };
   await fs.writeFile(result.filePath, serialized, 'utf8');
   return { ok: true, path: result.filePath };
@@ -862,7 +867,7 @@ handleApplicationIpc('qishi:data:backup', async (_event, data) => {
   const serialized = validateBackup(data);
   const backupDirectory = path.join(app.getPath('documents'), '汐刻备份');
   await fs.mkdir(backupDirectory, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+  const stamp = shanghaiDisplayTime().replace(/[:T]/g, '-');
   const target = path.join(backupDirectory, `汐刻备份-${stamp}.json`);
   await fs.writeFile(target, serialized, 'utf8');
   return { ok: true, path: target };
