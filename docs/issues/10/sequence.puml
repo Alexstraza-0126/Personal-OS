@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "导入对话框" as p1
+participant "桌面端" as p2
+p0 -> p1: 重新选择文件
+p1 -> p1: 清空待确认快照和基线
+p1 -> p2: 读取并校验文件
+p2 -> p1: 返回数据、取消或失败
+p1 -> p0: 仅对有效且课程相同的快照开放确认
+@enduml
