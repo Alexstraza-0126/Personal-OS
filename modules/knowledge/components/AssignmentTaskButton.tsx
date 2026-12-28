@@ -1,5 +1,6 @@
 'use client';
 import { useRef, useState } from 'react';
+import { recheckAssignment } from './recheck-assignment';
 import { Button } from '@/components/ui/button';
 import type {
   AssignmentTaskActions,
@@ -26,6 +27,7 @@ export function AssignmentTaskButton({
   const [result, setResult] = useState<{ id: string; created: boolean } | null>(
     null,
   );
+  const [needsCheck, setNeedsCheck] = useState(false);
   const lock = useRef(false);
   const command = useRef<{ commandId: string; issuedAt: number } | null>(null);
   async function run(operation: () => Promise<void>) {
@@ -49,7 +51,7 @@ export function AssignmentTaskButton({
       <Button
         size="sm"
         variant="outline"
-        disabled={disabled || busy}
+        disabled={disabled || busy || Boolean(draft)}
         onClick={() =>
           void run(async () => {
             const prepared = await actions.api.prepare(sectionId);
@@ -71,6 +73,7 @@ export function AssignmentTaskButton({
           aria-label="确认作业任务"
           onSubmit={(event) => {
             event.preventDefault();
+            if (needsCheck || disabled || (draft.existingTasks.length > 0 && !duplicate)) return;
             void run(async () => {
               command.current ??= { commandId: crypto.randomUUID(), issuedAt: Date.now() };
               const saved = await actions.onCreate({
@@ -84,6 +87,10 @@ export function AssignmentTaskButton({
                 allowDuplicate: duplicate,
                 ...command.current,
                 profileGeneration: draft.profileGeneration,
+              }).catch(error => {
+                setNeedsCheck(true);
+                setDuplicate(false);
+                throw error;
               });
               setResult({ id: saved.task.id, created: saved.created });
               setDraft(null);
@@ -132,7 +139,19 @@ export function AssignmentTaskButton({
               onChange={(event) => setDue(event.target.value)}
             />
           </label>
-          {draft.existingTasks.length > 0 && (
+          {needsCheck && (
+            <div role="status">
+              <p>保存结果尚未确认。已保留草稿，请先核对任务板，避免重复创建。</p>
+              <Button type="button" disabled={busy || disabled} onClick={() => void run(async () => {
+                const current = await recheckAssignment(actions.api, sectionId, draft);
+                setDraft(current);
+                setDuplicate(false);
+                command.current = null;
+                setNeedsCheck(false);
+              })}>重新核对来源与已有任务</Button>
+            </div>
+          )}
+          {!needsCheck && draft.existingTasks.length > 0 && (
             <div className="assignment-task-duplicates">
               <p>此作业区域已有关联任务：</p>
               {draft.existingTasks.map((task) => (
@@ -165,6 +184,7 @@ export function AssignmentTaskButton({
               disabled={busy}
               onClick={() => {
                 setDraft(null);
+                setNeedsCheck(false);
                 setError('');
               }}
             >
@@ -175,6 +195,7 @@ export function AssignmentTaskButton({
               disabled={
                 disabled ||
                 busy ||
+                needsCheck ||
                 (draft.existingTasks.length > 0 && !duplicate)
               }
             >

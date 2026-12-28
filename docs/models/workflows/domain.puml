@@ -1,0 +1,44 @@
+@startuml
+title 桌面写入协议 · 运行时结构
+hide empty members
+skinparam classAttributeIconSize 0
+class AgendaCommit <<type>> {
+  id : string
+  issuedAt : number
+  generation : string
+  expectedCalendarRevision : number
+  baseChat? : string
+  baseWellness? : Record
+  baseTasks? : StudyTask[]
+  baseReviews? : CourseReview[]
+}
+class AgendaOperation <<union>> {
+  scope
+  patch
+}
+interface AgendaPort {
+  commit(command) : Promise
+}
+class AgendaOwner <<closure>> {
+  execute(store, request, sanitize)
+  assertLegacy(patch)
+}
+class Receipt <<in memory>> {
+  signature
+  result
+  expiresAt
+}
+class PersonalOsStore {
+  readState()
+  savePatch(input, prepare)
+  replaceTasks(tasks)
+  replaceBlocks(blocks, syncTraining)
+}
+class "qishi:agenda:commit" as IPC <<adapter>>
+AgendaCommit --|> AgendaOperation : 交叉类型
+AgendaPort ..> AgendaCommit
+IPC ..|> AgendaPort : 经 preload 适配
+IPC --> AgendaOwner
+AgendaOwner "1" *-- "0..2048" Receipt : id
+AgendaOwner --> PersonalOsStore : 传入事务内的 prepare
+@enduml

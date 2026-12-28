@@ -1,0 +1,37 @@
+sequenceDiagram
+    participant U as 用户
+    participant H as 宿主与规划端口
+    participant S as PersonalOsStore
+    participant C as 日程领域规则
+    participant D as 个人库
+    H->>S: createProposal(actions, taskId, now, newTask)
+    S->>C: normalizeActions
+    S->>D: 保存 pending 草案和 24 小时期限
+    U->>H: 选择要确认的条目
+    H->>S: previewProposal(id, now, selectedIndices)
+    S->>S: 核对状态、期限、版本与索引
+    S->>C: inspectPlanChanges
+    C-->>S: 实际时间重叠清单
+    S-->>H: 选择标识、版本和逐项冲突
+    alt 用户放弃整份草案
+        H->>S: rejectProposal
+        S->>D: pending 改为 rejected
+    else 用户确认所选条目
+        U->>H: 必要时逐项确认重叠
+        H->>S: applyProposal
+        S->>D: 开启事务
+        S->>S: 复核选择、重叠凭据和任务条件
+        opt 同时新建任务
+            S->>D: 先写任务，仍在本事务内
+        end
+        S->>C: planChanges 再次校验当前事实和确认键
+        alt 校验或写入失败
+            S->>D: 回滚整次操作
+            S-->>H: 返回失败原因
+        else 校验与写入均成功
+            S->>D: 写日程、假期变更和历史并提升版本
+            S->>D: 保留未选项为 pending 或整份标为 applied
+            S->>D: 提交事务
+            S-->>H: 日程、任务、剩余操作和新版本
+        end
+    end
