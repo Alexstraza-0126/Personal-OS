@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant R as Home
+    participant P as preload
+    participant M as Electron Main
+    participant S as PersonalOsStore
+    R->>P: loadState()
+    P->>M: qishi:state:load
+    alt 首次读取
+        M->>S: open(legacyPath, defaults)
+        S-->>M: 迁移并检查完成
+        M->>S: readState()
+        S-->>M: 业务记录和日程版本
+    else 已载入
+        M->>M: 使用 stateCache 或等待 stateLoadPromise
+    end
+    M-->>P: 状态、公开 AI 配置、代次及基线
+    P->>P: 缓存 profileGeneration
+    P-->>R: state
+    R->>M: 经桥接 captureDailyPlan(上海日期)
+    R->>M: personalTools.read()
+    M-->>R: ownedKeys 和快照
+    R->>M: listPlanProposals() 与 getStartup()
+    M-->>R: 待处理草案与启动状态
+    R->>R: 完成 hydrate 后允许保存

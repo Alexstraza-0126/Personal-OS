@@ -1,0 +1,60 @@
+@startuml
+title 角色 · 宿主持有会话，视图订阅只读源
+hide empty members
+skinparam classAttributeIconSize 0
+class CharacterSession <<readonly>> {
+  source : CharacterLifeSource
+  emit(event)
+  dispose()
+}
+interface CharacterClock {
+  now() : number
+  schedule(callback, delay)
+  cancel(handle)
+}
+class CharacterLifeController {
+  -requestId : string or null
+  -activity : CharacterActivity
+  -moment : Moment or null
+  -speakingEndsAt : number or null
+  +dispatch(event, now)
+  +advance(now)
+  +subscribe(listener)
+  +getSnapshot()
+  +dispose()
+}
+interface CharacterLifeSource {
+  getSnapshot() : CharacterLifeSnapshot
+  subscribe(listener)
+}
+class CharacterLifeSnapshot <<readonly>> {
+  revision : number
+  mood : CharacterMood
+  activity : CharacterActivity
+  visualState : CharacterVisualState
+  transition : CharacterTransition or null
+  remainingDuration : number or null
+  nextUpdateAt : number or null
+}
+class CharacterExperience {
+  receiveMessage(requestId, empathy, now)
+  beginThinking(now, requestId)
+  presentConversation(type, requestId, now)
+  endConversation()
+  nextUpdateAt()
+}
+class CharacterConversation {
+  receive(requestId, empathy, now)
+  process(requestId, now)
+  answer(requestId, now)
+  advance(now)
+  clear()
+}
+CharacterSession ..> CharacterClock : 定时
+CharacterSession "1" *-- "1" CharacterLifeController : 闭包持有
+CharacterSession --> "1" CharacterLifeSource : source
+CharacterLifeSource ..> CharacterLifeController : 只读委托
+CharacterLifeController --> "1" CharacterLifeSnapshot : 当前版本
+CharacterLifeController "1" *-- "1" CharacterExperience
+CharacterExperience "1" *-- "1" CharacterConversation
+@enduml

@@ -49,3 +49,59 @@
 .nutrition-auto button svg { width: 16px; }
 .nutrition-auto span { color: var(--color-text); font-size: 10px; line-height: 1.45; }
 .health-nutrition-note { font-size: 13px; line-height: 1.6; color: var(--color-text-secondary); }
+.macro-split-section { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-border); }
+.macro-split-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.macro-split-header strong { font-size: 12px; color: var(--color-text); }
+.macro-split-badge { padding: 2px 8px; border-radius: 999px; background: var(--color-selected); color: var(--color-primary-text); font-size: 11px; font-weight: 700; }
+.macro-preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.macro-preset-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border-radius: 10px; border: 1px solid var(--color-border); background: var(--color-surface-alt); color: var(--color-text); cursor: pointer; }
+.macro-preset-btn b { font-size: 12px; }
+.macro-preset-btn small { font-size: 10px; color: var(--color-text-secondary); }
+.macro-preset-btn.is-active { border-color: var(--color-primary); background: var(--color-selected); color: var(--color-primary-text); }
+.macro-preset-btn.is-active small { color: var(--color-primary-text); }
+.macro-split-inputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.macro-split-inputs label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 700; color: var(--color-text-secondary); }
+.macro-split-status { margin: 0; padding: 6px 8px; border-radius: 8px; font-size: 11px; line-height: 1.5; }
+.macro-split-status.is-valid { background: var(--color-success-bg); color: var(--color-success-text); }
+.macro-split-status.is-invalid { background: var(--color-error-bg); color: var(--color-error-text); }
+.nutrition-trends-panel { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface-alt); }
+.nutrition-trends-panel summary { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--color-text); cursor: pointer; list-style: none; }
+.nutrition-trends-panel summary svg { width: 15px; height: 15px; color: var(--color-primary-text); }
+.trends-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.trends-tabs { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--color-bg); border: 1px solid var(--color-border); }
+.trends-tab { border: 0; border-radius: 8px; padding: 4px 10px; background: transparent; color: var(--color-text-secondary); font-size: 11px; font-weight: 700; cursor: pointer; }
+.trends-tab.is-active { background: var(--color-primary); color: var(--color-on-primary); }
+.trends-range { font-size: 11px; color: var(--color-text-secondary); }
+.trends-coverage { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.trends-coverage span { padding: 4px 9px; border-radius: 999px; background: var(--color-surface); border: 1px solid var(--color-border); font-size: 11px; color: var(--color-text-secondary); }
+.trends-coverage b { color: var(--color-text); }
+.trends-caption { margin: 6px 0 0; font-size: 11px; color: var(--color-text-secondary); line-height: 1.5; }
+.trends-empty { margin: 8px 0 0; padding: 10px; border-radius: 10px; background: var(--color-surface); font-size: 11px; color: var(--color-text-secondary); text-align: center; }
+.trends-avg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+.trends-avg-grid > div { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 11px; background: var(--color-surface); border: 1px solid var(--color-border); }
+.trends-avg-grid small { font-size: 10px; color: var(--color-text-secondary); }
+.trends-avg-grid strong { font-size: 13px; color: var(--color-text); }
+.trends-block { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding: 10px; border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-border); }
+.trends-block-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.trends-block-title strong { font-size: 12px; color: var(--color-text); }
+.trends-block-title small { font-size: 10px; color: var(--color-text-secondary); }
+.trends-macro-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--color-bg); }
+.trends-macro-bar .seg-protein { background: var(--color-primary); }
+.trends-macro-bar .seg-carbs { background: var(--color-info); }
+.trends-macro-bar .seg-fat { background: var(--color-warning); }
+.trends-macro-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--color-text); }
+.trends-macro-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.trends-macro-legend i { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
+.trends-macro-legend .dot-protein { background: var(--color-primary); }
+.trends-macro-legend .dot-carbs { background: var(--color-info); }
+.trends-macro-legend .dot-fat { background: var(--color-warning); }
+.trends-slot-list { display: flex; flex-direction: column; gap: 6px; }
+.trends-slot-row { display: grid; grid-template-columns: 36px minmax(60px, 1fr) auto; align-items: center; gap: 8px; font-size: 11px; }
+.trends-slot-name { font-weight: 700; color: var(--color-text); }
+.trends-slot-track { height: 6px; border-radius: 999px; background: var(--color-bg); overflow: hidden; }
+.trends-slot-track b { display: block; height: 100%; border-radius: inherit; background: var(--color-primary); }
+.trends-slot-meta { color: var(--color-text-secondary); font-size: 10px; white-space: nowrap; }
+.trends-adherence { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.trends-adherence > div { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; border-radius: 11px; background: var(--color-surface); border: 1px solid var(--color-border); }
+.trends-adherence small { font-size: 10px; color: var(--color-text-secondary); }
+.trends-adherence strong { font-size: 12px; color: var(--color-text); }
