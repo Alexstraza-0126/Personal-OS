@@ -1,0 +1,39 @@
+@startuml
+title Personal OS 协作版 · 桌面部署
+skinparam componentStyle rectangle
+node "桌面工作区" {
+  node "Electron 窗口" {
+    component "React · Home" as Home
+    component "preload · qishiDesktop" as Pre
+  }
+  node "主进程" {
+    component "main.cjs · 具名处理器" as Main
+    component "PersonalOsStore" as Store
+    component "KnowledgeManager" as KM
+    component "Course Import" as CI
+  }
+  node "后台执行" {
+    artifact "知识解析 Worker" as Parse
+    artifact "知识搜索 Worker" as Search
+    artifact "课表解析 Worker" as Import
+  }
+  database "个人库" as P
+  database "资料索引库" as K
+  folder "托管文件与外部原件" as F
+}
+cloud "用户配置的模型端点" as Model
+Home --> Pre : contextBridge
+Pre <--> Main : IPC
+Main --> Store
+Main --> KM
+Main --> CI
+Store --> P
+KM --> K
+KM --> Parse
+KM --> Search
+Search --> K : 检索
+CI --> Import
+Main --> F : 托管操作
+KM --> F : 读取外部原件
+Main --> Model : net.fetch
+@enduml

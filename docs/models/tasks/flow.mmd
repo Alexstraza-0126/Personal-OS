@@ -1,0 +1,35 @@
+sequenceDiagram
+    participant U as 用户与资料页
+    participant M as 作业任务 IPC
+    participant K as KnowledgeManager
+    participant S as PersonalOsStore
+    U->>M: prepare(sectionId)
+    M->>K: prepareAssignmentTask
+    K->>K: 核验已确认区域并解析引用
+    K-->>M: 来源元数据
+    M->>S: findAssignmentTasks(source)
+    S-->>M: 同文件和区域指纹的已有任务
+    M-->>U: 草稿、来源、已有任务和档案代次
+    U->>M: create(修订草稿, 来源, 重复选项, 确认信息)
+    alt 已有有效回执且请求签名一致
+        M->>S: readState
+        M-->>U: 原创建结果与当前任务集合
+    else 新请求通过校验
+        M->>K: withAssignmentTaskSource
+        K->>K: 复核区域、页码、解析版本、引用和文件
+        alt 来源不可用
+            K-->>M: 拒绝提交并说明原因
+            M-->>U: 重新核对来源
+        else 来源有效
+            K->>S: 在知识库队列内同步执行 createAssignmentTask
+            S->>S: 个人库事务内按来源重新查重
+            alt 存在同源记录且未允许另建
+                S-->>K: 返回首条已有任务
+            else 无重复或已明确另建
+                S->>S: replaceTasks 追加 inbox 任务
+                S-->>K: 返回已创建任务
+            end
+            K-->>M: 创建结果、任务集合和日程版本
+            M-->>U: 更新列表，未写入日程
+        end
+    end

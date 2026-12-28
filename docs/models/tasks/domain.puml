@@ -1,0 +1,71 @@
+@startuml
+title 任务草稿、持久化载荷与跨模块投影
+hide empty members
+skinparam classAttributeIconSize 0
+interface TaskDraft {
+  title : string
+  dueAt : string [0..1]
+  estimatedMinutes : number [0..1]
+  courseKey : string [0..1]
+  project : string [0..1]
+  priority : low / normal / high
+}
+interface StudyTask {
+  id : string
+  note : string
+  source : string
+  status : TaskStatus / scheduled
+  createdAt : string
+  completedAt : string [0..1]
+  scheduledEventId : string [0..1]
+}
+interface TaskKnowledgeSource {
+  kind : knowledge_assignment
+  fileHash : string
+  documentId : string
+  sectionId : string
+  citationId : string
+  parserVersion : string
+  sectionFingerprint : string
+  pageStart : number
+  pageEnd : number
+}
+class CalendarBlockRecord <<projection>> {
+  id : string
+  taskId : string [0..1]
+  startAt : string
+  endAt : string
+  completed : boolean
+}
+class TaskRecord <<projection>> {
+  id : string
+  status : TaskStatus
+  revision : number
+  remainingMinutes : number [0..1]
+}
+class PlanProposalRecord {
+  id : string
+  baseRevision : number
+  taskId : string [0..1]
+  status : pending / applied / rejected
+}
+class PersonalOsStore {
+  replaceTasks(tasks)
+  findAssignmentTasks(source)
+  createAssignmentTask(draft, source, allowDuplicate)
+  listModels()
+  applyProposal(id, now, selectedIndices, overlapConfirmation)
+}
+TaskDraft <|-- StudyTask
+StudyTask "1" *-- "0..1" TaskKnowledgeSource : knowledgeSource
+CalendarBlockRecord "0..*" --> "0..1" StudyTask : taskId
+PlanProposalRecord "1" *-- "0..1" TaskDraft : newTask
+PlanProposalRecord ..> StudyTask : 现有任务按 ID 引用
+PersonalOsStore ..> StudyTask : tasks.payload
+PersonalOsStore ..> TaskRecord : listModels
+PersonalOsStore ..> CalendarBlockRecord : listModels
+note bottom of PlanProposalRecord
+已有任务和新任务草稿互斥。
+有任务的草案只对应一项普通日程。
+end note
+@enduml

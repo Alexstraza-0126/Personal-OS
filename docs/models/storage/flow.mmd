@@ -1,0 +1,30 @@
+sequenceDiagram
+    participant U as 用户
+    participant H as Home
+    participant M as 主进程
+    participant T as 工具写入者
+    participant S as 个人库
+    U->>H: 选择日程 JSON 或粘贴文本
+    H->>H: parseBackup 校验实体和课程，记录工具快照
+    H-->>U: 显示待导入记录数量
+    U->>H: 确认本次预览
+    H->>H: 等待保存队列，刷新工具并组装 importPatch
+    H->>M: backupData(current)
+    alt 备份失败
+        M-->>H: 停止，不执行导入
+    else 导入前副本已保存
+        H->>M: personalTools.importBackup(request, patch)
+        M->>M: 先进入文件队列，再进入写队列
+        M->>T: executeToolCommand
+        T->>S: savePatch 内复核业务和分类基线
+        alt 提交成功
+            S-->>T: 最新状态
+            T-->>M: 刷新缓存并通知订阅方
+            M-->>H: 工具结果、日程版本与健康基线
+            H->>H: 更新页面并清空预览
+        else 提交结果未知
+            H->>H: 停止自动保存，要求重读核对
+        else 明确拒绝
+            M-->>H: 返回错误
+        end
+    end

@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "课程详情" as p1
+participant "小结表单" as p2
+participant "保存事务" as p3
+p0 -> p1: 选择历史课次
+p1 -> p2: 传入课程编号与日期
+p2 -> p3: 确认该课次与关联任务
+p3 -> p0: 反馈本次结果
+@enduml
