@@ -333,6 +333,7 @@ export async function sendAssistantTurn({
       if (pendingTaskAction && /^(?:取消(?:本次操作)?|算了|先不改了|先不完成)[。！!\s]*$/.test(text)) {
         setPendingTaskAction(null); setTaskActionError('');
         appendChatMessage(setChatMessages, { role: 'assistant', text: '已取消本次任务操作。' });
+        feedback.answer();
         return;
       }
       if (turnIntent === 'task_capture' || operations.query || operations.complete || operations.reviseDeadline && (!planningDialogue.current || capturedTaskId.current || taskReferenceUnclear.current || /作业|任务|待办/.test(text) || studyTasks.some(task => text.includes(task.title)))) {
@@ -374,10 +375,12 @@ export async function sendAssistantTurn({
       if (taskCapture && /^(?:取消(?:登记|记录|任务登记)?|先不记了)[。！!\s]*$/.test(text)) {
         setTaskCapture(null); setTaskCaptureError('');
         appendChatMessage(setChatMessages, { role: 'assistant', text: '已取消本次任务登记，没有新增任务。' });
+        feedback.answer();
         return;
       }
       if (taskCapture && turnIntent === 'plan' && refersToCurrentTask(text)) {
         appendChatMessage(setChatMessages, { role: 'assistant', text: '请先确认任务登记，再继续为这项任务排期。' });
+        feedback.answer();
         return;
       }
       if (turnIntent === 'plan' && refersToCurrentTask(text) && taskReferenceUnclear.current)

@@ -1,9 +1,11 @@
 # Personal OS 协作开发版
 
-Windows x64。安装 Node.js 24.21.0 和 pnpm 12.11.2。首次安装需要访问 npm、锁文件指定的 SheetJS 来源和 Electron 发行包。
+Windows x64。支持 Node.js `>=24.21.0 <25`，推荐与 Windows CI 一致的 Node.js 24.21.0 和 pnpm 12.11.2。首次安装需要访问 npm、锁文件指定的 SheetJS 来源和 Electron 发行包。
 
 ```powershell
 npm install --global pnpm@12.11.2
+node --version
+pnpm --version
 pnpm install --frozen-lockfile
 pnpm exec install-electron
 pnpm desktop:dev

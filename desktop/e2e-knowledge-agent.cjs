@@ -143,16 +143,24 @@ async function verify() {
       const notice = page.locator('.ai-page > header').getByText(hint);
       await notice.waitFor();
       await draftInput.fill('界面重排保留草稿');
+      await character.waitFor({ state: 'visible' });
       const before = await conversation.boundingBox();
       await button('折叠角色栏').press('Enter');
       assert.equal(await button('展开角色栏').getAttribute('aria-expanded'), 'false');
+      await character.waitFor({ state: 'hidden' });
       assert.equal(await character.isVisible(), false);
+      await page.waitForFunction(({ width, height }) => {
+        const box = document.querySelector('.ai-conversation-pane')?.getBoundingClientRect();
+        return box && (box.width > width || box.height > height);
+      }, before);
       const after = await conversation.boundingBox();
       assert.ok(after.width > before.width || after.height > before.height);
       assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
       assert.ok(await notice.isVisible());
       await button('展开角色栏').press('Space');
       assert.equal(await button('折叠角色栏').getAttribute('aria-expanded'), 'true');
+      // The button state can update before the character has a visible layout box.
+      await character.waitFor({ state: 'visible' });
       assert.equal(await character.isVisible(), true);
       assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
       assert.ok(await notice.isVisible());
