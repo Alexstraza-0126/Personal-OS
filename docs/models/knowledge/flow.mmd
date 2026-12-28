@@ -1,0 +1,15 @@
+flowchart TD
+  V["宿主资料库"] --> L["托管资料 · ManagedLibrary"]
+  V --> X["外部索引 · KnowledgeSettings"]
+  L --> P["qishi:material:*"]
+  P --> M["registerManagedMaterials"]
+  M --> D["托管根目录 · 管理文件副本"]
+  M --> B["主库 · 材料清单、分类、根目录和正式任务"]
+  X --> I["qishi:knowledge:*"]
+  I --> K["KnowledgeManager"]
+  K --> F["外部原目录 · 只读扫描和来源复核"]
+  K --> R["索引库 · 位置、正文、画像、区域和引用"]
+  A["对话 · 资料工具与历史核验"] --> I
+  X --> T["确认作业 · assignment-task IPC"]
+  T -->|"复核来源"| K
+  T -->|"来源有效后写任务"| B
