@@ -1,0 +1,30 @@
+sequenceDiagram
+    participant D as 开发启动器
+    participant M as Electron Main
+    participant R as 页面与桥接
+    participant P as 个人库
+    participant K as 资料服务
+    opt 桌面开发启动
+        D->>D: 准备运行包，启动本地 Vite
+        D->>M: 拉起 Electron
+    end
+    M->>M: 配置工作区目录并申请单实例锁
+    alt 已有实例
+        M->>M: 结束本次启动
+    else 取得锁
+        M->>R: 创建窗口并加载本地页面
+        R->>M: loadState
+        M->>P: loadStateFile 按需打开
+        M-->>R: 当前状态和写入基线
+        opt 使用资料索引
+            R->>M: knowledge 请求
+            M->>K: 按需初始化并执行
+            K-->>R: 经主进程和 preload 返回
+        end
+        M->>M: before-quit 停止接收并等待队列
+        opt 资料服务已初始化
+            M->>K: close()
+        end
+        M->>P: 若已打开则 close()
+        M->>M: 标记 drained 并退出
+    end

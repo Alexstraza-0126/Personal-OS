@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "作业确认页" as p1
+participant "个人库" as p2
+participant "资料库" as p3
+p0 -> p1: 提交已编辑任务
+p1 -> p2: 按命令与代次创建
+p2 -> p1: 响应丢失
+p0 -> p1: 保留草稿并重新核对
+p1 -> p3: 校验来源身份
+p1 -> p2: 列出当前关联任务
+p1 -> p0: 展示事实并要求重新选择
+@enduml
