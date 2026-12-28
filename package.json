@@ -22,7 +22,7 @@
     "module:focus-review:test": "node --test desktop/verify-personal-os.cjs",
     "module:suggestions:test": "node --test desktop/verify-proactive.cjs desktop/verify-proactive-check.cjs desktop/verify-proactive-daily-planning.cjs desktop/verify-proactive-task-risk.cjs",
     "module:preferences:test": "node --test desktop/verify-memory.cjs desktop/verify-memory-context.cjs desktop/verify-memory-ui.cjs",
-    "module:assistant:test": "node --test desktop/verify-assistant-module.cjs desktop/verify-conversation-continuity.cjs desktop/verify-chat-scroll.cjs desktop/verify-ai-timeout.cjs desktop/verify-agent-model.cjs desktop/verify-knowledge-agent.cjs desktop/verify-knowledge-history.cjs desktop/verify-butler-routing.cjs desktop/verify-butler-specialists.cjs desktop/verify-butler-coordinator.cjs desktop/verify-butler-runtime.cjs desktop/verify-butler-rollback.cjs",
+    "module:assistant:test": "node --test desktop/verify-assistant-module.cjs desktop/verify-conversation-continuity.cjs desktop/verify-chat-scroll.cjs desktop/verify-ai-timeout.cjs desktop/verify-agent-model.cjs desktop/verify-knowledge-agent.cjs desktop/verify-knowledge-history.cjs desktop/verify-butler-routing.cjs desktop/verify-butler-specialists.cjs desktop/verify-butler-coordinator.cjs desktop/verify-butler-runtime.cjs desktop/verify-butler-rollback.cjs modules/assistant/tests/composer-key.test.cjs",
     "module:fitness:test": "node --test desktop/verify-health.cjs desktop/verify-home-health.cjs desktop/verify-agenda-owner.cjs",
     "module:nutrition:test": "node --test desktop/verify-nutrition-module.cjs desktop/verify-health-store.cjs desktop/verify-agenda-owner.cjs",
     "module:knowledge:test": "node --test desktop/verify-knowledge.cjs desktop/verify-knowledge-parser.cjs desktop/verify-knowledge-search.cjs desktop/verify-knowledge-classification.cjs desktop/verify-knowledge-analysis.cjs desktop/verify-knowledge-assignment.cjs desktop/verify-knowledge-explorer.cjs desktop/verify-knowledge-citation.cjs desktop/verify-knowledge-task.cjs desktop/verify-materials.cjs desktop/verify-material-crash.cjs desktop/verify-knowledge-tools.cjs",
@@ -32,7 +32,7 @@
     "desktop:build": "pnpm desktop:renderer && electron-builder --projectDir desktop --win portable --x64",
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc --noEmit --incremental false",
-    "test": "node desktop/run-tests.cjs",
+    "test": "node desktop/run-tests.cjs && node --test modules/assistant/tests/composer-key.test.cjs",
     "format": "oxfmt"
   },
   "dependencies": {

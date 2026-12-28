@@ -23,6 +23,9 @@ function provider(schedule) {
     global.requests.push(request);
     const respond = message => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message }] }) });
     const json = value => respond({ content: JSON.stringify(value) });
+    if (Array.isArray(input) && input.at(-1)?.text?.endsWith('你好测试')) {
+      return json({ intent: 'chat', reply: '普通聊天已收到', actions: [] });
+    }
     if (Array.isArray(input.runs)) {
       const task = (role, goal) => ({ type: 'NEW', goal, jobs: [{ id: role, role, goal, dependsOn: [] }] });
       if (input.text === schedule) return json({ actions: [task('planning', schedule)] });
@@ -160,6 +163,24 @@ async function verify() {
       await composer.fill(text);
       await button('发送').click();
     }
+    async function sendWithIme(text, reply) {
+      const count = () => application.evaluate(() => global.requests.length);
+      const before = await count();
+      await composer.fill(text);
+      const accepted = await composer.evaluate(element =>
+        [{ isComposing: true, keyCode: 13 }, { isComposing: false, keyCode: 229 }].map(properties =>
+          element.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true, ...properties,
+          }))));
+      assert.deepEqual(accepted, [true, true], 'let the input method handle composition');
+      await composer.press('Shift+Enter');
+      assert.equal(await composer.inputValue(), text + '\n');
+      assert.equal(await count(), before);
+      await composer.press('Enter');
+      await page.locator('.chat-message.assistant').filter({ hasText: reply }).waitFor();
+      assert.equal(await count(), before + 1);
+      assert.equal(await composer.inputValue(), '');
+    }
     const waitForProvider = key => application.evaluate(async (_electron, name) => {
       const step = global[name];
       const timeout = setTimeout(() => step.reject(Error('Missing provider event: ' + name)), 12000);
@@ -178,8 +199,7 @@ async function verify() {
     assert.doesNotMatch(JSON.stringify(tasks.input), /查看今日课程/);
     assert.ok(planning.tools.includes('calendar_courses') && !planning.tools.includes('tasks_complete_proposal'));
     assert.ok(tasks.tools.includes('tasks_list') && !tasks.tools.includes('calendar_courses'));
-    await send('还在吗？');
-    await page.locator('.chat-message.assistant').filter({ hasText: '我还在，可以继续聊。' }).waitFor();
+    await sendWithIme('还在吗？', '我还在，可以继续聊。');
     await button('取消任务 查看今日课程').click();
     await waitForProvider('planningCancelled');
     await button('继续任务 查看今日课程').waitFor();
@@ -255,6 +275,7 @@ async function verify() {
     assert.deepEqual(await calendar(), baseline);
     assert.equal(await handoff.count(), 0);
     await button('退出管家模式').click();
+    await sendWithIme('你好测试', '普通聊天已收到');
     await button('问资料').waitFor();
     await checkCalendarPages({ application, page, button, send, calendar });
     assert.deepEqual(errors, []);
