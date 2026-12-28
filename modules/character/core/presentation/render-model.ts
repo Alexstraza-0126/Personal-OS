@@ -10,7 +10,7 @@ import type { CharacterRenderTransition } from './transition-resolver';
 export type CharacterRenderModel = Readonly<{
   mood: CharacterMood; previousMood: CharacterMood | null; state: CharacterState | CharacterVisualState;
   assetKey: CharacterAssetKey; asset: CharacterAsset; motionPreset: CharacterMotionPresetKey; motion: CharacterMotionPreset;
-  visualIdentity: string; motionIdentity: string; transition: CharacterRenderTransition;
+  visualIdentity: string; motionIdentity: string; transition: CharacterRenderTransition; reducedMotion: boolean;
   remainingDuration: number | null; ambientMode: 'off' | 'soft' | 'focused'; ambientAsset: CharacterAsset | null;
   interactionState: CharacterExperienceSnapshot['interactionState']; attentionLevel: 0 | 1;
   timeContext: CharacterExperienceSnapshot['timeContext']; thinkingStage: CharacterExperienceSnapshot['thinkingStage'];
@@ -55,12 +55,13 @@ export function resolveCharacterRenderModel(snapshot: CharacterLifeSnapshot | Ch
   else if (state === 'thinking' && thinkingStage === 'reassuring') motion = CHARACTER_MOTION_PRESETS['thinking-reassuring'];
   else if (startupActive) motion = CHARACTER_MOTION_PRESETS.curious;
   else if (state === 'idle' && timeContext !== 'daytime') motion = CHARACTER_MOTION_PRESETS[`idle-${timeContext}`];
+  const reducedMotion = options.reducedMotion === true;
   const startedAt = conversationPhase !== 'none' ? conversation?.changedAt ?? null
     : 'transition' in snapshot ? snapshot.transition?.startedAt ?? null : null;
   const transitionPreviousState = previousState ?? (conversationPhase === 'listening' ? 'idle' : null);
   const transition = resolveCharacterTransition({ previousState: transitionPreviousState, currentState: state,
     fromAssetKey: transitionPreviousState ? resolveCharacterAsset(transitionPreviousState, registry).key : null,
-    toAssetKey: asset.key, startedAt, reducedMotion: options.reducedMotion });
+    toAssetKey: asset.key, startedAt, reducedMotion });
   const ambient = registry['blue-glow'];
   const ambientMode = options.ambientEnabled === false || ambient?.kind !== 'ambient' ? 'off'
     : state === 'thinking' ? 'focused' : state === 'idle' || state === 'listening' ? 'soft' : 'off';
@@ -69,7 +70,7 @@ export function resolveCharacterRenderModel(snapshot: CharacterLifeSnapshot | Ch
     previousMood: 'previousMood' in snapshot ? snapshot.previousMood : previousState ? legacyMood(previousState) : null,
     state, assetKey: asset.key, asset, motionPreset: motion.key, motion, visualIdentity,
     motionIdentity: `${motion.key}:${snapshot.presentationRevision ?? 'sustained'}:${startedAt ?? 'initial'}`,
-    transition, remainingDuration: 'remainingDuration' in snapshot ? snapshot.remainingDuration : null,
+    transition, reducedMotion, remainingDuration: 'remainingDuration' in snapshot ? snapshot.remainingDuration : null,
     ambientMode, ambientAsset: ambientMode === 'off' ? null : ambient ?? null,
     interactionState, attentionLevel, timeContext, thinkingStage, startupActive,
     semanticState, conversationPhase, empathyActive,
@@ -86,7 +87,8 @@ export function resolveCharacterPresentationFrame(previous: CharacterPresentatio
   return Object.freeze({ current: model, previous: from, revision: (previous?.revision ?? 0) + 1,
     transition: resolveCharacterTransition({ previousState: from?.state ?? null, currentState: model.state,
       fromAssetKey: from?.assetKey ?? null, toAssetKey: model.assetKey, startedAt: model.transition.startedAt,
-      requestedDurationMs: model.transition.durationMs, reducedMotion: model.transition.durationMs === 0,
+      requestedDurationMs: model.transition.previousState === null ? undefined : model.transition.durationMs,
+      reducedMotion: model.reducedMotion,
       previousWaking: previous?.transition.waking, previousStartedAt: previous?.transition.startedAt }),
   });
 }
