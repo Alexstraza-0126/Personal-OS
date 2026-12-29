@@ -203,3 +203,71 @@ test('conversation snapshot is frozen, contains no message text and disposes sta
   const pending = rig.pending()[0]; rig.channel.dispose(); pending.callback();
   assert.strictEqual(rig.state(), snapshot); assert.equal(rig.pending().length, 0);
 });
+
+test('new turn interrupting thinking preserves listening → processing → answering and empathy while rejecting stale requests', () => {
+  const rig = fixture();
+  rig.receive('帮我安排明天', 'a'); rig.emit('thinking_start', 'a');
+  rig.advance(360);
+  assert.equal(rig.model().conversationPhase, 'processing');
+  assert.equal(rig.model().empathyActive, false);
+
+  rig.receive('我压力很大', 'b'); rig.emit('thinking_start', 'b');
+  assert.equal(rig.state().activity, 'thinking');
+  assert.equal(rig.state().experience.conversation.requestId, 'b');
+  assert.equal(rig.model().conversationPhase, 'listening');
+  assert.equal(rig.model().state, 'listening');
+  assert.equal(rig.model().semanticState, 'thinking');
+  assert.equal(rig.model().empathyActive, true);
+  assert.equal(rig.model().motionPreset, 'empathy');
+
+  rig.receive('普通消息', 'a');
+  rig.emit('thinking_start', 'a');
+  rig.emit('character_listening', 'a');
+  rig.emit('character_processing', 'a');
+  rig.emit('character_answering', 'a');
+  rig.emit('response_start', 'a');
+  rig.emit('request_failed', 'a');
+  assert.equal(rig.state().activity, 'thinking');
+  assert.equal(rig.state().experience.conversation.requestId, 'b');
+  assert.equal(rig.model().conversationPhase, 'listening');
+  assert.equal(rig.model().empathyActive, true);
+
+  rig.advance(719);
+  assert.equal(rig.model().conversationPhase, 'listening');
+  assert.equal(rig.model().empathyActive, true);
+  rig.advance(720);
+  assert.equal(rig.model().conversationPhase, 'processing');
+  assert.equal(rig.model().state, 'thinking');
+  assert.equal(rig.model().empathyActive, false);
+
+  rig.emit('response_start', 'b');
+  assert.equal(rig.state().activity, 'speaking');
+  assert.equal(rig.model().conversationPhase, 'answering');
+  assert.equal(rig.model().empathyActive, true);
+  assert.equal(rig.model().motionPreset, 'empathy');
+  rig.receive('普通消息', 'a');
+  assert.equal(rig.state().experience.conversation.requestId, 'b');
+  assert.equal(rig.model().empathyActive, true);
+
+  rig.emit('response_end', 'b');
+  assert.equal(rig.model().state, 'idle');
+  assert.equal(rig.model().conversationPhase, 'none');
+  assert.equal(rig.model().empathyActive, false);
+  rig.receive('迟到旧消息', 'a');
+  assert.equal(rig.model().conversationPhase, 'none', 'superseded request cannot revive listening after idle');
+  rig.receive('新消息', 'c'); rig.emit('thinking_start', 'c');
+  rig.receive('已结束旧消息', 'b');
+  assert.equal(rig.state().experience.conversation.requestId, 'c');
+
+  const early = fixture();
+  early.receive('我好累', 'a'); early.emit('thinking_start', 'a');
+  early.advance(100);
+  early.receive('帮我安排明天', 'b'); early.emit('thinking_start', 'b');
+  assert.equal(early.state().experience.conversation.requestId, 'b');
+  assert.equal(early.model().conversationPhase, 'listening');
+  assert.equal(early.model().empathyActive, false);
+  early.advance(360);
+  assert.equal(early.model().conversationPhase, 'listening', 'superseded request listening deadline cannot cut new turn short');
+  early.advance(460);
+  assert.equal(early.model().conversationPhase, 'processing');
+});
