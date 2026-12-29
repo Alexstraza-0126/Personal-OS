@@ -1,0 +1,85 @@
+@startuml
+title 外部索引、引用定位和任务来源
+hide empty members
+skinparam classAttributeIconSize 0
+class KnowledgeFolder {
+  id : string
+  path : string
+  enabled : boolean
+  lastScanTime : string?
+}
+class KnowledgeLocation {
+  sourceFolderId : string
+  path : string
+  filename : string
+  size : number
+}
+class KnowledgeFile {
+  id : string
+  hash : string
+  indexedAt : string
+}
+class DocumentContent {
+  fileHash : string
+  status : ParserStatus
+  parserType : ParserType
+  pageCount : number
+}
+class DocumentPage {
+  pageNumber : number
+  text : string
+}
+class KnowledgeCitationSource {
+  fileHash : string
+  documentId : string
+  parserVersion : string
+  pageNumber : number
+  locator : KnowledgeLocator
+  contentFingerprint : string
+}
+class KnowledgeCitation {
+  citationId : string
+  createdAt : string
+}
+class AssignmentSection {
+  id : string
+  documentId : string
+  sourceParserVersion : string
+  detectorVersion : string
+  sectionType : AssignmentSectionType
+  pageStart : number
+  pageEnd : number
+  status : AssignmentSectionStatus
+}
+class TaskKnowledgeSource {
+  fileHash : string
+  sectionId : string
+  sectionFingerprint : string
+  citationId : string
+  parserVersion : string
+}
+class StudyTask {
+  id : string
+  title : string
+  status
+}
+KnowledgeFolder "1" -- "0..*" KnowledgeLocation : 登记位置
+KnowledgeFile "1" o-- "0..*" KnowledgeLocation : locations
+KnowledgeFile "1" -- "0..1" DocumentContent : 按 fileHash 解析
+DocumentContent "1" *-- "0..*" DocumentPage : pages
+DocumentContent "0..1" -- "0..*" AssignmentSection : 原文失效仍可保留区域
+KnowledgeCitationSource ..> DocumentPage : 定位并重验
+KnowledgeCitationSource <|-- KnowledgeCitation
+StudyTask "1" *-- "0..1" TaskKnowledgeSource : knowledgeSource
+TaskKnowledgeSource ..> KnowledgeCitation : 按 ID 复核
+TaskKnowledgeSource ..> AssignmentSection : 按 ID 和指纹复核
+note right of KnowledgeFile
+内容和物理位置分离。
+被引用的内容记录
+可能已无当前副本。
+end note
+note bottom of TaskKnowledgeSource
+虚线表示运行时查找。
+主库未为索引库对象建立外键。
+end note
+@enduml

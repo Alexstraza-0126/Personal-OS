@@ -4,6 +4,7 @@ export type ChatMessage = {
   role: 'assistant' | 'user';
   text: string;
   createdAt?: string;
+  butler?: boolean;
   // Link the question and its final reply without persisting tool transcripts.
   knowledgeSession?: string;
   knowledgeTurnId?: string;
@@ -11,6 +12,15 @@ export type ChatMessage = {
   knowledgeRevision?: string;
   citations?: KnowledgeAnswerCitation[];
 };
+
+// The 7b807e2 planner and ordinary chat skip any scoped message. Real
+// knowledge sessions use randomUUID(), so this reserved scope cannot join one.
+// Keep the record and its citations intact when updating pre-fix histories.
+const butlerScope = 'local:butler:v1';
+export function scopeButlerMessage(message: ChatMessage): ChatMessage {
+  if (!message?.butler || message.knowledgeSession === butlerScope) return message;
+  return { ...message, knowledgeSession: butlerScope };
+}
 
 /** Legacy records remain undated. Only newly produced messages receive a timestamp. */
 export function timestampChatMessage(message: ChatMessage, now = new Date()): ChatMessage {

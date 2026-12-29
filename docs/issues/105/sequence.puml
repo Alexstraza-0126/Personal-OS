@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "目标输入框" as p1
+participant "本地草稿" as p2
+participant "保存端口" as p3
+p0 -> p1: 清空并重新输入
+p1 -> p2: 保存临时字符串
+p0 -> p1: 确认或离开
+p1 -> p3: 仅提交有效的最终值
+@enduml

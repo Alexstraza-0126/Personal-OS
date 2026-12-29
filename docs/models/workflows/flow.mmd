@@ -1,0 +1,29 @@
+sequenceDiagram
+    participant H as Home
+    participant M as 主进程 IPC
+    participant A as AgendaOwner
+    participant S as PersonalOsStore
+    H->>M: 经 agenda.commit 提交命令
+    M->>M: 检查主页面和接入状态，排入 writeQueue
+    M->>A: execute(store, request, sanitizeStatePatch)
+    A->>A: 代次、范围、有效期、清洗及签名
+    alt 有效回执且签名相同
+        A-->>M: state 为空，复用 result
+    else 新命令
+        A->>S: savePatch(safePatch, prepare)
+        S->>S: BEGIN IMMEDIATE
+        S->>A: prepare 核对基线与领域约束
+        alt 校验或写入失败
+            S->>S: ROLLBACK
+            S-->>A: 抛出错误
+            A-->>M: 传递异常
+        else 完整写入
+            S->>S: 读回状态并 COMMIT
+            S-->>A: state
+            A->>A: 计算变化项并存入回执
+            A-->>M: state 与 result
+        end
+    end
+    M->>M: 有新状态才刷新缓存
+    M-->>H: 成功结果或明确拒绝
+    Note over H,M: 桥接失败而未收到确认时由宿主重读核对
