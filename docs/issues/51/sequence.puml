@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "日复盘" as p1
+participant "周汇总" as p2
+participant "事实预览" as p3
+p0 -> p1: 查看所选周
+p1 -> p2: 计算周一至周日
+p2 -> p3: 逐日读取一次
+p3 -> p2: 计划来源、完成与实测秒数
+p2 -> p0: 展示每日分布和全周合计
+p1 -> p1: 剔除周视图标记
+p1 -> p3: 用相同事实生成并保存日摘要
+@enduml

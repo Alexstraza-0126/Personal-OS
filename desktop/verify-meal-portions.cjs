@@ -28,3 +28,14 @@ void test('weights and inline aliases remain scoped to the current item', () => 
     ['米饭净重200克牛奶净含量500ml', 537], ['米饭大约为 200 克', 232],
   ]) assert.equal(estimate(sample).calories, calories, sample);
 });
+
+test('multiplication signs and total weights stay inside each food', () => {
+  for (const [sample, calories] of [
+    ['鸡蛋✕2个', 140], ['鸡蛋＊2个', 140], ['鸡蛋✖2个', 140], ['鸡蛋两个共100克', 140],
+    ['鸡蛋×2个', 140], ['鸡蛋*2个', 140], ['鸡蛋X2个', 140],
+    ['鸡蛋两个共80克', 112], ['鸡蛋2个共80克', 112], ['鸡蛋✕2个米饭共100克', 256],
+  ]) {
+    assert.equal(estimate(sample).calories, calories, sample);
+  }
+  assert.equal(estimate('鸡蛋2个，牛奶共100ml').calories, 201);
+});

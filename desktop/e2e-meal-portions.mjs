@@ -66,6 +66,9 @@ try {
     for (const [sample, calories] of [
       ['米饭净重200克', 232], ['牛奶净含量500ml', 305], ['鸡胸肉（熟重200克）', 266],
       ['米饭约为200克', 232], ['鸡蛋（水煮蛋）1个', 70], ['鸡蛋1个，水煮蛋1个', 140],
+      ['鸡蛋✕2个', 140], ['鸡蛋＊2个', 140], ['鸡蛋✖2个', 140], ['鸡蛋两个共100克', 140],
+      ['鸡蛋×2个', 140], ['鸡蛋*2个', 140], ['鸡蛋X2个', 140],
+      ['鸡蛋两个共80克', 112], ['鸡蛋2个共80克', 112], ['鸡蛋✕2个米饭共100克', 256],
     ]) {
       await food.fill(sample);
       await calc.click();
@@ -75,7 +78,7 @@ try {
     }
     assert.equal(await page.evaluate(() => window.saves.length), 0);
   }
-  console.log('PASS: 12 offline and model-fallback estimates, no writes');
+  console.log('PASS: 32 offline and model-fallback estimates, no writes');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

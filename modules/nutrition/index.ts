@@ -27,7 +27,8 @@ const foodsByName = new Map(foodReference.flatMap(food => food.names.map(name =>
 const foodNames = Array.from(foodsByName.keys()).sort((a, b) => b.length - a.length);
 
 function scanFood(text: string) {
-  const normalized = text.toLowerCase();
+  // Map one code point to one code point so unmatched text keeps its original offsets.
+  const normalized = text.toLowerCase().replace(/[✕＊✖]/g, '×');
   const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
   const defaults: string[] = [], unknown: string[] = [];
   const collect = (value: string) => unknown.push(...value.split(/[、,，;；\n]+/).map(part => part.trim()).filter(Boolean));
@@ -51,7 +52,10 @@ function scanFood(text: string) {
       }
     }
     const tail = normalized.slice(end, hits[index + 1]?.index);
-    const amountMatch = tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:(?:净含量|净重|熟重|生重|重量|总重|共计?)\s*)?(?:大?约\s*)?为?\s*(?:[：:]\s*)?(\d+(?:\.\d+)?)\s*(克|g|毫升|ml|个|杯|盒|碗|份)?(?:\s*[)）])?/);
+    // A total already includes every piece. Consume the count and total together,
+    // without borrowing a quantity from a later food or skipping unknown text.
+    const explicitTotal = tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:\d+(?:\.\d+)?|[一二两三四五六七八九十百]+)\s*(?:个|杯|盒|碗|份)\s*(?:共计?|合计|总重)\s*(?:大?约\s*)?为?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)(?:\s*[)）])?/);
+    const amountMatch = explicitTotal ?? tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:(?:净含量|净重|熟重|生重|重量|总重|共计?)\s*)?(?:大?约\s*)?为?\s*(?:[：:]\s*)?(\d+(?:\.\d+)?)\s*(克|g|毫升|ml|个|杯|盒|碗|份)?(?:\s*[)）])?/);
     const amount = amountMatch ? Number(amountMatch[1]) : food.defaultAmount;
     const unit = amountMatch?.[2]?.toLowerCase();
     const massUnit = ['克', 'g', '毫升', 'ml'].includes(unit ?? '');
