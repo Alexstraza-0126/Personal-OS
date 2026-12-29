@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "历史视图" as p1
+participant "实绩查询" as p2
+p0 -> p1: 选定日期范围及训练类型
+p1 -> p2: 读取已完成与部分完成记录
+p2 -> p1: 返回可用类型、近七天统计和筛选结果
+opt 编辑或删除后所选类型消失
+p1 -> p1: 切回全部类型，保留日期范围
+end
+p1 -> p0: 展示次数、时长和对应明细
+@enduml

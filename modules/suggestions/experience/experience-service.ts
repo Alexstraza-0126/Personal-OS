@@ -1,3 +1,4 @@
+import { canDeferInvitation } from '../snooze-window';
 import { SuggestionError } from '../types';
 import type { Suggestion, SuggestionService, SuggestionSnapshot, SuggestionUserWriteOptions } from '../types';
 import { checkScenarioPolicy, checkTopicCooldown } from '../suggestion-policy';
@@ -56,6 +57,10 @@ export function createProactiveExperience(service: SuggestionService, readFacts:
     },
     ignore: (id: string, options: SuggestionUserWriteOptions) => { service.updateSuggestionStatus(id, { status: 'dismissed' }, options); return service.getSnapshot(); },
     snooze: (id: string, until: string, options: SuggestionUserWriteOptions) => {
+      const snapshot = current(options);
+      const item = snapshot.suggestions.find(record => record.id === id);
+      if (item && !canDeferInvitation(item, snapshot.policy, validateSuggestionTimestamp(now())))
+        throw new SuggestionError('COOLDOWN_ACTIVE', '邀请到期前没有可用的恢复时间，请直接处理或忽略。');
       service.updateSuggestionStatus(id, { status: 'snoozed', snoozedUntil: until }, options); return service.getSnapshot();
     },
     refresh: (options: SuggestionUserWriteOptions) => {

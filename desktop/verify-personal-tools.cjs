@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
+const { assertAgendaBasis } = require('../application/workflows/main/agenda-owner.cjs');
 const { createPersonalToolsAuthority } = require('./personal-tools-bridge.cjs');
 
 const modules = new Map();
@@ -21,6 +22,223 @@ function load(name) {
   return exports;
 }
 
+async function verifyMainImportBackup(core) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qishi-synthetic-import-backup-'));
+  const handlers = new Map();
+  const stores = [];
+  const mainFrame = { url: 'file:///app/index.html' };
+  const sender = {
+    mainFrame,
+    getURL: () => mainFrame.url,
+    once() {},
+    isDestroyed: () => false,
+    send() {},
+  };
+  const event = { sender, senderFrame: mainFrame };
+  const electron = {
+    app: { getPath: () => dir, requestSingleInstanceLock: () => false, quit() {} },
+    BrowserWindow: { fromWebContents: webContents => (webContents === sender ? { isDestroyed: () => false } : null) },
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    safeStorage: { isEncryptionAvailable: () => false },
+    dialog: {},
+    net: {},
+    Notification: { isSupported: () => false },
+    shell: {},
+  };
+  class TrackedStore extends PersonalOsStore {
+    constructor(...args) {
+      super(...args);
+      stores.push(this);
+    }
+  }
+  const initialMeal = { id: 'seed-meal', date: '2026-09-01', meal: '午餐', foods: '鸡胸肉饭', calories: 550, protein: 35, carbs: 60, fat: 12 };
+  const initialWorkout = { id: 'seed-workout', title: '深蹲训练', date: '2026-09-01', startTime: '18:00', duration: 45, exercises: '深蹲', status: 'planned', completed: false };
+  const initialGoals = { calories: 2000, protein: 100, carbs: 240, fat: 65 };
+  const initialProfile = { age: '22', height: '175', weight: '68', activity: '1.375', sex: 'male', goal: 'maintain', eligible: true };
+  const initialHealth = { version: 1, advice: [] };
+  const initialTask = { id: 'seed-task', title: '初始任务', note: '', source: 'manual', dueAt: null, status: 'ready' };
+  const initialCollection = { id: 'col-1', name: '高数', tone: 'blue', note: '' };
+  const initialMilestone = { id: 'ms-1', date: '2026-10-01', title: '原始重要日', note: '', annual: false };
+  const initialPicker = [{ id: 'pk-1', title: '午饭', options: ['面馆', '食堂'] }];
+  fs.writeFileSync(path.join(dir, 'qishi-state.json'), JSON.stringify({
+    courses: [],
+    events: [],
+    tasks: [initialTask],
+    reviews: [],
+    meals: [initialMeal],
+    nutritionGoals: initialGoals,
+    bodyProfile: initialProfile,
+    workouts: [initialWorkout],
+    health: initialHealth,
+    materialCollections: [initialCollection],
+    milestones: [initialMilestone],
+    picker: initialPicker,
+  }));
+
+  try {
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), {
+      require: name => {
+        if (name === 'electron') return electron;
+        if (name === './personal-os-store.cjs') return { PersonalOsStore: TrackedStore };
+        if (name.endsWith('personal-tools-core.cjs')) return core;
+        return require(name);
+      },
+      __dirname,
+      process,
+      Buffer,
+      structuredClone,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      URL,
+      AbortController,
+      console,
+    });
+
+    const loadState = () => handlers.get('qishi:state:load')();
+    const readTools = () => handlers.get('qishi:personal-tools:read')(event);
+    const importBackup = (request, legacyPatch) => handlers.get('qishi:personal-tools:import-backup')(event, request, legacyPatch);
+    const commitAgenda = request => handlers.get('qishi:agenda:commit')(event, request);
+
+    const makeImportArgs = async (patchOverrides, commandId, extraLegacy) => {
+      const state = await loadState();
+      const snapshot = await readTools();
+      const request = {
+        generation: snapshot.generation,
+        revisions: snapshot.revisions,
+        commandId,
+        command: {
+          type: 'importTools',
+          values: {
+            milestones: [{ id: 'ms-imported', date: '2026-11-11', title: '导入重要日', note: '', annual: false }],
+            picker: [{ id: 'pk-imported', title: '晚饭', options: ['汤锅', '盖饭'] }],
+          },
+        },
+      };
+      const legacyPatch = {
+        profileGeneration: state.profileGeneration,
+        expectedCalendarRevision: state.calendarRevision,
+        baseTasks: state.tasks,
+        baseReviews: state.reviews,
+        baseWellness: state.baseWellness,
+        baseMaterialCollections: state.materialCollections,
+        ...patchOverrides,
+        ...extraLegacy,
+      };
+      return { request, legacyPatch };
+    };
+
+    await loadState();
+    const baseline = stores[0].readState();
+
+    // 1. Invalid nutrition, fitness, calendar, and task payloads must be rejected with INVALID_INPUT and zero SQLite writes.
+    const invalidCases = [
+      { label: 'negative-goals', patchOverrides: { nutritionGoals: { calories: -500, protein: 90, carbs: 250, fat: 65 } }, pattern: /营养目标无效/ },
+      { label: 'null-goals', patchOverrides: { nutritionGoals: null }, pattern: /营养目标无效/ },
+      { label: 'invalid-meal', patchOverrides: { meals: [{ id: 'bad-meal', date: '2026-09-01', meal: '夜宵非法', foods: '炸鸡', calories: -100, protein: 0, carbs: 0, fat: 0 }] }, pattern: /请核对餐次、日期和营养数据/ },
+      { label: 'invalid-body-profile', patchOverrides: { bodyProfile: { ...initialProfile, eligible: 'yes' } }, pattern: /身体资料格式无效/ },
+      { label: 'invalid-workout', patchOverrides: { workouts: [{ id: 'bad-workout', title: '深蹲', date: '2026-09-01', startTime: '99:99', duration: -10 }] }, pattern: /训练日期、时间或时长无效/ },
+      { label: 'invalid-actual-workout', patchOverrides: { workouts: [{ id: 'bad-actual', title: '跑步', date: '2026-09-01', startTime: '18:00', duration: 30, recordKind: 'actual', status: 'completed', actualDuration: 0 }] }, pattern: /请核对训练实绩/ },
+      { label: 'invalid-health-advice', patchOverrides: { health: { version: 1, advice: 'not-array' } }, pattern: /训练健康文档无效/ },
+      { label: 'invalid-health-version', patchOverrides: { health: { version: 2, advice: [] } }, pattern: /训练健康文档无效/ },
+      { label: 'invalid-event-interval', patchOverrides: { events: [{ id: 'bad-ev', title: '倒置日程', date: '2090-12-03', startTime: '14:00', endTime: '13:00' }] }, pattern: /结束时间需要晚于开始时间/ },
+      { label: 'duplicate-task-id', patchOverrides: { tasks: [initialTask, { ...initialTask, title: '重复任务' }] }, pattern: /任务 ID 无效或重复/ },
+      { label: 'changed-courses', patchOverrides: { courses: [{ id: 'c1', name: '新增课程', day: 1, row: 1, span: 1, time: '08:30-10:05', activeWeeks: [1] }] }, pattern: /课程记录保持固定/ },
+    ];
+    for (const { label, patchOverrides, pattern } of invalidCases) {
+      const { request, legacyPatch } = await makeImportArgs(patchOverrides, `bad-${label}`);
+      const response = await importBackup(request, legacyPatch);
+      assert.equal(response.result.ok, false, `${label} should fail`);
+      assert.equal(response.result.error.code, 'INVALID_INPUT', `${label} should return INVALID_INPUT`);
+      assert.equal(response.result.error.retryAction, 'edit', `${label} should ask user to edit`);
+      assert.match(response.result.error.message, pattern, `${label} message mismatch`);
+      assert.deepEqual(stores[0].readState(), baseline, `${label} must leave SQLite untouched`);
+    }
+
+    // 2. Concurrent task change (same calendarRevision!) must surface as VERSION_CONFLICT with retryAction='refresh'.
+    const staleTaskArgs = await makeImportArgs({ tasks: [{ ...initialTask, title: '导入任务' }] }, 'conflict-task');
+    const stateBeforeTaskEdit = await loadState();
+    const taskCommit = await commitAgenda({
+      id: '11111111-1111-4111-8111-111111111111',
+      scope: 'tasks',
+      generation: stateBeforeTaskEdit.profileGeneration,
+      issuedAt: Date.now(),
+      expectedCalendarRevision: stateBeforeTaskEdit.calendarRevision,
+      baseTasks: stateBeforeTaskEdit.tasks,
+      baseReviews: stateBeforeTaskEdit.reviews,
+      baseWellness: stateBeforeTaskEdit.baseWellness,
+      patch: { tasks: [{ ...initialTask, title: '其他窗口已改任务' }] },
+    });
+    assert.equal(taskCommit.ok, true);
+    const afterTaskCommit = stores[0].readState();
+    assert.equal(afterTaskCommit.calendarRevision, staleTaskArgs.legacyPatch.expectedCalendarRevision);
+    const taskConflict = await importBackup(staleTaskArgs.request, staleTaskArgs.legacyPatch);
+    assert.equal(taskConflict.result.ok, false);
+    assert.equal(taskConflict.result.error.code, 'VERSION_CONFLICT');
+    assert.equal(taskConflict.result.error.retryAction, 'refresh');
+    assert.match(taskConflict.result.error.message, /VERSION_CONFLICT/);
+    assert.deepEqual(stores[0].readState(), afterTaskCommit);
+
+    // 3. Concurrent wellness change must surface as VERSION_CONFLICT with retryAction='refresh'.
+    const staleWellnessArgs = await makeImportArgs({ nutritionGoals: { calories: 2200, protein: 110, carbs: 260, fat: 70 } }, 'conflict-wellness');
+    const stateBeforeWellnessEdit = await loadState();
+    const wellnessCommit = await commitAgenda({
+      id: '22222222-2222-4222-8222-222222222222',
+      scope: 'nutrition',
+      generation: stateBeforeWellnessEdit.profileGeneration,
+      issuedAt: Date.now(),
+      expectedCalendarRevision: stateBeforeWellnessEdit.calendarRevision,
+      baseTasks: stateBeforeWellnessEdit.tasks,
+      baseReviews: stateBeforeWellnessEdit.reviews,
+      baseWellness: stateBeforeWellnessEdit.baseWellness,
+      patch: { nutritionGoals: { calories: 2100, protein: 105, carbs: 250, fat: 65 } },
+    });
+    assert.equal(wellnessCommit.ok, true);
+    const afterWellnessCommit = stores[0].readState();
+    const wellnessConflict = await importBackup(staleWellnessArgs.request, staleWellnessArgs.legacyPatch);
+    assert.equal(wellnessConflict.result.ok, false);
+    assert.equal(wellnessConflict.result.error.code, 'VERSION_CONFLICT');
+    assert.equal(wellnessConflict.result.error.retryAction, 'refresh');
+    assert.match(wellnessConflict.result.error.message, /VERSION_CONFLICT/);
+    assert.deepEqual(stores[0].readState(), afterWellnessCommit);
+
+    // 4. Stale materialCollections basis must surface as VERSION_CONFLICT with retryAction='refresh'.
+    const staleCollectionArgs = await makeImportArgs(
+      { materialCollections: [{ id: 'col-2', name: '线代', tone: 'green', note: '' }] },
+      'conflict-materials',
+      { baseMaterialCollections: [] },
+    );
+    const materialConflict = await importBackup(staleCollectionArgs.request, staleCollectionArgs.legacyPatch);
+    assert.equal(materialConflict.result.ok, false);
+    assert.equal(materialConflict.result.error.code, 'VERSION_CONFLICT');
+    assert.equal(materialConflict.result.error.retryAction, 'refresh');
+    assert.match(materialConflict.result.error.message, /资料分类已变化/);
+    assert.deepEqual(stores[0].readState(), afterWellnessCommit);
+
+    // 5. Valid backup import with nutrition + fitness + tasks + materialCollections commits atomically.
+    const validArgs = await makeImportArgs({
+      nutritionGoals: { calories: 2300, protein: 120, carbs: 270, fat: 70 },
+      meals: [{ id: 'imported-meal', date: '2026-09-02', meal: '早餐', foods: '燕麦牛奶', calories: 420, protein: 22, carbs: 55, fat: 10 }],
+      bodyProfile: { ...initialProfile, weight: '70' },
+      workouts: [{ id: 'imported-workout', title: '有氧跑', date: '2026-09-02', startTime: '07:30', duration: 30, exercises: '慢跑', status: 'completed', recordKind: 'actual', actualDuration: 30 }],
+      health: { version: 1, advice: [] },
+      materialCollections: [initialCollection, { id: 'col-2', name: '概率论', tone: 'amber', note: '' }],
+    }, 'valid-full-import');
+    const imported = await importBackup(validArgs.request, validArgs.legacyPatch);
+    assert.equal(imported.result.ok, true);
+    const finalState = stores[0].readState();
+    assert.equal(finalState.nutritionGoals.calories, 2300);
+    assert.equal(finalState.meals[0].id, 'imported-meal');
+    assert.equal(finalState.workouts[0].id, 'imported-workout');
+    assert.equal(finalState.milestones[0].id, 'ms-imported');
+    assert.equal(finalState.materialCollections.length, 2);
+  } finally {
+    for (const store of stores) store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function verify() {
   const core = load('service');
   const { createLocalToolsPort } = load('local-port');
@@ -32,6 +250,74 @@ async function verify() {
   assert.throws(() => core.applyToolsCommand(first, { type: 'saveMilestone', draft: { ...draft, date: '2026-02-29' } }, String), /有效日期/);
   assert.throws(() => core.applyToolsCommand(first, { type: 'saveMilestone', draft: { ...draft, title: '   ' } }, String), /名称/);
   assert.throws(() => core.checkedDrawOptions(['甲', '']), /有效选项/);
+
+  // Regression tests for validateImport: sanitization, trimming, exact keys, duplicate trimmed IDs.
+  const protoMilestone = JSON.parse('{"id":" m1 ","title":" 期末 ","date":"2026-06-15","note":" 复习 ","annual":false,"injectedPayload":"' + 'x'.repeat(256) + '","__proto__":{"polluted":true}}');
+  const protoPicker = JSON.parse('{"id":" p1 ","title":" 午饭 ","options":[" 面馆 "," 食堂 "],"extraKey":"hack","__proto__":{"polluted":true}}');
+  const rawImportValues = {
+    milestones: [protoMilestone],
+    picker: [protoPicker, { id: ' p2 ', title: '   ', options: [] }],
+  };
+  const sanitizedImport = core.applyToolsCommand(first, { type: 'importTools', values: rawImportValues }, String);
+  assert.notEqual(sanitizedImport, rawImportValues);
+  assert.deepEqual(Object.keys(sanitizedImport), ['milestones', 'picker']);
+  assert.deepEqual(sanitizedImport.milestones, [{ id: 'm1', title: '期末', date: '2026-06-15', note: '复习', annual: false }]);
+  assert.deepEqual(Object.keys(sanitizedImport.milestones[0]), ['id', 'title', 'date', 'note', 'annual']);
+  assert.equal(Object.hasOwn(sanitizedImport.milestones[0], 'injectedPayload'), false);
+  assert.equal(Object.hasOwn(sanitizedImport.milestones[0], '__proto__'), false);
+  assert.deepEqual(sanitizedImport.picker, [
+    { id: 'p1', title: '午饭', options: ['面馆', '食堂'] },
+    { id: 'p2', title: '', options: [] },
+  ]);
+  assert.deepEqual(Object.keys(sanitizedImport.picker[0]), ['id', 'title', 'options']);
+  assert.equal(Object.hasOwn(sanitizedImport.picker[0], 'extraKey'), false);
+  assert.equal(Object.hasOwn(sanitizedImport.picker[0], '__proto__'), false);
+  // Mutating caller input after import must not mutate returned sanitized values.
+  rawImportValues.milestones[0].title = '被篡改';
+  rawImportValues.picker[0].options.push('被篡改');
+  assert.equal(sanitizedImport.milestones[0].title, '期末');
+  assert.deepEqual(sanitizedImport.picker[0].options, ['面馆', '食堂']);
+  // Subsequent addOption must recognize trimmed imported options as duplicates.
+  const importedState = { milestones: sanitizedImport.milestones, picker: sanitizedImport.picker };
+  const afterDupAdd = core.applyToolsCommand(importedState, { type: 'addOption', id: 'p1', option: '面馆' }, String);
+  assert.deepEqual(afterDupAdd.picker[0].options, ['面馆', '食堂']);
+  const afterSpacedDupAdd = core.applyToolsCommand(importedState, { type: 'addOption', id: 'p1', option: ' 面馆 ' }, String);
+  assert.deepEqual(afterSpacedDupAdd.picker[0].options, ['面馆', '食堂']);
+  // Partial imports must only emit the requested key (ignoring non-enumerable hidden keys).
+  const partialInput = { milestones: [{ id: ' m-only ', title: ' 单项 ', date: '2026-07-01', note: ' 备注 ', annual: true, extra: 1 }] };
+  Object.defineProperty(partialInput, 'picker', { value: [], enumerable: false });
+  const partialSanitized = core.applyToolsCommand(first, { type: 'importTools', values: partialInput }, String);
+  assert.deepEqual(Object.keys(partialSanitized), ['milestones']);
+  assert.equal(Object.hasOwn(partialSanitized, 'picker'), false);
+  assert.deepEqual(partialSanitized.milestones, [{ id: 'm-only', title: '单项', date: '2026-07-01', note: '备注', annual: true }]);
+  // Duplicate trimmed IDs, blank/sparse options, and non-object entries must be rejected cleanly.
+  assert.throws(() => core.applyToolsCommand(first, {
+    type: 'importTools',
+    values: { milestones: [{ ...draft, id: 'm1' }, { ...draft, id: ' m1 ' }] },
+  }, String), error => error instanceof core.PersonalToolsError && error.code === 'INVALID_INPUT' && /重复/.test(error.message));
+  assert.throws(() => core.applyToolsCommand(first, {
+    type: 'importTools',
+    values: { picker: [{ id: 'p1', title: '甲', options: ['A'] }, { id: ' p1 ', title: '乙', options: ['B'] }] },
+  }, String), error => error instanceof core.PersonalToolsError && error.code === 'INVALID_INPUT' && /重复/.test(error.message));
+  assert.throws(() => core.applyToolsCommand(first, {
+    type: 'importTools',
+    values: { picker: [{ id: 'p1', title: '甲', options: ['面馆', '   '] }] },
+  }, String), error => error instanceof core.PersonalToolsError && error.code === 'INVALID_INPUT');
+  const sparseOptions = ['面馆'];
+  sparseOptions.length = 2;
+  assert.throws(() => core.applyToolsCommand(first, {
+    type: 'importTools',
+    values: { picker: [{ id: 'p1', title: '甲', options: sparseOptions }] },
+  }, String), error => error instanceof core.PersonalToolsError && error.code === 'INVALID_INPUT');
+  assert.throws(() => core.applyToolsCommand(first, {
+    type: 'importTools',
+    values: { milestones: [null] },
+  }, String), error => error instanceof core.PersonalToolsError && error.code === 'INVALID_INPUT');
+  assert.throws(() => core.applyToolsCommand(first, {
+    type: 'importTools',
+    values: { picker: [[]] },
+  }, String), error => error instanceof core.PersonalToolsError && error.code === 'INVALID_INPUT');
+
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qishi-synthetic-m3-'));
   const store = await new PersonalOsStore(path.join(dir, 'test.sqlite')).open(path.join(dir, 'empty.json'), { courses: [] });
   const changes = [];
@@ -59,21 +345,110 @@ async function verify() {
     assert.equal(store.readState().tasks.length, 0);
     assert.equal(read().values.milestones[0].id, id);
     const imported = adapter.execute(store, request(read(), {
-      type: 'importTools', values: { milestones: [{ ...draft, id }], picker: [{ id: 'imported', title: '抽取', options: ['A', 'B'] }] },
+      type: 'importTools', values: { milestones: [{ ...draft, id, note: ' 导入备注 ' }], picker: [{ id: 'imported', title: '抽取', options: ['A', 'B'] }] },
     }, 'good-import'), { ...opts, extraPatch: { tasks: [{ id: 'separate', title: 'Task', status: 'ready' }] } });
     assert.ok(imported.ok);
     assert.deepEqual(changes.at(-1).keys, ['milestones', 'picker']);
+    assert.equal(imported.snapshot.values.milestones[0].title, '新名称');
+    assert.equal(imported.snapshot.values.milestones[0].note, '导入备注');
     assert.equal(store.readState().tasks[0].id, 'separate');
+
+    // Bridge maps checkExtra conflicts to VERSION_CONFLICT (refresh), savePatch event errors to INVALID_INPUT (edit),
+    // and keeps genuine SQLite failures as STORAGE_ERROR (retry).
+    const beforeConflictCheck = store.readState();
+    const staleBasisCheck = adapter.execute(store, request(read(), {
+      type: 'importTools', values: { milestones: [{ ...draft, id }], picker: [{ id: 'imported', title: '抽取', options: ['A', 'B'] }] },
+    }, 'bridge-conflict'), {
+      ...opts,
+      extraPatch: { tasks: [{ id: 'separate', title: 'Updated', status: 'ready' }] },
+      checkExtra: () => assertAgendaBasis(store, {
+        expectedCalendarRevision: beforeConflictCheck.calendarRevision,
+        baseTasks: [{ id: 'separate', title: 'Stale', status: 'ready' }],
+      }, ['tasks']),
+    });
+    assert.equal(staleBasisCheck.ok, false);
+    assert.equal(staleBasisCheck.error.code, 'VERSION_CONFLICT');
+    assert.equal(staleBasisCheck.error.retryAction, 'refresh');
+    assert.match(staleBasisCheck.error.message, /VERSION_CONFLICT/);
+    assert.deepEqual(store.readState(), beforeConflictCheck);
+
+    const overlappingEvents = adapter.execute(store, request(read(), {
+      type: 'importTools', values: { milestones: [{ ...draft, id }], picker: [{ id: 'imported', title: '抽取', options: ['A', 'B'] }] },
+    }, 'bridge-event-collision'), {
+      ...opts,
+      extraPatch: {
+        events: [
+          { id: 'ev-1', title: '计划已变化', date: '2090-12-03', startTime: '09:00', endTime: '10:00' },
+          { id: 'ev-2', title: '已有安排', date: '2090-12-03', startTime: '09:30', endTime: '10:30' },
+        ],
+      },
+    });
+    assert.equal(overlappingEvents.ok, false);
+    assert.equal(overlappingEvents.error.code, 'INVALID_INPUT');
+    assert.equal(overlappingEvents.error.retryAction, 'edit');
+    assert.match(overlappingEvents.error.message, /冲突/);
+    assert.deepEqual(store.readState(), beforeConflictCheck);
+
+    store.db.exec("CREATE TRIGGER fail_tools_write BEFORE UPDATE ON documents WHEN NEW.key='milestones' BEGIN SELECT RAISE(ABORT, '已变化'); END");
+    try {
+      const storageFailure = adapter.execute(store, request(read(), {
+        type: 'saveMilestone', draft: { ...draft, title: '触发存储错误' },
+      }, 'bridge-sqlite-fail'), opts);
+      assert.equal(storageFailure.ok, false);
+      assert.equal(storageFailure.error.code, 'STORAGE_ERROR');
+      assert.equal(storageFailure.error.retryAction, 'retry');
+      assert.equal(storageFailure.error.message, '保存失败，请重读数据后重试');
+      assert.deepEqual(store.readState(), beforeConflictCheck);
+    } finally {
+      store.db.exec('DROP TRIGGER IF EXISTS fail_tools_write');
+    }
+
     const rename = adapter.execute(store, request(read(), { type: 'renamePicker', id: 'imported', title: '新抽取' }, 'p1'), opts);
     assert.equal(rename.snapshot.values.picker[0].title, '新抽取');
     assert.equal(rename.snapshot.revisions.milestones, imported.snapshot.revisions.milestones);
     assert.equal(adapter.execute(store, request(read(), { type: 'deleteMilestone', id }, 'm2'), opts).snapshot.values.milestones.length, 0);
+
+    // SQLite end-to-end: importTools strips unknown fields, trims values, rejects duplicate trimmed IDs, and keeps addOption dedup working.
+    const cleanImport = adapter.execute(store, request(read(), {
+      type: 'importTools',
+      values: {
+        milestones: [{ id: ' m-clean ', title: ' 期末考试 ', date: '2026-06-20', note: ' 带准考证 ', annual: false, injectedPayload: 'x'.repeat(500) }],
+        picker: [{ id: ' p-clean ', title: ' 午饭 ', options: [' 面馆 ', ' 食堂 '], extraKey: 'hack' }],
+      },
+    }, 'clean-import'), opts);
+    assert.ok(cleanImport.ok);
+    assert.deepEqual(cleanImport.snapshot.values.milestones, [{ id: 'm-clean', title: '期末考试', date: '2026-06-20', note: '带准考证', annual: false }]);
+    assert.deepEqual(cleanImport.snapshot.values.picker, [{ id: 'p-clean', title: '午饭', options: ['面馆', '食堂'] }]);
+    const rawDocs = store.readPersonalToolsDocuments();
+    assert.equal(rawDocs.milestones.includes('injectedPayload'), false);
+    assert.equal(rawDocs.picker.includes('extraKey'), false);
+    const addDup = adapter.execute(store, request(read(), { type: 'addOption', id: 'p-clean', option: '面馆' }, 'add-dup'), opts);
+    assert.ok(addDup.ok);
+    assert.deepEqual(addDup.snapshot.values.picker[0].options, ['面馆', '食堂']);
+    const addNew = adapter.execute(store, request(read(), { type: 'addOption', id: 'p-clean', option: ' 盖饭 ' }, 'add-new'), opts);
+    assert.ok(addNew.ok);
+    assert.deepEqual(addNew.snapshot.values.picker[0].options, ['面馆', '食堂', '盖饭']);
+    const dupMilestoneImport = adapter.execute(store, request(read(), {
+      type: 'importTools',
+      values: { milestones: [{ ...draft, id: 'm1' }, { ...draft, id: ' m1 ' }] },
+    }, 'dup-m-import'), opts);
+    assert.equal(dupMilestoneImport.error.code, 'INVALID_INPUT');
+    const dupPickerImport = adapter.execute(store, request(read(), {
+      type: 'importTools',
+      values: { picker: [{ id: 'p1', title: 'A', options: ['x'] }, { id: ' p1 ', title: 'B', options: ['y'] }] },
+    }, 'dup-p-import'), opts);
+    assert.equal(dupPickerImport.error.code, 'INVALID_INPUT');
+    assert.equal(read().values.milestones[0].id, 'm-clean');
+    assert.equal(read().values.picker[0].id, 'p-clean');
+
     adapter.freeze();
     assert.throws(() => adapter.assertAdmission(), /正在关闭/);
     const restarted = createPersonalToolsAuthority(['milestones', 'picker'], () => core);
     assert.equal(restarted.execute(store, create, opts).error.code, 'OWNER_CHANGED');
     assert.equal(store.db.prepare("SELECT value FROM metadata WHERE key='schema_version'").get().value, '5');
   } finally { store.close(); }
+
+  await verifyMainImportBackup(core);
 
   let fail = true;
   const fake = createLocalToolsPort({}, async () => { if (fail) throw new Error('Synthetic write failure'); });
@@ -87,10 +462,21 @@ async function verify() {
   assert.equal((await fake.execute(change)).ok, true);
   assert.equal(notifications, 1);
   assert.equal((await fake.execute(change)).error.code, 'VERSION_CONFLICT');
+  const localImport = await fake.execute(request(await fake.read(), {
+    type: 'importTools',
+    values: {
+      milestones: [{ id: ' lm1 ', title: ' 本地重要日 ', date: '2026-09-01', note: ' 备注 ', annual: false, unknownField: 123 }],
+      picker: [{ id: ' lp1 ', title: ' 本地抽取 ', options: [' 面馆 '], extra: true }],
+    },
+  }, 'fake-import'));
+  assert.equal(localImport.ok, true);
+  assert.deepEqual(localImport.snapshot.values.milestones, [{ id: 'lm1', title: '本地重要日', date: '2026-09-01', note: '备注', annual: false }]);
+  assert.deepEqual(localImport.snapshot.values.picker, [{ id: 'lp1', title: '本地抽取', options: ['面馆'] }]);
+  assert.equal(notifications, 2);
   unsubscribe();
   const itemId = (await fake.read()).values.milestones[0].id;
   assert.equal((await fake.execute(request(await fake.read(), { type: 'deleteMilestone', id: itemId }, 'fake-delete'))).ok, true);
-  assert.equal(notifications, 1);
+  assert.equal(notifications, 2);
   console.log('PASS: PersonalTools validation, legacy shape, both write scopes, atomic import, receipts, conflicts, fake storage failure and unsubscribe');
 
   await verifyPickerTitleLock(core);

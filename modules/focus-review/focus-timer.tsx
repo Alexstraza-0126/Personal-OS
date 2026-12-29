@@ -15,7 +15,19 @@ export function useFocusTimer(desktop: Pick<NonNullable<Window['qishiDesktop']>,
   const activitySessionId = useRef<string | null>(null);
   const pomodoroDeadline = useRef<number | null>(null);
   const cycleOpen = useRef(false);
-  const changingDuration = useRef(false);
+  const pending = useRef(false);
+  const [timerBusy, setTimerBusy] = useState(false);
+  // The dock and dialog share this hook. Reject re-entry even before React renders disabled controls.
+  const performChange = async (change: () => Promise<void>) => {
+    if (pending.current) return;
+    pending.current = true;
+    setTimerBusy(true);
+    try { await change(); }
+    finally {
+      pending.current = false;
+      setTimerBusy(false);
+    }
+  };
   useEffect(() => {
     if (!pomodoroRunning) return;
     const refresh = () => { if (pomodoroDeadline.current !== null) setPomodoroSeconds(remainingSeconds(pomodoroDeadline.current, clock())); };
@@ -39,8 +51,7 @@ export function useFocusTimer(desktop: Pick<NonNullable<Window['qishiDesktop']>,
     }, 0);
     return () => window.clearTimeout(completion);
   }, [pomodoroRunning, pomodoroSeconds]);
-  const togglePomodoro = async () => {
-    if (changingDuration.current) return;
+  const togglePomodoro = () => performChange(async () => {
     if (pomodoroRunning) {
       if (desktop && activitySessionId.current) {
         try { await desktop.recordActivity({ type: 'pause', sessionId: activitySessionId.current }); }
@@ -67,31 +78,28 @@ export function useFocusTimer(desktop: Pick<NonNullable<Window['qishiDesktop']>,
       setPomodoroPaused(false);
       setPomodoroRunning(true);
     }
-  };
+  });
 
-  const choosePomodoroMinutes = async (minutes: number) => {
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180 || changingDuration.current) return;
+  const choosePomodoroMinutes = (minutes: number) => performChange(async () => {
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) return;
     if (cycleOpen.current && !window.confirm(`结束当前专注并重置为 ${minutes} 分钟？取消会保留原进度。`)) return;
-    changingDuration.current = true;
     if (desktop && activitySessionId.current) {
       try { await desktop.recordActivity({ type: 'cancel', sessionId: activitySessionId.current }); }
       catch { showNotice('重置专注记录失败，请重试'); return; }
-      finally { changingDuration.current = false; }
       activitySessionId.current = null;
     }
-    changingDuration.current = false;
     cycleOpen.current = false;
     pomodoroDeadline.current = null;
     setPomodoroRunning(false);
     setPomodoroPaused(false);
     setPomodoroMinutes(minutes);
     setPomodoroSeconds(minutes * 60);
-  };
+  });
 
-  return { pomodoroPaused: pomodoroPaused && pomodoroSeconds > 0, pomodoroSeconds, pomodoroMinutes, pomodoroRunning, togglePomodoro, choosePomodoroMinutes };
+  return { timerBusy, pomodoroPaused: pomodoroPaused && pomodoroSeconds > 0, pomodoroSeconds, pomodoroMinutes, pomodoroRunning, togglePomodoro, choosePomodoroMinutes };
 }
 
-export function FocusTimerDialog({ pomodoroPaused, pomodoroSeconds, pomodoroMinutes, pomodoroRunning, choosePomodoroMinutes, togglePomodoro }: ReturnType<typeof useFocusTimer>) {
+export function FocusTimerDialog({ timerBusy, pomodoroPaused, pomodoroSeconds, pomodoroMinutes, pomodoroRunning, choosePomodoroMinutes, togglePomodoro }: ReturnType<typeof useFocusTimer>) {
   return <DialogContent className="qishi-dialog pomodoro-dialog">
           <DialogHeader><div className="detail-icon ai"><TimerReset /></div><DialogTitle>番茄钟专注</DialogTitle><DialogDescription>选择一段专注时长。倒计时结束后会发送系统提醒。</DialogDescription></DialogHeader>
           <form style={{ flexWrap: 'wrap', alignItems: 'center' }} className="pomodoro-actions" onSubmit={event => {
@@ -99,12 +107,12 @@ export function FocusTimerDialog({ pomodoroPaused, pomodoroSeconds, pomodoroMinu
             void choosePomodoroMinutes(Number(new FormData(event.currentTarget).get('minutes')));
           }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>自定义
-              <Input style={{ width: '6rem' }} placeholder="1–180" type="number"  aria-label="自定义专注分钟" name="minutes" min={1} max={180} step={1} required /> 分钟
+              <Input disabled={timerBusy} style={{ width: '6rem' }} placeholder="1–180" type="number"  aria-label="自定义专注分钟" name="minutes" min={1} max={180} step={1} required /> 分钟
             </label>
-            <Button type="submit" variant="outline">应用时长</Button>
+            <Button disabled={timerBusy} type="submit" variant="outline">应用时长</Button>
           </form>
-          <div className="pomodoro-presets">{[25, 45, 60].map((minutes) => <button key={minutes} className={pomodoroMinutes === minutes ? 'active' : ''} onClick={() => void choosePomodoroMinutes(minutes)}>{minutes}<small>分钟</small></button>)}</div>
+          <div className="pomodoro-presets">{[25, 45, 60].map((minutes) => <button disabled={timerBusy} key={minutes} className={pomodoroMinutes === minutes ? 'active' : ''} onClick={() => void choosePomodoroMinutes(minutes)}>{minutes}<small>分钟</small></button>)}</div>
           <div className="pomodoro-clock" style={{ '--pomodoro-progress': `${pomodoroMinutes ? (1 - pomodoroSeconds / (pomodoroMinutes * 60)) * 360 : 0}deg` } as CSSProperties}><span><small>{pomodoroRunning ? '专注中' : pomodoroSeconds === 0 ? '已完成' : pomodoroPaused ? '已暂停' : '准备开始'}</small><strong>{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</strong></span></div>
-          <div className="pomodoro-actions"><Button variant="outline" onClick={() => void choosePomodoroMinutes(pomodoroMinutes)}><RotateCcw />重置</Button><Button onClick={() => { void togglePomodoro(); }}>{pomodoroRunning ? <Pause /> : <Play />}{pomodoroRunning ? '暂停' : pomodoroPaused ? '继续专注' : '开始专注'}</Button></div>
+          <div className="pomodoro-actions"><Button disabled={timerBusy} variant="outline" onClick={() => void choosePomodoroMinutes(pomodoroMinutes)}><RotateCcw />重置</Button><Button disabled={timerBusy} onClick={() => { void togglePomodoro(); }}>{pomodoroRunning ? <Pause /> : <Play />}{pomodoroRunning ? '暂停' : pomodoroPaused ? '继续专注' : '开始专注'}</Button></div>
         </DialogContent>;
 }

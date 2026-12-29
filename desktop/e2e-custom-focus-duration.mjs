@@ -20,8 +20,18 @@ try {
     import '@/app/globals.css';
     import { Dialog } from '@/components/ui/dialog';
     import { FocusTimerDialog, useFocusTimer } from '@/modules/focus-review/focus-timer';
+    window.pending = [];
+    const bridge = {
+      recordActivity: ({ type }) => new Promise((resolve, reject) => window.pending.push({ type, resolve, reject })),
+      notify: async () => {},
+    };
     function Fixture() {
-      const timer = useFocusTimer(undefined, undefined, () => {}, () => 0);
+      const timer = useFocusTimer(location.search ? bridge : undefined, undefined, () => {}, () => 0);
+      window.tryReentry = () => {
+        void timer.choosePomodoroMinutes(33);
+        void timer.choosePomodoroMinutes(25);
+        void timer.togglePomodoro();
+      };
       return <Dialog open><FocusTimerDialog {...timer} /></Dialog>;
     }
     createRoot(document.getElementById('root')).render(<Fixture />);
@@ -81,6 +91,47 @@ try {
     assert.equal(await clock.innerText(), '12:00');
     console.log('PASS:', width, 'focus, keyboard, bounds, pause, cancel and confirmed reset');
   }
+  await page.goto('https://fixture.test/?delay=1');
+  await input.fill('180');
+  await input.press('Enter');
+  const presets = page.locator('.pomodoro-presets button');
+  const reset = page.getByRole('button', { name: '重置' });
+  const delayed = async (name, action, shouldFail) => {
+    const trigger = page.getByRole('button', { name });
+    await trigger.click();
+    assert.deepEqual(await page.evaluate(() => window.pending.map(q => q.type)), [action]);
+    if (await input.isEnabled()) {
+      await input.fill('33');
+      await input.press('Enter');
+    }
+    assert.equal(await clock.innerText(), '180:00');
+    for (const control of [trigger, input, submit, reset, ...await presets.all()]) {
+      assert.equal(await control.isDisabled(), true);
+    }
+    await page.evaluate(() => window.tryReentry());
+    assert.deepEqual(await page.evaluate(() => window.pending.map(q => q.type)), [action]);
+    assert.equal(await clock.innerText(), '180:00');
+    await page.evaluate(failure => {
+      const pending = window.pending.shift();
+      if (failure) pending.reject(new Error('故障注入'));
+      else pending.resolve({ id: 'synthetic' });
+    }, shouldFail);
+    await page.waitForFunction(() => !document.querySelector('input[name=minutes]').disabled);
+    assert.equal(await clock.innerText(), '180:00');
+    if (shouldFail) assert.equal(await trigger.isEnabled(), true);
+  };
+  for (const [name, action] of [['开始专注', 'start'], ['暂停', 'pause'], ['继续专注', 'resume']]) {
+    await delayed(name, action, true);
+    await delayed(name, action, false);
+  }
+  page.once('dialog', dialog => dialog.accept());
+  await reset.click();
+  assert.deepEqual(await page.evaluate(() => window.pending.map(q => q.type)), ['cancel']);
+  assert.equal(await input.isDisabled(), true);
+  await page.evaluate(() => window.pending.shift().reject(new Error('暂时无法取消')));
+  await page.waitForFunction(() => !document.querySelector('input[name=minutes]').disabled);
+  assert.equal(await page.getByRole('button', { name: '暂停' }).isEnabled(), true);
+  console.log('PASS: deferred start, pause, resume, cancel, re-entry and failure recovery');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
