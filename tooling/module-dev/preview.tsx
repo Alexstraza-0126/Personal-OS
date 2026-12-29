@@ -1,3 +1,6 @@
+import { homeworkDeadlines } from '../../modules/tasks';
+import type { ComponentProps } from 'react';
+import type { HomeworkDeadlinesCard } from '../../modules/tasks/renderer';
 import { standaloneEntries } from '../../application/composition/renderer';
 import { lazy, StrictMode, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -110,13 +113,37 @@ function PersonalToolsPreview() {
   );
 }
 
+const tasksOnly = validateRegistry([rendererModules.tasks]).get('tasks')!;
+const HomeworkSlot = bindModuleSlot<ComponentProps<typeof HomeworkDeadlinesCard>>({
+  id: 'preview.homework', title: '作业与截止提醒',
+  load: async () => ({ default: (await import('../../modules/tasks/renderer')).HomeworkDeadlinesCard }),
+}, tasksOnly);
+
 function DashboardPreview() {
   const [notice, setNotice] = useState('');
   const [emptyMode, setEmptyMode] = useState(false);
+  const [mounted, setMounted] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [optional, setOptional] = useState(true);
   const dashboardSource = { getSnapshot: () => emptyMode ? empty : fixture, subscribe: () => () => {} };
+  const Dates = failed ? BrokenCard : Card;
+  const missingCalendar = !optional && tasksOnly.available && tasksOnly.missingOptional.includes('calendar');
+  const summary = homeworkDeadlines(emptyMode ? [] : [{
+    id: 'preview-homework', title: '合成作业', note: '', source: '课程作业', courseKey: 'demo',
+    status: 'inbox', dueAt: '2026-11-29T10:00:00+08:00', createdAt: '2026-11-28T08:00:00+08:00',
+  }], clock.now(), missingCalendar ? [] : [{ key: 'demo', name: '合成课程' }]);
   return <main><h1>Dashboard</h1>
-    <button onClick={() => setEmptyMode(value => !value)}>{emptyMode ? '显示样例' : '显示空状态'}</button>
-    <Card source={dashboardSource} clock={clock} onOpen={item => setNotice(item.title)} onManage={() => setNotice('管理重要日')} />
+    <div className="preview-controls">
+      <button onClick={() => setEmptyMode(value => !value)}>{emptyMode ? '显示样例' : '显示空状态'}</button>
+      <button onClick={() => setOptional(value => !value)}>{optional ? '移除可选课程目录' : '恢复课程目录'}</button>
+      <button disabled={!mounted} onClick={() => setFailed(value => !value)}>{failed ? '恢复重要日' : '模拟重要日加载失败'}</button>
+      <button onClick={() => { setMounted(value => !value); setFailed(false); }}>{mounted ? '卸载重要日' : '重新挂载重要日'}</button>
+    </div>
+    {missingCalendar && <p>可选课程目录不可用，作业仍按截止时间展示。</p>}
+    {mounted && <Dates source={dashboardSource} clock={clock} onOpen={item => setNotice(item.title)} onManage={() => setNotice('管理重要日')} />}
+    <HomeworkSlot summary={summary} onOpen={item => setNotice(item.title)}
+      onManage={() => setNotice('查看合成任务')} onSchedule={item => setNotice(`预览安排 · ${item.title}`)}
+      onComplete={async () => { throw new Error('合成预览不会保存任务'); }} />
     {standaloneEntries.flatMap(entry => entry.cards.map(card => <card.Slot key={card.id} />))}
     <output>{notice}</output>
   </main>;

@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+participant "日复盘" as p0
+participant "事实读取器" as p1
+participant "SQLite" as p2
+p0 -> p1: 请求指定自然日
+p1 -> p2: 查询与当日相交的有效片段
+p2 -> p1: 返回片段边界
+p1 -> p2: 本日已完成日程是否有执行会话
+p1 -> p0: 汇总秒数与缺失项
+@enduml

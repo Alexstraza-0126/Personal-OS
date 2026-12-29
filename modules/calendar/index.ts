@@ -1,6 +1,6 @@
 export type { CalendarEvent, CalendarReader, CalendarSnapshot, CalendarTone, Course, CourseReview, DateRange, EventDraft } from './contracts';
 export { getCourseCatalog, queryCalendar, selectCoursesForWeek } from './read';
-export { prepareEvent } from './events';
+export { prepareEvent, updateEventDraftStartDate } from './events';
 export { mergeQuickEvent } from './merge-quick-event';
 export { parseQuickEvent } from './quick-parse';
 export { checkConflicts, queryAvailability, findFreeSlots } from './availability';
