@@ -1,0 +1,16 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "浏览器" as p1
+participant "资料服务" as p2
+participant "解析队列" as p3
+p0 -> p1: 打开解析失败清单
+p1 -> p2: 请求当前范围内失败页
+p2 --> p1: 返回本页副本及失败原因
+p1 -> p1: 按容器换行显示长路径
+p0 -> p1: 点击重试
+p1 -> p3: 重新检查并重试指定哈希
+p3 --> p1: 返回解析状态
+p1 -> p2: 刷新失败统计和分页
+@enduml
