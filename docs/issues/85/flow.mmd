@@ -8,3 +8,5 @@ flowchart TD
     B --> C
     C -->|是| D
     C -->|否| E
+    D -.-> Fields["逐项检查字段完整性"]
+    Fields --> Format["有效零正常显示，缺失项标为未知"]

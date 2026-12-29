@@ -47,3 +47,24 @@ test('the selected total and details change without moving today', () => {
   assert.equal(render().selectedMeals.length, 0);
   assert.equal(render().selectedTotal.calories, 0);
 });
+
+void test('migrated partial days retain known totals and distinguish an unknown field from zero', async t => {
+  const { PersonalOsStore } = require('./personal-os-store.cjs');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'partial-meal-'));
+  const legacy = path.join(root, 'qishi-state.json');
+  const date = '2026-12-19';
+  const old = { id: 'partial', date, meal: '早餐', foods: '旧餐', calories: 99 };
+  const full = { id: 'full', date, meal: '午餐', foods: '米饭', calories: 116, protein: 2.6, carbs: 25.9, fat: 0 };
+  fs.writeFileSync(legacy, JSON.stringify({ meals: [old] }));
+  const store = await new PersonalOsStore(path.join(root, 'test.sqlite')).open(legacy, {});
+  t.after(() => { store.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const options = { initialDate: date, meals: store.readState().meals, bodyProfile: { eligible: false }, nutritionGoals: { calories: 2000 } };
+  const render = dialogMock(options);
+  assert.deepEqual({ ...render().selectedTotal }, { calories: 99, protein: null, carbs: null, fat: null });
+  options.meals = [old, full];
+  assert.deepEqual({ ...render().selectedTotal }, { calories: 215, protein: null, carbs: null, fat: null });
+  options.meals = [{ ...old, protein: 0, fat: 0 }, full];
+  assert.deepEqual({ ...render().selectedTotal }, { calories: 215, protein: 2.6, carbs: null, fat: 0 });
+  assert.deepEqual(store.readState().meals, [old]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(legacy + '.pre-personal-os.bak', 'utf8')), { meals: [old] });
+});

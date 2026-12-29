@@ -1,0 +1,18 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "窗口列表" as p1
+participant "训练表单" as p2
+participant "排期服务" as p3
+alt 编辑原计划
+p0 -> p2: 修改时长并重新寻找
+p2 -> p3: 只排除本计划关联日程
+p3 --> p2: 能容纳新时长的时段
+else 从概览新建
+p0 -> p1: 选择明日 16 点
+p1 -> p2: 预填日期、开始和时长
+end
+p0 -> p2: 确认加入日程
+p2 -> p3: 使用最新日程检查冲突
+@enduml
