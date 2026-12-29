@@ -95,7 +95,6 @@ export async function runPlanningAgent(
   if (intent === 'schedule_planning' && options.hasPendingProposal && !followup)
     return reply('blocked', '请先确认或取消当前草案，再生成新的安排。');
   try {
-    let selectedFocus = false;
     let capturedSelection: string[] | null = null;
     let newWork: ReturnType<typeof readNewTaskGoal> = null;
     try {
@@ -321,18 +320,20 @@ export async function runPlanningAgent(
           : undefined;
       resolved = dialogueRequestOptions(dialogue, options.now(), task);
       const offered = dialogue.offeredFocusMinutes;
+      const selection = dialogue.selectedFocusMinutes;
       delete dialogue.offeredFocusMinutes;
+      delete dialogue.selectedFocusMinutes;
       if (options.askForMissingDuration && resolved.defaultDuration) {
         const minutes = await options.readFocusMinutes?.();
         if (!minutes || !Number.isSafeInteger(minutes) || minutes < 1 || minutes > 1440)
           return reply('clarification', '这项安排需要多少分钟？');
-        if (input.trim() !== '采用专注时长' || offered !== minutes) {
+        if (selection !== minutes && (input.trim() !== '采用专注时长' || offered !== minutes)) {
           dialogue.offeredFocusMinutes = minutes;
           return reply('clarification', `这项安排需要多少分钟？回复“采用专注时长”可选用已保存的 ${minutes} 分钟，或直接告诉我时长。`);
         }
-        selectedFocus = true;
-        dialogue.durationMinutes = minutes;
-        resolved = dialogueRequestOptions(dialogue, options.now(), task);
+        // Do not persist this value as a manual constraint. Recheck the workload on each retry.
+        dialogue.selectedFocusMinutes = minutes;
+        resolved = dialogueRequestOptions({ ...dialogue, durationMinutes: minutes }, options.now(), task);
       }
       dialogue = { ...dialogue, effectiveDurationMinutes: resolved.options.constraints!.durationMinutes! };
       if (
@@ -494,7 +495,7 @@ export async function runPlanningAgent(
       draft: { status: 'candidate', startAt: planned.plan.slots[0].startAt, endAt: planned.plan.slots[0].endAt, durationMinutes: planned.plan.slots[0].durationMinutes },
     };
     const detail = options.responseDetail ?? 'standard';
-    const summary = (selectedFocus ? '已按你本次选择的专注时长生成。' : '') + `已准备好 ${planned.plan.slots[0].durationMinutes} 分钟的安排草案，请在卡片中核对后确认。`;
+    const summary = (dialogue?.selectedFocusMinutes ? '已按你本次选择的专注时长生成。' : '') + `已准备好 ${planned.plan.slots[0].durationMinutes} 分钟的安排草案，请在卡片中核对后确认。`;
     return freezeContext({
       handled: true,
       status: 'proposal',

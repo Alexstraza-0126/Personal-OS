@@ -41,3 +41,6 @@
 .daily-health-card strong { font-size: 15px; }
 .daily-health-card button svg { width: 16px; height: 16px; }
 @media (max-width: 700px) { .health-page { padding: 12px; } .health-section { padding: 14px; } .set-row { grid-template-columns: 20px repeat(3,minmax(48px,1fr)) 32px; gap: 5px; } .health-tabs { position: static; } }
+
+.history-sets { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.history-sets span { overflow-wrap: anywhere; }

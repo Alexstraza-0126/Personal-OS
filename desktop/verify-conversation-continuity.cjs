@@ -42,6 +42,20 @@ function course(id = 'c1', name = '示例课程28', start = '15:00', end = '17:0
   return { id, name, day: position.day, row: 3, span: 1, time: `${start}–${end}`, activeWeeks: [position.week] };
 }
 
+test('calendar inspection intersects a morning before limiting and retains all-day results', async () => {
+  const events = [
+    ['早餐', '06:30', '08:00'], ['通勤', '07:30', '08:30'],
+    ['理发', '10:00', '11:00'], ['午饭', '12:00', '13:00'], ['超市', '15:00', '16:00'],
+  ].map(([title, startTime, endTime]) => ({ id: title, date: tomorrow, title, startTime, endTime }));
+  const opts = options({ readContext: async () => data({ calendar: { events } }) });
+  const result = await runPlanningAgent('查看明天上午的日程', opts);
+  assert.equal(result.status, 'query');
+  assert.match(result.reply, /通勤[\s\S]*理发/);
+  assert.doesNotMatch(result.reply, /早餐|午饭|超市/);
+  const full = await runPlanningAgent('查看明天日程', opts);
+  for (const event of events) assert.ok(full.reply.includes(event.title));
+});
+
 test('A: same task and deadline survive tomorrow, evening, then +30 minutes through the real service and Adapter', async () => {
   let result = proposal(await runPlanningAgent('帮我安排完成光电子作业，大概两小时，周五交', options()));
   const original = result.dialogue;
@@ -59,6 +73,17 @@ test('A: same task and deadline survive tomorrow, evening, then +30 minutes thro
   assert.equal(result.dialogue.draft.status, 'candidate');
 });
 
+test('course-only inspection distinguishes an empty timetable from private appointments', async () => {
+  const events = [{ id: 'e', title: '理发', date: tomorrow, startTime: '10:00', endTime: '11:00' }];
+  const inspect = (input, courses = []) => runPlanningAgent(input,
+    options({ readContext: async () => data({ calendar: { events, courses } }) }));
+  assert.match((await inspect('查看明天有哪些课程')).reply, /没有课程/);
+  const result = await inspect('查看明天有哪些课程', [course()]);
+  assert.match(result.reply, /示例课程28/);
+  assert.doesNotMatch(result.reply, /理发/);
+  assert.match((await inspect('查看明天的课程和日程', [course()])).reply, /理发[\s\S]*示例课程28/);
+});
+
 test('B: availability queries read Calendar only and never produce a saveable input, including during a discussion', async () => {
   const first = proposal(await runPlanningAgent('帮我安排光电子作业两小时', options()));
   for (const input of ['帮我看看这周哪天空', '帮我找本周的空闲时间', '查看明天日程', '明天有没有两小时空闲']) {
@@ -69,6 +94,22 @@ test('B: availability queries read Calendar only and never produce a saveable in
     assert.equal('dialogue' in result, false, 'query cannot reset the suspended planning request');
     assert.deepEqual(queries[0].requiredContext, ['calendar']);
   }
+});
+
+test('next week begins Monday in Beijing even on Sundays and year boundaries', async () => {
+  for (const [date, range] of [
+    ['2030-01-01', '2030-01-07 至 2030-01-13'], ['2030-01-06', '2030-01-07 至 2030-01-13'],
+    ['2030-01-31', '2030-02-04 至 2030-02-10'], ['2030-12-29', '2030-12-30 至 2031-01-05'],
+  ]) {
+    const now = () => date + 'T10:00:00+08:00';
+    const result = await runPlanningAgent('看看下周的空闲时间', options({
+      now, readContext: async () => data({ calendar: { capturedAt: now() } }),
+    }));
+    assert.equal(result.status, 'query');
+    assert.ok(result.reply.startsWith(range), result.reply);
+    assert.equal(result.reply.split('00:00–').length - 1, 7);
+  }
+  assert.equal((await runPlanningAgent('查看本周和下周空闲', options())).status, 'clarification');
 });
 
 test('C: support, advice and chat cannot silently become planning, even if a task/deadline is mentioned', async () => {
@@ -85,6 +126,17 @@ test('C: support, advice and chat cannot silently become planning, even if a tas
     assert.equal(result.handled, intent === 'chat');
   }
   assert.equal(routeConversationIntent('我很累，但请帮我安排明天完成光电子作业'), 'plan');
+});
+
+test('the clarification example works verbatim and retains time validation', async () => {
+  for (const delimiter of ['–', '-', '至', '到']) {
+    const query = await runPlanningAgent(`查看明天09:00${delimiter}12:00的空闲时间`, options());
+    assert.equal(query.status, 'query');
+    assert.match(query.reply, /09:00–12:00/);
+  }
+  for (const range of ['12:00–09:00', '09:66–12:00', '09:00–24:00']) {
+    assert.equal((await runPlanningAgent(`查看明天${range}的空闲时间`, options())).status, 'clarification');
+  }
 });
 
 test('D: cancellation releases every condition; new task resolves its own duration and stable ID', async () => {
@@ -124,6 +176,22 @@ test('E: multiple targets ask one inline question; a numbered answer retains ear
   assert.equal(result.input.actions[0].startTime, '17:00');
 });
 
+test('historical queries read only the calendar while past planning remains blocked', async () => {
+  const events = [{ id: 'e', title: '昨日事项', date: '2026-10-19', startTime: '09:00', endTime: '11:00' }];
+  for (const when of ['昨天', '2026-10-18至2026-10-19']) {
+    const result = await runPlanningAgent('查看' + when + '的日程', options({ readContext: async query => {
+      assert.deepEqual(query.requiredContext, ['calendar']);
+      return data({ calendar: { events } });
+    } }));
+    assert.equal(result.status, 'query');
+    assert.match(result.reply, /昨日事项/);
+    assert.ok(!('input' in result));
+  }
+  const plan = await runPlanningAgent('帮我安排昨天光电子作业', options());
+  assert.equal(plan.status, 'clarification');
+  assert.match(plan.reply, /过去/);
+});
+
 test('E: multiple matching titles and courses are disambiguated within the original request', async () => {
   const duplicate = { ...task, id: 'hw3' };
   const readContext = async () => data({ tasks: { tasks: [task, duplicate] },
@@ -137,6 +205,17 @@ test('E: multiple matching titles and courses are disambiguated within the origi
   const result = proposal(await continueWith('第一个', question, { readContext }));
   assert.equal(result.input.taskId, 'hw3');
   assert.equal(result.input.actions[0].startTime, '10:00');
+});
+
+test('short evening aliases keep the same window, clipped to the future', async () => {
+  for (const [alias, full] of [['今晚', '今天晚上'], ['明晚', '明天晚上']]) {
+    const inspect = async word => (await runPlanningAgent('查看' + word + '的空闲时间', options())).reply;
+    const result = await inspect(alias);
+    assert.equal(result, await inspect(full));
+    assert.match(result, /18:00–/);
+  }
+  const result = await runPlanningAgent('查看今晚的空闲时间', options({ now: () => '2026-10-20T20:00:00+08:00' }));
+  assert.match(result.reply, /20:01–/);
 });
 
 test('F: no-solution retains requirements and rereads facts after changing only the time window', async () => {
@@ -176,6 +255,40 @@ test('F: later and alternative candidates exclude old placement while retaining 
   const alternate = proposal(await continueWith('这个方案不合适，重新找一个。', later));
   assert.equal(alternate.input.actions[0].startTime, '20:30');
   assert.equal(alternate.dialogue.dueAt, first.dialogue.dueAt);
+});
+
+test('after an infeasible window only an unchanged focus choice can be reused', async () => {
+  let focus = 45, workload = null, reads = 0;
+  const opts = options({ askForMissingDuration: true,
+    readFocusMinutes: async () => { reads++; return focus; },
+    readContext: async () => data({ tasks: { tasks: [{ ...task, estimatedMinutes: workload, remainingMinutes: workload }] } }) });
+  const first = await runPlanningAgent('帮我安排明天09:00-09:30光电子作业', opts);
+  assert.equal(first.status, 'clarification', first.reply);
+  const blocked = await runPlanningAgent('采用专注时长', { ...opts, dialogue: first.dialogue });
+  assert.equal(blocked.status, 'no_solution', blocked.reply);
+  const retry = extra => runPlanningAgent('改成后天上午', { ...opts, dialogue: blocked.dialogue, ...extra });
+  const unchanged = proposal(await retry({ responseDetail: 'concise' }));
+  assert.equal(unchanged.dialogue.draft.durationMinutes, 45);
+  assert.match(unchanged.reply, /选择的专注时长/);
+  focus = 35;
+  const revised = await retry();
+  assert.equal(revised.status, 'clarification');
+  assert.match(revised.reply, /35 分钟/);
+  const changed = proposal(await runPlanningAgent('采用专注时长', { ...opts, dialogue: revised.dialogue }));
+  assert.equal(changed.dialogue.draft.durationMinutes, 35);
+  focus = null;
+  const disabled = await retry();
+  assert.equal(disabled.status, 'clarification');
+  assert.doesNotMatch(disabled.reply, /45 分钟|采用专注时长/);
+  workload = 25;
+  const previousReads = reads;
+  const fresh = proposal(await retry());
+  assert.equal(fresh.dialogue.draft.durationMinutes, 25);
+  assert.doesNotMatch(fresh.reply, /选择的专注时长/);
+  const manual = proposal(await runPlanningAgent('改成后天上午20分钟', { ...opts, dialogue: blocked.dialogue }));
+  assert.equal(manual.dialogue.draft.durationMinutes, 20);
+  assert.doesNotMatch(manual.reply, /选择的专注时长/);
+  assert.equal(reads, previousReads);
 });
 
 test('focus duration is opt-in, checked again and never displaces a workload', async () => {

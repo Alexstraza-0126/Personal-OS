@@ -93,6 +93,9 @@ function catalogReply(data: KnowledgeToolResult['data'], countOnly: boolean) {
   if (countOnly) return count;
   const lines = [count, `其中 ${data.searchable} 份可检索正文。`];
   if (Array.isArray(data.documents)) {
+    if (data.documents.length < data.total) {
+      lines.push(`当前展示 ${data.documents.length} 份，可指定课程或分类缩小范围。`);
+    }
     for (const item of data.documents) lines.push(`- ${item.title}`);
   } else if (Array.isArray(data.courses)) {
     for (const item of data.courses) lines.push(`- ${item.name}（${item.count} 份）`);
@@ -112,14 +115,18 @@ export async function runKnowledgeAgent(options: KnowledgeAgentOptions): Promise
   let issued = 0;
   let lastCatalog: KnowledgeToolResult['data'] | undefined;
   let checkedText = false;
+  let rejectedText = false;
   let toolCalls = 0;
   let readFailed = false;
 
   async function execute(call: AgentCall, initial = false) {
-    if (call.name === 'knowledge_search' || call.name === 'knowledge_read') checkedText = true;
+    const bodyTool = call.name === 'knowledge_search' || call.name === 'knowledge_read';
     let prepared;
     try { prepared = prepareTool(call, id => sources.get(id)?.source); }
-    catch (error) { return { error: error instanceof Error ? error.message : '工具参数无效。' }; }
+    catch (error) {
+      if (bodyTool) rejectedText = true;
+      return { error: error instanceof Error ? error.message : '工具参数无效。' };
+    }
     const { key, request, label } = prepared;
     if (attempted.has(key)) return { error: '已执行过相同的查询，请查看已有结果或更换关键词。' };
     attempted.add(key);
@@ -135,6 +142,7 @@ export async function runKnowledgeAgent(options: KnowledgeAgentOptions): Promise
       return { error: '暂时无法读取这部分资料，请更换查询或说明资料不足。' };
     }
     if (typeof result.accessRevision !== 'string' || !result.accessRevision) throw new KnowledgeContextChangedError();
+    if (bodyTool) checkedText = true;
     if (initial) {
       knowledgeRevision = result.accessRevision;
     } else if (result.accessRevision !== knowledgeRevision) {
@@ -201,6 +209,7 @@ export async function runKnowledgeAgent(options: KnowledgeAgentOptions): Promise
         overview.evidence.push({ id, title, page: item.source.pageNumber, text: item.text });
       }
       checkedText = sources.size > 0;
+      rejectedText = false;
       readFailed = false;
     }
     return recent;
@@ -253,7 +262,7 @@ export async function runKnowledgeAgent(options: KnowledgeAgentOptions): Promise
     if (!calls.length) {
       const { text, ids } = parseAnswer(content, sources);
       if (!ids.size) {
-        if (!checkedText && !readFailed && lastCatalog) {
+        if (!checkedText && !rejectedText && !readFailed && lastCatalog) {
           if (text === '@catalog') return localReply(catalogReply(lastCatalog, false));
           if (text === '@count' || /^(?:请问)?(?:这里|资料库|知识库)(?:里|中)?(?:一共|总共)?有多少(?:份)?资料[？?]?$/.test(question.trim())) {
             return localReply(catalogReply(lastCatalog, true));
@@ -262,6 +271,7 @@ export async function runKnowledgeAgent(options: KnowledgeAgentOptions): Promise
         const notice = 'AI 生成的回答未查到出处，无法确认具体内容。';
         if (overview.data.searchable === 0) return localReply(notice + '请先解析资料，再重新提问。');
         if (readFailed && !sources.size) return localReply(notice + '这次未能核对资料正文，请检查资料库和文件状态后重试。');
+        if (rejectedText && !checkedText) return localReply(notice + '检索参数无效，未完成正文检索。请调整关键词后重试。');
         if (!checkedText) return localReply(notice + '本轮未检索正文，请提供课程名或原文关键词后重试。');
         return localReply(notice + (sources.size
           ? '检索到的片段未被引用，请补充具体问题或原文关键词。'

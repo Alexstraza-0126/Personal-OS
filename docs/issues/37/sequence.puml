@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "课表面板" as p1
+participant "解析会话" as p2
+p0 -> p1: 按映射重新解析
+p1 -> p2: 启动并保留旧行
+p2 -> p1: 返回新候选
+p1 -> p0: 确认是否覆盖人工修改
+p0 -> p1: 接受才切换候选并重新预览
+@enduml
