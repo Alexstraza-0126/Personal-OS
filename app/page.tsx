@@ -6,6 +6,7 @@ import { compareMaterialNames, matchesMaterialName, sortMaterials, type Material
 import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
 import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
+import { resolveSearchShortcutAction } from './shortcut-guard';
 import { registeredPlanningFacts } from '@/application/module-registry';
 import { sendAssistantTurn } from '@/modules/assistant';
 import { ButlerPanel, useButler, handleComposerKey, ChatLog, KnowledgeControls, KnowledgeQuestion, AnswerSources, type KnowledgeSession } from '@/modules/assistant/renderer';
@@ -771,17 +772,6 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     saveQueue.current = pending.catch(() => {});
     await pending;
   };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setModal('search');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   useEffect(() => {
     const context = (document as unknown as {
@@ -1947,6 +1937,24 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     chatDraft: chatInput,
     queues: [saveQueue.current, draftQueue.current],
   }));
+
+  const onSearchShortcutKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+      const action = resolveSearchShortcutAction({
+        modal,
+        locked: devRestart.locked || courseImportLock.current || courseMetadataLock.current || importBusy || backupImportLock.current,
+      });
+      if (action === 'ignore') return;
+      event.preventDefault();
+      if (!event.repeat) setModal(action === 'open' ? 'search' : null);
+    }
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onSearchShortcutKeyDown(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div className={`desktop-frame ${devRestart.enabled ? 'with-dev-tools' : ''}`}>
