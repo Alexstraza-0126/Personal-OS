@@ -72,29 +72,39 @@ function indexOf<T extends { id: string }>(items: T[], id: unknown): number {
 }
 
 function validateImport(values: Partial<ToolsValues>): Partial<ToolsValues> {
-  if (Object.hasOwn(values, 'milestones')) {
+  const keys = new Set(Object.keys(values));
+  const sanitized: Partial<ToolsValues> = {};
+  if (keys.has('milestones')) {
     if (!Array.isArray(values.milestones) || values.milestones.length > 500) invalid('重要日最多 500 条');
     const ids = new Set<string>();
+    const milestones: ImportantDate[] = [];
     for (const item of values.milestones) {
-      const id = checkText(item?.id, 200, '重要日记录 ID 无效');
+      if (!item || typeof item !== 'object' || Array.isArray(item)) invalid('重要日格式无效');
+      const id = checkText(item.id, 200, '重要日记录 ID 无效').trim();
       if (ids.has(id)) invalid('重要日记录 ID 重复');
       ids.add(id);
-      checkedDraft(item);
+      milestones.push({ id, ...checkedDraft(item) });
     }
+    sanitized.milestones = milestones;
   }
-  if (Object.hasOwn(values, 'picker')) {
+  if (keys.has('picker')) {
     if (!Array.isArray(values.picker) || values.picker.length > 200) invalid('抽取项目最多 200 个');
     const ids = new Set<string>();
+    const picker: PickerList[] = [];
     for (const item of values.picker) {
-      const id = checkText(item?.id, 200, '抽取项目 ID 无效');
+      if (!item || typeof item !== 'object' || Array.isArray(item)) invalid('抽取项目格式无效');
+      const id = checkText(item.id, 200, '抽取项目 ID 无效').trim();
       if (ids.has(id)) invalid('抽取项目 ID 重复');
       ids.add(id);
-      checkText(item.title, 500, '抽取项目名称最多 500 字', true);
+      const title = checkText(item.title, 500, '抽取项目名称最多 500 字', true).trim();
       if (!Array.isArray(item.options) || item.options.length > 10000) invalid('抽取选项无效');
-      for (const text of item.options) checkText(text, 10000, '抽取选项无效');
+      const options: string[] = [];
+      for (const text of item.options) options.push(checkText(text, 10000, '抽取选项无效').trim());
+      picker.push({ id, title, options });
     }
+    sanitized.picker = picker;
   }
-  return values;
+  return sanitized;
 }
 
 export function applyToolsCommand(values: ToolsValues, command: ToolsCommand, newId: (prefix: string) => string): Partial<ToolsValues> {

@@ -153,9 +153,18 @@ async function verify() {
     const source = page.locator('.answer-sources button').filter({ hasText: '[E3]' });
     await source.click();
     await page.locator('.answer-sources blockquote').filter({ hasText: '交一份合成报告' }).waitFor();
+    await button('固定此引用').click();
+    await page.locator('.answer-sources button').filter({ hasText: '[E2]' }).click();
+    await page.locator('.answer-sources blockquote').filter({ hasText: '交付时间为周三' }).waitFor();
+    assert.equal(await page.locator('.answer-sources blockquote').count(), 2);
+    await button('取消固定').click();
+    assert.equal(await page.locator('.answer-sources blockquote').count(), 1);
     await page.getByLabel('工具调用方式').selectOption('json');
     await send('再检查一下要求');
     await page.getByText('已找到相关要求。[E1]', { exact: true }).waitFor();
+    await button('退出资料问答').click();
+    await button('问资料').click();
+    assert.equal(await page.getByLabel('工具调用方式').inputValue(), 'json');
     await button('退出资料问答').click();
     await send('你好');
     await page.getByText('普通对话已恢复', { exact: true }).waitFor();

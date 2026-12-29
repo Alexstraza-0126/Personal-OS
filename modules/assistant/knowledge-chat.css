@@ -43,3 +43,6 @@
 .knowledge-editor-actions button:last-child { background: var(--color-button-primary); color: var(--color-on-primary); }
 .knowledge-edit:disabled, .knowledge-editor button:disabled { opacity: .55; cursor: not-allowed; }
 .knowledge-stopped { color: var(--color-text-secondary); font-size: 12px; }
+
+.citation-comparison { width: 100%; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.citation-comparison section { min-width: 0; overflow-wrap: anywhere; }

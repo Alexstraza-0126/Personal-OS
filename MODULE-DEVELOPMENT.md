@@ -54,3 +54,5 @@ export const example: StandaloneModule = {
 在 application/module-registry.ts 导入 example 并加入 standaloneModules 数组。打开 `/?module=example` 测试首个页面，切换 Dashboard 查看卡片。摘要按钮把文本加入可编辑的对话草稿，由用户决定发送。新增 Main 服务时另行登记具名 IPC、权限与两份打包清单。
 
 提交评审前运行本模块命令、`pnpm module:check`、`pnpm typecheck` 和 `pnpm test`。在隔离源码副本运行 `pnpm desktop:renderer`。共享契约变动要列出消费者，附上失败场景、回滚方法和首次测试结果。合并前检查未跟踪源码，排除真实档案、密钥、work、构建输出及本机配置。
+
+提交前请阅读[协作审核指南](REVIEW.md)，核对风险、依赖和公共文件重叠。

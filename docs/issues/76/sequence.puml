@@ -7,6 +7,7 @@ participant "宿主" as p2
 participant "建议服务" as p3
 participant "事实端口" as p4
 p0 -> p1: 重新填入请求
+p1 -> p1: 合入冷却说明，回填前复核授权和挂载状态
 p1 -> p2: 检查草稿和保存队列
 p2 -> p3: 检查版本、状态和授权
 p3 -> p4: 重读任务和截止

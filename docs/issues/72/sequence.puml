@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "建议服务" as p1
+participant "建议文档" as p2
+participant "建议中心" as p3
+p0 -> p1: 确认处理动作
+p1 -> p2: 原子更新动作、状态和账本
+p0 -> p3: 到期后刷新历史
+p3 -> p2: 读取最后动作和失效状态
+p3 -> p0: 分别显示动作及有效期
+@enduml
