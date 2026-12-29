@@ -8,6 +8,7 @@ import { DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/c
 import { DEFAULT_PERIOD_MAP, importedCourseDate, parseDay, parseWeekList } from '../import/domain.mjs';
 import { SEMESTER_START } from '../domain.mjs';
 import type { CourseImportApi, ImportConfig, ImportJob, ImportPage, ImportPreview, ImportRequest, ImportRow, ImportedCourse } from '../import/types';
+import { PeriodPresets } from './PeriodPresets';
 import './course-schedule-import.css';
 
 const fieldLabels = { name: '课程名称', teacher: '教师', day: '星期', periods: '节次', startPeriod: '开始节次', endPeriod: '结束节次', weeksText: '教学周', location: '教室', code: '课程代码' };
@@ -171,6 +172,8 @@ export function CourseScheduleImport({ api, courses, busy, onPreview, onConfirm,
       </div><label>节次时间映射<textarea aria-label="节次时间映射" rows={6} value={config.periodMap} disabled={locked} onChange={event => changeConfig({ periodMap: event.target.value, confirmed: false })} /></label>
         <p>示例沿用现有时间带，请改为本校真实时间。单节上课须填该节的准确起止时间。</p>
         <label className="import-check"><input aria-label="已核对学期和节次" type="checkbox" checked={config.confirmed} disabled={locked} onChange={event => changeConfig({ confirmed: event.target.checked })} />我已核对学期起点和每个节次的真实时间</label>
+        <PeriodPresets periodMap={config.periodMap} confirmed={config.confirmed} disabled={locked || parsing}
+          apply={periodMap => changeConfig({ periodMap, confirmed: false })} />
       </details>
       {job?.pages.length ? <details className="import-settings"><summary>原始识别文字与字段映射</summary>
         <label>来源页<select aria-label="来源页" value={aiPage} disabled={locked} onChange={event => { setAiPage(Number(event.target.value)); setAiConsent(false); }}>{job.pages.map((page, index) => <option key={index} value={index}>{page.source.file} · {page.source.sheet || `第 ${page.source.page || 1} 页`} · {page.layout}{page.ocr ? ' / OCR' : ''}</option>)}</select></label>

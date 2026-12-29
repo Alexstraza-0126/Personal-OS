@@ -39,3 +39,15 @@ void test('weight connectors and exact aliases are not defaulted or reported as 
   }
   assert.match(describeLocalEstimate('米饭净重200克，没见过的食物20克'), /仅部分识别.*没见过的食物20克未识别/);
 });
+
+test('multiplication signs and total weights stay inside each food', () => {
+  for (const [sample, calories] of [
+    ['鸡蛋✕2个', 140], ['鸡蛋＊2个', 140], ['鸡蛋✖2个', 140], ['鸡蛋两个共100克', 140],
+    ['鸡蛋×2个', 140], ['鸡蛋*2个', 140], ['鸡蛋X2个', 140],
+    ['鸡蛋两个共80克', 112], ['鸡蛋2个共80克', 112], ['鸡蛋✕2个米饭共100克', 256],
+  ]) {
+    assert.equal(estimate(sample).calories, calories, sample);
+    assert.equal(describeLocalEstimate(sample), '全部识别', sample);
+  }
+  assert.equal(estimate('鸡蛋2个，牛奶共100ml').calories, 201);
+});

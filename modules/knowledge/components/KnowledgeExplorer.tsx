@@ -17,6 +17,7 @@ import {
   DOCUMENT_CATEGORY_LABELS,
   type KnowledgeCourse,
 } from '../contracts/analysis/analysis-types';
+import { ParseFailures } from './ParseFailures';
 import { KnowledgeSearch } from './KnowledgeSearch';
 import { KnowledgeDocumentProfile } from './KnowledgeDocumentProfile';
 import { KnowledgeAssignmentSections } from './KnowledgeAssignmentSections';
@@ -89,6 +90,7 @@ export function KnowledgeExplorer({
     [error, setError] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const lock = useRef(false);
+  const [showFailures, setShowFailures] = useState(false);
   const [scanning, setScanning] = useState(false);
   const folder = folders.find((item) => item.id === folderId),
     current = folder
@@ -322,7 +324,9 @@ export function KnowledgeExplorer({
             .join(' · ')}
           <br />
           已识别：{result.summary.recognized} · 待识别：{result.summary.pending}{' '}
-          · 解析失败：{result.summary.failed} · 暂不支持预览：
+          · <Button type="button" size="sm" variant="outline" aria-expanded={showFailures} onClick={() => setShowFailures(value => !value)}>
+            解析失败：{result.summary.failed}
+          </Button> · 暂不支持预览：
           {result.summary.unsupported}
           {result.summary.missing > 0 &&
             ` · 文件已不存在：${result.summary.missing}`}
@@ -330,6 +334,8 @@ export function KnowledgeExplorer({
             ` · 正在本地识别 ${result.recognition.processed}/${result.recognition.total}`}
         </p>
       )}
+      {showFailures && <ParseFailures api={api} key={virtual ? 'all' : folderId}
+        folderId={virtual ? '' : folderId} revision={revision} onRefresh={() => setRevision(value => value + 1)} />}
       {reviewOpen ? (
         <KnowledgeReviewPanel
           api={api}

@@ -11,3 +11,6 @@ flowchart TD
     A -.-> Guard["估算和提示共用逐项解析结果"]
     A -.-> Alias["合并仅含同一食物别名的括号"]
     Alias --> Amount["限定当前条目并解析重量连接词"]
+    Amount --> Weight{"数量之后有明确总重？"}
+    Weight -->|有| UseTotal["只计总重一次"]
+    Weight -->|无| UseCount["按乘号后数量或单独份量计算"]
