@@ -39,9 +39,10 @@ async function readBounded(response: Response): Promise<string> {
 export function createClassificationProvider(getConfig: () => Promise<ClassificationAiConfig>, fetcher: typeof fetch = fetch): ClassificationProvider {
   return {
     async getProfile() { return normalized(await getConfig()).profile; },
-    async classify(input, profile, signal) {
+    async classify(input, profile, signal, beforeRequest) {
       const config = normalized(await getConfig());
       if (config.profile.key !== profile.key) throw new ClassificationError('CONFIG_CHANGED', 'AI 配置已改变，请重新发起分类');
+      beforeRequest?.();
       const response = await fetcher(config.endpoint, { method: 'POST', redirect: 'error', credentials: 'omit', signal,
         headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
         body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: SYSTEM_PROMPT },

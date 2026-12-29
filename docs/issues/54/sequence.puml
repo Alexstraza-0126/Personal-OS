@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "日程查询" as p1
+participant "北京时间日历" as p2
+participant "Calendar" as p3
+p0 -> p1: 查看下周空闲
+p1 -> p2: 计算下周一至周日
+p1 -> p3: 读取七日窗口
+p1 -> p0: 附起止日返回空闲时段
+@enduml

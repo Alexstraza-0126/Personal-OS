@@ -190,7 +190,7 @@ declare global {
       recordActivity: (command: { type: 'start' | 'pause' | 'resume' | 'finish' | 'cancel'; id?: string; sessionId?: string; taskId?: string; blockId?: string; source?: string }) => Promise<{ id: string; status: string; activeSeconds?: number }>;
       previewDailyReview: (date: string) => Promise<DailyReviewFacts>;
       captureDailyPlan: (date: string) => Promise<{ date: string; capturedAt: string }>;
-      generateDailyReview: (date: string, narrative?: string) => Promise<DailyReviewRecord>;
+      generateDailyReview: (date: string, narrative?: string, expectedFacts?: DailyReviewFacts) => Promise<DailyReviewRecord>;
       listDailyReviews: () => Promise<DailyReviewRecord[]>;
       backupPersonalOs: () => Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
       saveAiConfig: (config: AiConfig) => Promise<AiConfig>;
@@ -454,7 +454,7 @@ export default function Home() {
     const bTime = 'location' in b ? b.time : customStart(b);
     return timeMinutes(aTime) - timeMinutes(bTime);
   });
-  const searchResults = courseEntries.filter((course) => `${course.name}${course.location}${course.teacher}${course.code}`.toLowerCase().includes(searchQuery.toLowerCase()));
+  const searchResults = visibleCourses.filter((course) => `${course.name}${course.location}${course.teacher}${course.code}`.toLowerCase().includes(searchQuery.toLowerCase()));
   const aiNeedsKey = aiConfig.endpoint.includes('api.deepseek.com') && !aiConfig.apiKey && !aiConfig.hasApiKey;
   const aiReady = Boolean(aiConfig.endpoint) && !aiNeedsKey;
   const importProvider = (() => { try { return `${aiConfig.model} · ${new URL(aiConfig.endpoint).host}`; } catch { return '当前配置的 AI Provider'; } })();
@@ -1824,7 +1824,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     ? <Button onClick={() => providerRequest.current?.abort('stop-generation')}>停止生成</Button>
     : <Button onClick={() => providerRequest.current?.abort()}>取消请求</Button>);
   const knowledgeControls = knowledgeApi?.knowledgeTool && (aiReady
-    ? <KnowledgeControls provider={importProvider} busy={chatBusy || proposalBusy}
+    ? <KnowledgeControls provider={importProvider} endpoint={aiConfig.endpoint} model={aiConfig.model} busy={chatBusy || proposalBusy}
         value={knowledgeSession} onChange={setKnowledgeSession} />
     : <button type="button" className="knowledge-trigger" onClick={() => setModal('config')}>连接 AI 后问资料</button>);
   const openButlerProposal = async (runId: string) => {
@@ -2118,7 +2118,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
                       {isBrowsingFocus && <button className="focus-return" onClick={() => setBrowsedFocus(null)}>回到当前</button>}
                     </nav>}
                   </div>
-                  <div className={`pomodoro-dock ${pomodoroRunning ? 'running' : ''}`}><button onClick={() => setModal('pomodoro')}><TimerReset /><span><small>{pomodoroRunning ? '正在专注' : '番茄钟'}</small><b>{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</b></span></button><button aria-label={pomodoroRunning ? '暂停番茄钟' : '开始番茄钟'} onClick={() => { void togglePomodoro(); }}>{pomodoroRunning ? <Pause /> : <Play />}</button></div>
+                  <div className={`pomodoro-dock ${pomodoroRunning ? 'running' : ''}`}><button onClick={() => setModal('pomodoro')}><TimerReset /><span><small>{pomodoroRunning ? '正在专注' : timer.pomodoroPaused ? '已暂停' : '番茄钟'}</small><b>{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</b></span></button><button aria-label={pomodoroRunning ? '暂停番茄钟' : timer.pomodoroPaused ? '继续番茄钟' : '开始番茄钟'} onClick={() => { void togglePomodoro(); }}>{pomodoroRunning ? <Pause /> : <Play />}</button></div>
                   {!focusItem && <button className="wheel-add" onClick={() => { const end = Math.min(nowMinutes + 60, 23 * 60 + 59); setEditingEventId(null); setEventForm({ title: '专注时间', note: '', date: todayIso, startTime: formatMinutes(nowMinutes), endTime: formatMinutes(end) }); setModal('add'); }}><Plus />安排此刻</button>}
                 </section>}
                 {view === 'day' && standaloneEntries.flatMap(entry => entry.cards.map(card => <card.Slot key={card.id} />))}
@@ -2211,6 +2211,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
 
         {shownModal === 'data' && <DialogContent className="qishi-dialog data-dialog">
           <DialogHeader><div className="detail-icon ai"><Download /></div><DialogTitle>导入、导出与备份</DialogTitle><DialogDescription>日程 JSON 用于旧版兼容导入；Personal OS 数据库备份包含任务、日程、假期标注及修改记录、专注会话和复盘，资料文件需单独备份。</DialogDescription></DialogHeader>
+          <div className="backup-scroll" role="region" aria-label="备份操作和导入预览" tabIndex={0}>
           <div className="data-actions"><button onClick={() => void exportSchedule()}><Download /><span><b>导出兼容日程</b><small>旧版 JSON，不含假期标注、专注会话和复盘</small></span></button><button disabled={choosingBackup || importBusy} onClick={() => void importScheduleFile()}><Upload /><span><b>从文件导入</b><small>重新选择会撤销上次预览，取消选择也需重新校验</small></span></button><button onClick={() => void backupSchedule()}><Archive /><span><b>兼容格式备份</b><small>保存到“文档/汐刻备份”</small></span></button><button onClick={() => void backupPersonalOs()}><Download /><span><b>备份 Personal OS 数据库</b><small>包含假期修改记录、执行记录与复盘</small></span></button></div>
           <label className="import-code">粘贴旧版日程备份 JSON<Textarea disabled={choosingBackup || importBusy} value={importText} onChange={(e) => { setImportText(e.target.value); setPendingImport(null); }} placeholder={'支持 schema 为 qishi.schedule 的备份。粘贴后先校验预览；原课程记录必须保持一致。'} /></label>
           {pendingImport && <section className="import-preview">
@@ -2224,6 +2225,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
             <small>确认后先备份再导入。资料文件、假期标注、专注会话和每日复盘保留。旧版单名单会转换为抽取项目并补齐默认项目。</small>
           </section>}
           <div className="data-hint"><Sparkles /><span><b>让 AI 帮你安排</b><small>直接说出需求，在可编辑卡片中核对日期和时间，再确认保存。</small></span><button onClick={() => openAiWithPrompt('我想安排接下来的日程，请先了解我的需求，再生成可编辑的草案。')}>打开 AI</button></div>
+          </div>
           <DialogFooter><Button variant="outline" disabled={importBusy || choosingBackup} onClick={() => { setPendingImport(null); setModal(null); }}>关闭</Button>{pendingImport ? <Button disabled={importBusy || choosingBackup} onClick={() => void applyBackup(pendingImport).catch((error) => showNotice(error instanceof Error ? error.message : '导入失败，原数据未修改'))}>{importBusy ? <LoaderCircle className="spin" /> : <Upload />}{importBusy ? '正在备份并导入' : '确认导入'}</Button> : <Button disabled={choosingBackup || !importText.trim()} onClick={() => { try { prepareBackup(importText); showNotice('数据校验通过，请核对预览'); } catch (error) { showNotice(error instanceof Error ? error.message : '导入失败：请检查 JSON 格式'); } }}><Upload />校验并预览</Button>}</DialogFooter>
         </DialogContent>}
 
@@ -2248,7 +2250,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         {shownModal === 'search' && <DialogContent className="qishi-dialog search-dialog">
           <DialogHeader><DialogTitle>搜索日程</DialogTitle><DialogDescription>搜索当前第 {weekNumber} 周的课程、教室、教师或课程代码。</DialogDescription></DialogHeader>
           <div className="search-field"><Search /><Input autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="输入关键词" /></div>
-          <div className="search-results">{searchResults.map((course) => <button key={course.id} onClick={() => openCourse(course)}><i className={course.tone} /><span><strong>{course.name}</strong><small>{dayNames[course.day - 1]} · {course.time} · {course.location}</small></span><ChevronRight /></button>)}{searchQuery && !searchResults.length && <div className="mini-empty"><Search /><p>没有匹配的课程</p></div>}</div>
+          <div className="search-results">{searchResults.map((course) => <button key={course.id} onClick={() => openCourse(course, dateForWeekDay(weekNumber, course.day))}><i className={course.tone} /><span><strong>{course.name}</strong><small>{dateForWeekDay(weekNumber, course.day)} · {dayNames[course.day - 1]} · {course.time} · {course.location}</small></span><ChevronRight /></button>)}{searchQuery && !searchResults.length && <div className="mini-empty"><Search /><p>没有匹配的课程</p></div>}</div>
         </DialogContent>}
       </Dialog>
 
