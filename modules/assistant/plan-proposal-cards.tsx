@@ -13,6 +13,16 @@ import type {
   ProposalOverlapConfirmation,
 } from '@/lib/personal-os-model';
 import type { TaskDraft } from '../tasks/domain.mjs';
+import {
+  createProposalCardState,
+  isActionSelected,
+  reconcileProposalCardState,
+  setActionSelected,
+  stageLocalEdit,
+  stageLocalRemove,
+  updateProposalStartDate,
+  type ProposalCardState,
+} from './proposal-card-state';
 import { proposalFeedback } from './proposal-presentation';
 
 type Props = {
@@ -45,7 +55,17 @@ export function PlanProposalCards({
   onConfirm,
   onCancel,
 }: Props) {
-  const [selection, setSelection] = useState<Record<number, boolean>>({});
+  const [cardState, setCardState] = useState<ProposalCardState<PlanAction>>(
+    () => createProposalCardState(actions),
+  );
+  const effectiveState =
+    cardState.actions === actions
+      ? cardState
+      : reconcileProposalCardState(cardState, actions);
+  if (cardState.actions !== actions) {
+    setCardState(effectiveState);
+  }
+  const { selection, cardKeys } = effectiveState;
   const [overlapAcceptance, setOverlapAcceptance] = useState<{
     preview: ProposalOverlapPreview | null;
     keys: Record<string, boolean>;
@@ -65,14 +85,17 @@ export function PlanProposalCards({
   }, [error]);
   const ready = actions
     .map((action, index) => ({ index, ready: !missingFields(action).length }))
-    .filter((item) => item.ready && selection[item.index] !== false)
+    .filter((item) => item.ready && isActionSelected(selection, item.index))
     .map((item) => item.index);
-  const change = (index: number, patch: Partial<PlanAction>) =>
-    onChange(
-      actions.map((action, i) =>
-        i === index ? { ...action, ...patch } : action,
-      ),
+  const replaceAction = (index: number, nextAction: PlanAction) => {
+    const nextActions = actions.map((action, i) =>
+      i === index ? nextAction : action,
     );
+    setCardState(stageLocalEdit(effectiveState, nextActions));
+    onChange(nextActions);
+  };
+  const change = (index: number, patch: Partial<PlanAction>) =>
+    replaceAction(index, { ...actions[index], ...patch });
   return (
     <section
       className={`proposal-cards${invalid ? ' is-invalid' : ''}`}
@@ -133,19 +156,27 @@ export function PlanProposalCards({
           return (
             <article
               className={`proposal-card ${missing.length ? 'needs-input' : ''}`}
-              key={`${index}:${action.type}`}
+              key={`${cardKeys[index] ?? index}:${action.type}`}
             >
               <div className="proposal-card-heading">
                 <label>
                   <input
                     type="checkbox"
                     disabled={locked || !!missing.length}
-                    checked={!missing.length && selection[index] !== false}
+                    checked={
+                      !missing.length && isActionSelected(selection, index)
+                    }
                     onChange={(event) => {
                       onDismissOverlaps?.();
-                      setSelection({
-                        ...selection,
-                        [index]: event.target.checked,
+                      setCardState({
+                        ...effectiveState,
+                        selection: setActionSelected(
+                          selection,
+                          index,
+                          event.target.checked,
+                        ),
+                        pendingConfirmIndices: null,
+                        pendingLocalChange: null,
                       });
                     }}
                   />
@@ -192,7 +223,10 @@ export function PlanProposalCards({
                       type="date"
                       value={action.date}
                       onChange={(event) =>
-                        change(index, { date: event.target.value })
+                        replaceAction(
+                          index,
+                          updateProposalStartDate(action, event.target.value),
+                        )
                       }
                     />
                   </label>
@@ -269,8 +303,9 @@ export function PlanProposalCards({
                   type="button"
                   disabled={locked}
                   onClick={() => {
-                    setSelection({});
-                    onChange(actions.filter((_, i) => i !== index));
+                    const removed = stageLocalRemove(effectiveState, index);
+                    setCardState(removed.state);
+                    onChange(removed.actions);
                   }}
                 >
                   移除草案
@@ -352,7 +387,12 @@ export function PlanProposalCards({
               (!!overlaps &&
                 !overlaps.conflicts.every((item) => accepted[item.key]))
             }
-            onClick={() =>
+            onClick={() => {
+              setCardState({
+                ...effectiveState,
+                pendingConfirmIndices: ready,
+                pendingLocalChange: null,
+              });
               void onConfirm(
                 ready,
                 overlaps
@@ -365,8 +405,8 @@ export function PlanProposalCards({
                         .map((item) => item.key),
                     }
                   : undefined,
-              )
-            }
+              );
+            }}
           >
             {busy
               ? '正在保存…'

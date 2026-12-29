@@ -68,14 +68,25 @@ export function planRequest(request: PlanningRequest, context: PlanningContext, 
   const availability = calculateAvailability(calendar, { now: options.now, minDurationMinutes: 1, dailyWindow: request.constraints.dailyWindow! });
   const deadline = [task?.dueAt, options.deadlineAt].filter((value): value is string => !!value).sort((a, b) => readTimestamp(a) - readTimestamp(b))[0] ?? null;
   // Candidate-relative changes only narrow already verified free slots; courses and deadlines still apply.
-  const freeSlots = availability.freeSlots.flatMap(slot => {
-    let intervals = [{ start: Math.max(readTimestamp(slot.startAt), options.notBefore ? readTimestamp(options.notBefore) : 0), end: readTimestamp(slot.endAt) }];
-    for (const excluded of options.excludedSlots ?? []) {
-      const start = readTimestamp(excluded.startAt), end = readTimestamp(excluded.endAt);
-      intervals = intervals.flatMap(part => end <= part.start || start >= part.end ? [part]
-        : [{ start: part.start, end: Math.min(part.end, start) }, { start: Math.max(part.start, end), end: part.end }]);
+  const notBefore = options.notBefore != null ? readTimestamp(options.notBefore) : -Infinity;
+  const excludedSlots = (options.excludedSlots ?? []).map((excluded) => ({
+    start: readTimestamp(excluded.startAt),
+    end: readTimestamp(excluded.endAt),
+  }));
+  const freeSlots = availability.freeSlots.flatMap((slot) => {
+    const start = Math.max(readTimestamp(slot.startAt), notBefore);
+    const end = readTimestamp(slot.endAt);
+    let intervals = end > start ? [{ start, end }] : [];
+    for (const excluded of excludedSlots) {
+      intervals = intervals.flatMap((part) => excluded.end <= part.start || excluded.start >= part.end ? [part]
+        : [{ start: part.start, end: Math.min(part.end, excluded.start) }, { start: Math.max(part.start, excluded.end), end: part.end }]
+          .filter((item) => item.end > item.start));
     }
-    return intervals.filter(part => part.end > part.start).map(part => ({
+    // Conservatively align sliced bounds inward to whole minutes so candidates stay >= notBefore and disjoint from excludedSlots.
+    return intervals.map((part) => ({
+      start: Math.ceil(part.start / 60000) * 60000,
+      end: Math.floor(part.end / 60000) * 60000,
+    })).filter((part) => part.end > part.start).map((part) => ({
       ...slot, startAt: new Date(part.start).toISOString(), endAt: new Date(part.end).toISOString(),
       durationMinutes: (part.end - part.start) / 60000,
     }));

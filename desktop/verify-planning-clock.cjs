@@ -138,6 +138,50 @@ test('new messages store real timestamps; legacy messages remain explicitly unda
   assert.equal(JSON.stringify(old), before);
 });
 
+test('chatMessageTime rejects rolled-over dates, out-of-bounds times/offsets, and preserves valid fractional/offset timestamps', () => {
+  for (const invalid of [
+    '2026-02-30T10:00:00Z',
+    '2026-02-29T10:00:00Z',
+    '1900-02-29T00:00:00Z',
+    '2026-04-31T12:00:00+08:00',
+    '2026-06-31T23:59:59+08:00',
+    '2026-00-10T10:00:00Z',
+    '2026-13-01T10:00:00Z',
+    '2026-05-00T10:00:00Z',
+    '2026-05-01T24:00:00Z',
+    '2026-05-01T25:00:00Z',
+    '2026-05-01T12:60:00Z',
+    '2026-05-01T12:00:60Z',
+    '2026-05-01T12:00:00+25:00',
+    '2026-05-01T12:00:00-24:00',
+    '2026-05-01T12:00:00+08:60',
+    '2026-05-01T12:00:00+25:99',
+    '0000-01-01T00:00:00+08:00',
+    '9999-12-31T20:00:00Z',
+    '2026-10-13',
+    '2026-10-13 09:00:00Z',
+    '2026-10-13T09:00:00.1234Z',
+  ]) {
+    assert.equal(chatMessageTime(invalid), null, `expected ${invalid} to be rejected`);
+    assert.match(chatMessageContext({ role: 'user', text: '旧记录', createdAt: invalid }, '旧记录'), /时间未记录/, `expected ${invalid} context fallback`);
+  }
+
+  for (const { input, expected } of [
+    { input: '2026-10-13T16:30:00Z', expected: { iso: '2026-10-13T16:30:00.000Z', label: '2026-10-14 00:30' } },
+    { input: '2026-10-13T16:30:00.5Z', expected: { iso: '2026-10-13T16:30:00.500Z', label: '2026-10-14 00:30' } },
+    { input: '2026-10-13T16:30:00.25Z', expected: { iso: '2026-10-13T16:30:00.250Z', label: '2026-10-14 00:30' } },
+    { input: '2026-10-13T16:30:00.123Z', expected: { iso: '2026-10-13T16:30:00.123Z', label: '2026-10-14 00:30' } },
+    { input: '2026-10-13T14:00:30.456+08:00', expected: { iso: '2026-10-13T06:00:30.456Z', label: '2026-10-13 14:00' } },
+    { input: '2026-10-13T23:30:00-05:00', expected: { iso: '2026-10-14T04:30:00.000Z', label: '2026-10-14 12:30' } },
+    { input: '2026-10-13T10:00:00+05:30', expected: { iso: '2026-10-13T04:30:00.000Z', label: '2026-10-13 12:30' } },
+    { input: '2024-02-29T16:30:00Z', expected: { iso: '2024-02-29T16:30:00.000Z', label: '2024-03-01 00:30' } },
+    { input: '2000-02-29T00:00:00+08:00', expected: { iso: '2000-02-28T16:00:00.000Z', label: '2000-02-29 00:00' } },
+    { input: '9999-12-31T15:59:59.999Z', expected: { iso: '9999-12-31T15:59:59.999Z', label: '9999-12-31 23:59' } },
+  ]) {
+    assert.deepEqual(chatMessageTime(input), expected, `expected ${input} to parse cleanly`);
+  }
+});
+
 test('chat timestamps survive SQLite reopen without migrating old records', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xike-clock-'));
   const filename = path.join(root, 'fixture.sqlite'); let store;

@@ -299,3 +299,305 @@ test('a corrupt guard only blocks its own draft, never an unrelated explicit pla
   await call('personal:proposal:apply', staged.id, [0], result.basis);
   assert.equal(store.readState().events[0].startTime, '09:00');
 });
+
+const { proposalFeedback } = loadTs(path.join(__dirname, '../modules/assistant/proposal-presentation.ts'));
+
+function createConfirmBatchHarness({ call, staged, basis }) {
+  const pageSource = fs.readFileSync(path.join(__dirname, '../app/page.tsx'), 'utf8');
+  const start = pageSource.indexOf('  const confirmBatch =');
+  const end = pageSource.indexOf('  const knowledgeApi =');
+  assert.ok(start > 0 && end > start, 'expected confirmBatch slice in app/page.tsx');
+  const compiled = ts.transpileModule(pageSource.slice(start, end) + '\nglobalThis.confirmBatch = confirmBatch;', {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const state = {
+    pendingProposalId: staged.id,
+    batchActions: structuredClone(staged.actions),
+    proposalError: '',
+    proposalBusy: false,
+    aiSchedulingTaskId: staged.taskId ?? null,
+    proposalTaskDraft: staged.newTask ?? null,
+    proposalOverlaps: null,
+    calendarRevision: { current: staged.baseRevision },
+    pendingProposalBasis: { current: basis ? structuredClone(basis) : undefined },
+    planningDialogue: { current: null },
+    dataEpoch: { current: 0 },
+    healthBasis: { current: { workouts: '' } },
+  };
+  const scope = {
+    window: {
+      qishiDesktop: {
+        updatePlanProposal: (id, actions) => call('personal:proposal:update', id, actions),
+        createPlanProposal: (...args) => call('personal:proposal:create', ...args),
+        previewPlanProposal: (id, indices) => call('personal:proposal:preview', id, indices),
+        applyPlanProposal: (id, indices, reqBasis, overlap) => call('personal:proposal:apply', id, indices, reqBasis, overlap),
+      },
+    },
+    proposalLock: { current: false },
+    draftQueue: { current: Promise.resolve() },
+    saveQueue: { current: Promise.resolve() },
+    dataEpoch: state.dataEpoch,
+    calendarRevision: state.calendarRevision,
+    healthBasis: state.healthBasis,
+    pendingProposalBasis: state.pendingProposalBasis,
+    planningDialogue: state.planningDialogue,
+    saveError: '',
+    characterReaction: { captureScheduleSave: () => ({ committed() {}, failed() {} }) },
+    proposalFeedback,
+    invalidatePlanningDraft: value => value ? { ...value, draft: value.draft ? { ...value.draft, status: 'invalid' } : null } : null,
+    interval: action => ({ start: Date.parse(`${action.date}T${action.startTime}:00+08:00`), end: Date.parse(`${action.endDate || action.date}T${action.endTime}:00+08:00`) }),
+    setProposalBusy: value => { state.proposalBusy = value; },
+    setProposalError: value => { state.proposalError = typeof value === 'function' ? value(state.proposalError) : value; },
+    setPendingProposalId: value => { state.pendingProposalId = value; },
+    setWorkouts() {},
+    setCustomEvents() {},
+    setAnnotations() {},
+    setBatchActions: value => { state.batchActions = value; },
+    setStudyTasks() {},
+    setProposalOverlaps: value => { state.proposalOverlaps = value; },
+    setModal() {},
+    setAiSchedulingTaskId: value => { state.aiSchedulingTaskId = value; },
+    setProposalTaskDraft: value => { state.proposalTaskDraft = value; },
+    setPlanningCanContinue() {},
+    showNotice() {},
+    appendChatMessage() {},
+    setChatMessages() {},
+  };
+  Object.defineProperties(scope, {
+    pendingProposalId: { get: () => state.pendingProposalId, enumerable: true },
+    batchActions: { get: () => state.batchActions, enumerable: true },
+    proposalError: { get: () => state.proposalError, enumerable: true },
+    aiSchedulingTaskId: { get: () => state.aiSchedulingTaskId, enumerable: true },
+    proposalTaskDraft: { get: () => state.proposalTaskDraft, enumerable: true },
+  });
+  vm.runInNewContext(compiled, scope, { filename: 'app/page.tsx#confirmBatch' });
+  return { confirmBatch: scope.confirmBatch, state };
+}
+
+void test('ordinary 2-action proposal partial confirmation advances expectedRevision and confirms remaining action', async t => {
+  const { call, store } = await fixture(t);
+  const initialRevision = store.getRevision();
+  const actions = [
+    { type: 'upsert', title: '复习A', date, startTime: '09:00', endTime: '10:00' },
+    { type: 'upsert', title: '复习B', date, startTime: '10:00', endTime: '11:00' },
+  ];
+  const basis = { expectedRevision: initialRevision, taskId: null, taskRevision: null };
+  const staged = await call('personal:proposal:create', actions, null, initialRevision, basis);
+  const harness = createConfirmBatchHarness({ call, staged, basis });
+
+  await harness.confirmBatch([0]);
+  assert.equal(harness.state.proposalError, '');
+  assert.equal(store.readState().events.length, 1);
+  assert.equal(store.readState().events[0].title, '复习A');
+  assert.equal(harness.state.batchActions.length, 1);
+  assert.equal(harness.state.pendingProposalId, staged.id);
+  assert.equal(harness.state.calendarRevision.current, initialRevision + 1);
+  assert.equal(harness.state.pendingProposalBasis.current.expectedRevision, initialRevision + 1);
+
+  await harness.confirmBatch([0]);
+  assert.equal(harness.state.proposalError, '');
+  assert.equal(store.readState().events.length, 2);
+  assert.deepEqual(store.readState().events.map(item => item.title), ['复习A', '复习B']);
+  assert.equal(harness.state.pendingProposalId, null);
+  assert.equal(harness.state.pendingProposalBasis.current, undefined);
+  assert.equal(store.getProposal(staged.id).status, 'applied');
+});
+
+void test('Memory-guarded 2-action proposal partial confirmation succeeds both in-session and after restart', async t => {
+  const fixtureData = await fixture(t);
+  const { call, config, store } = fixtureData;
+  const planned = proposal(await runPlanningAgent(input, config));
+  const note = planned.input.actions[0].note;
+  const twoActions = [
+    { type: 'upsert', title: '复习上段', date, startTime: '19:00', endTime: '20:00', note },
+    { type: 'upsert', title: '复习下段', date, startTime: '20:00', endTime: '21:00', note },
+  ];
+  const staged = await call('personal:proposal:create', twoActions, null, planned.input.expectedRevision, planned.basis);
+  const key1 = runtime.proposalMemoryGuardKey(staged.id);
+  const harness = createConfirmBatchHarness({ call, staged, basis: planned.basis });
+
+  await harness.confirmBatch([0]);
+  assert.equal(harness.state.proposalError, '');
+  assert.equal(store.readState().events.length, 1);
+  assert.equal(store.getProposal(staged.id).status, 'pending');
+  assert.equal(harness.state.pendingProposalBasis.current.expectedRevision, planned.input.expectedRevision + 1);
+  assert.deepEqual(harness.state.pendingProposalBasis.current.memory, planned.basis.memory);
+  const updatedGuard = runtime.parseProposalMemoryGuards(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key1).value).entries[0];
+  assert.equal(updatedGuard.expectedRevision, planned.input.expectedRevision + 1);
+  assert.deepEqual(updatedGuard.basis, planned.basis.memory);
+
+  await harness.confirmBatch([0]);
+  assert.equal(harness.state.proposalError, '');
+  assert.equal(store.readState().events.length, 2);
+  assert.deepEqual(store.readState().events.map(item => item.title), ['复习上段', '复习下段']);
+  assert.equal(store.getProposal(staged.id).status, 'applied');
+  assert.equal(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key1), undefined);
+
+  // After restart (without caller basis)
+  const rev2 = store.getRevision();
+  const basis2 = { expectedRevision: rev2, taskId: null, taskRevision: null, memory: planned.basis.memory };
+  const actions2 = [
+    { type: 'upsert', title: '次日复习1', date: '2030-01-03', startTime: '19:00', endTime: '20:00', note },
+    { type: 'upsert', title: '次日复习2', date: '2030-01-03', startTime: '20:00', endTime: '21:00', note },
+  ];
+  const staged2 = await call('personal:proposal:create', actions2, null, rev2, basis2);
+  const key2 = runtime.proposalMemoryGuardKey(staged2.id);
+  const step1 = await call('personal:proposal:apply', staged2.id, [0], basis2);
+  assert.equal(step1.remainingActions.length, 1);
+  assert.equal(step1.revision, rev2 + 1);
+
+  store.close();
+  const restarted = fixtureData.startHost();
+  await restarted.call('state:load');
+  const step2 = await restarted.call('personal:proposal:apply', staged2.id, [0]);
+  assert.equal(step2.remainingActions.length, 0);
+  const reopenedStore = fixtureData.stores.at(-1);
+  assert.equal(reopenedStore.readState().events.length, 4);
+  assert.equal(reopenedStore.getProposal(staged2.id).status, 'applied');
+  assert.equal(reopenedStore.db.prepare('SELECT value FROM metadata WHERE key=?').get(key2), undefined);
+
+  // After restart with recovered page-local basis (no memory field, matching app/page.tsx hydration)
+  const rev3 = reopenedStore.getRevision();
+  const basis3 = { expectedRevision: rev3, taskId: null, taskRevision: null, memory: planned.basis.memory };
+  const actions3 = [
+    { type: 'upsert', title: '第三日复习1', date: '2030-01-04', startTime: '19:00', endTime: '20:00', note },
+    { type: 'upsert', title: '第三日复习2', date: '2030-01-04', startTime: '20:00', endTime: '21:00', note },
+  ];
+  const staged3 = await restarted.call('personal:proposal:create', actions3, null, rev3, basis3);
+  const key3 = runtime.proposalMemoryGuardKey(staged3.id);
+  await restarted.call('personal:proposal:apply', staged3.id, [0], basis3);
+  reopenedStore.close();
+  const restarted2 = fixtureData.startHost();
+  await restarted2.call('state:load');
+  const pending = (await restarted2.call('personal:proposal:list')).find(item => item.id === staged3.id);
+  const recoveredBasis = { expectedRevision: pending.baseRevision, taskId: pending.taskId, taskRevision: null };
+  await restarted2.call('personal:proposal:apply', staged3.id, [0], recoveredBasis);
+  const reopenedStore2 = fixtureData.stores.at(-1);
+  assert.equal(reopenedStore2.readState().events.length, 6);
+  assert.equal(reopenedStore2.getProposal(staged3.id).status, 'applied');
+  assert.equal(reopenedStore2.db.prepare('SELECT value FROM metadata WHERE key=?').get(key3), undefined);
+});
+
+void test('disabling or mutating Memory between partial confirmation steps still rejects remaining action with REPLAN_REQUIRED', async t => {
+  // Case 1: disable Memory between step 1 and step 2
+  const fixture1 = await fixture(t);
+  const planned1 = proposal(await runPlanningAgent(input, fixture1.config));
+  const note1 = planned1.input.actions[0].note;
+  const staged1 = await fixture1.call('personal:proposal:create', [
+    { type: 'upsert', title: '复习1', date, startTime: '19:00', endTime: '20:00', note: note1 },
+    { type: 'upsert', title: '复习2', date, startTime: '20:00', endTime: '21:00', note: note1 },
+  ], null, planned1.input.expectedRevision, planned1.basis);
+  const step1 = await fixture1.call('personal:proposal:apply', staged1.id, [0], planned1.basis);
+  const snap1 = (await fixture1.call('memory:snapshot')).snapshot;
+  await fixture1.call('memory:enabled', false, consent(snap1));
+
+  await assert.rejects(
+    fixture1.call('personal:proposal:apply', staged1.id, [0], { ...planned1.basis, expectedRevision: step1.revision }),
+    error => error.code === 'REPLAN_REQUIRED' && /重新规划/.test(error.message),
+  );
+  fixture1.store.close();
+  const restarted1 = fixture1.startHost();
+  await restarted1.call('state:load');
+  await assert.rejects(
+    restarted1.call('personal:proposal:apply', staged1.id, [0]),
+    error => error.code === 'REPLAN_REQUIRED' && /重新规划/.test(error.message),
+  );
+  const reopened1 = fixture1.stores.at(-1);
+  assert.equal(reopened1.readState().events.length, 1);
+  assert.equal(reopened1.getProposal(staged1.id).status, 'pending');
+  assert.ok(reopened1.db.prepare('SELECT value FROM metadata WHERE key=?').get(runtime.proposalMemoryGuardKey(staged1.id)));
+
+  // Case 2: mutate Memory preference between step 1 and step 2
+  const fixture2 = await fixture(t);
+  const planned2 = proposal(await runPlanningAgent(input, fixture2.config));
+  const note2 = planned2.input.actions[0].note;
+  const staged2 = await fixture2.call('personal:proposal:create', [
+    { type: 'upsert', title: '复习A', date, startTime: '19:00', endTime: '20:00', note: note2 },
+    { type: 'upsert', title: '复习B', date, startTime: '20:00', endTime: '21:00', note: note2 },
+  ], null, planned2.input.expectedRevision, planned2.basis);
+  const step2a = await fixture2.call('personal:proposal:apply', staged2.id, [0], planned2.basis);
+  const snap2 = (await fixture2.call('memory:snapshot')).snapshot;
+  await fixture2.call('memory:update', snap2.memories[0].id, { source: 'user_confirmed', value: { ...schedule.value, startTime: '18:00' } }, consent(snap2));
+  const latest2 = (await fixture2.call('memory:snapshot')).snapshot;
+
+  await assert.rejects(
+    fixture2.call('personal:proposal:apply', staged2.id, [0], { ...planned2.basis, expectedRevision: step2a.revision }),
+    error => error.code === 'REPLAN_REQUIRED' && /重新规划/.test(error.message),
+  );
+  await assert.rejects(
+    fixture2.call('personal:proposal:apply', staged2.id, [0], { ...planned2.basis, expectedRevision: step2a.revision, memory: { ...planned2.basis.memory, revision: latest2.revision } }),
+    /依据不一致/,
+  );
+  await assert.rejects(
+    fixture2.call('personal:proposal:apply', staged2.id, [0]),
+    error => error.code === 'REPLAN_REQUIRED' && /重新规划/.test(error.message),
+  );
+  assert.equal(fixture2.store.readState().events.length, 1);
+  assert.equal(fixture2.store.getProposal(staged2.id).status, 'pending');
+});
+
+void test('full apply and reject clean up Memory guard rows, and guard sync failure rolls back partial apply atomically', async t => {
+  const { call, config, create, store } = await fixture(t);
+
+  // Full apply cleans up guard row
+  const planned1 = proposal(await runPlanningAgent(input, config));
+  const staged1 = await create(planned1);
+  const key1 = runtime.proposalMemoryGuardKey(staged1.id);
+  assert.ok(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key1));
+  await call('personal:proposal:apply', staged1.id, [0], planned1.basis);
+  assert.equal(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key1), undefined);
+
+  // Direct reject cleans up guard row
+  const rev2 = store.getRevision();
+  const basis2 = { expectedRevision: rev2, taskId: null, taskRevision: null, memory: planned1.basis.memory };
+  const note = planned1.input.actions[0].note;
+  const staged2 = await call('personal:proposal:create', [
+    { type: 'upsert', title: '待拒绝1', date: '2030-01-03', startTime: '19:00', endTime: '20:00', note },
+    { type: 'upsert', title: '待拒绝2', date: '2030-01-03', startTime: '20:00', endTime: '21:00', note },
+  ], null, rev2, basis2);
+  const key2 = runtime.proposalMemoryGuardKey(staged2.id);
+  assert.ok(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key2));
+  await call('personal:proposal:reject', staged2.id);
+  assert.equal(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key2), undefined);
+
+  // Partial apply followed by reject cleans up guard row
+  const rev3 = store.getRevision();
+  const basis3 = { expectedRevision: rev3, taskId: null, taskRevision: null, memory: planned1.basis.memory };
+  const staged3 = await call('personal:proposal:create', [
+    { type: 'upsert', title: '半确认1', date: '2030-01-04', startTime: '19:00', endTime: '20:00', note },
+    { type: 'upsert', title: '半确认2', date: '2030-01-04', startTime: '20:00', endTime: '21:00', note },
+  ], null, rev3, basis3);
+  const key3 = runtime.proposalMemoryGuardKey(staged3.id);
+  await call('personal:proposal:apply', staged3.id, [0], basis3);
+  assert.ok(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key3));
+  await call('personal:proposal:reject', staged3.id);
+  assert.equal(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key3), undefined);
+
+  // Guard update failure during partial apply rolls back atomically
+  const rev4 = store.getRevision();
+  const eventsBefore = store.readState().events.length;
+  const basis4 = { expectedRevision: rev4, taskId: null, taskRevision: null, memory: planned1.basis.memory };
+  const staged4 = await call('personal:proposal:create', [
+    { type: 'upsert', title: '回滚1', date: '2030-01-05', startTime: '19:00', endTime: '20:00', note },
+    { type: 'upsert', title: '回滚2', date: '2030-01-05', startTime: '20:00', endTime: '21:00', note },
+  ], null, rev4, basis4);
+  const key4 = runtime.proposalMemoryGuardKey(staged4.id);
+  const originalGuard = store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key4).value;
+  const prepare = store.db.prepare;
+  store.db.prepare = function (sql) {
+    const statement = prepare.call(this, sql);
+    if (!sql.startsWith('INSERT INTO metadata')) return statement;
+    return { run: (...args) => { if (String(args[0]).startsWith(runtime.MEMORY_PROPOSAL_GUARD_PREFIX)) throw new Error('injected guard sync failure'); return statement.run(...args); } };
+  };
+  try {
+    await assert.rejects(call('personal:proposal:apply', staged4.id, [0], basis4), /injected guard sync failure/);
+  } finally {
+    store.db.prepare = prepare;
+  }
+  assert.equal(store.readState().events.length, eventsBefore);
+  assert.equal(store.getRevision(), rev4);
+  assert.equal(store.getProposal(staged4.id).baseRevision, rev4);
+  assert.equal(store.getProposal(staged4.id).actions.length, 2);
+  assert.equal(store.db.prepare('SELECT value FROM metadata WHERE key=?').get(key4).value, originalGuard);
+});
+

@@ -198,3 +198,49 @@ test('IPC retains unguarded legacy behavior and validates the Task deadline afte
   await call('personal:proposal:update', updated.id, plan.input.actions);
   assert.equal((await call('personal:proposal:apply', p.id, [0])).changes.length, 1);
 });
+
+test('conversational planning asks for duration instead of erroring when task recorded minutes exceed 1440 or are fractional', async () => {
+  const oversized = { ...task, id: 't-big', title: '毕业设计', estimatedMinutes: 1800, remainingMinutes: null };
+  const readOversized = async () => data({ tasks: { tasks: [oversized] } });
+  const first = await runPlanningAgent('帮我安排毕业设计', options({ dialogue: null, readContext: readOversized }));
+  assert.equal(first.handled, true);
+  assert.equal(first.status, 'clarification');
+  assert.match(first.reply, /1–1440/);
+  assert.equal('input' in first, false);
+  assert.deepEqual(first.dialogue.selectedTaskIds, ['t-big']);
+  assert.equal(first.dialogue.effectiveDurationMinutes, null);
+  const resolved = proposal(await runPlanningAgent('120分钟', options({ dialogue: first.dialogue, readContext: readOversized })));
+  assert.equal(resolved.input.taskId, 't-big');
+  assert.equal(resolved.dialogue.draft.durationMinutes, 120);
+
+  const fractional = { ...task, id: 't-frac', title: '实验报告', estimatedMinutes: 45.5, remainingMinutes: null };
+  const readFractional = async () => data({ tasks: { tasks: [fractional] } });
+  const fracFirst = await runPlanningAgent('帮我安排明天实验报告，09:00-12:00', options({ dialogue: null, readContext: readFractional }));
+  assert.equal(fracFirst.status, 'clarification');
+  assert.match(fracFirst.reply, /1–1440/);
+  assert.deepEqual(fracFirst.dialogue.selectedTaskIds, ['t-frac']);
+  const fracResolved = proposal(await runPlanningAgent('60分钟', options({ dialogue: fracFirst.dialogue, readContext: readFractional })));
+  assert.equal(fracResolved.input.taskId, 't-frac');
+  assert.equal(fracResolved.input.actions[0].startTime, '09:00');
+  assert.equal(fracResolved.input.actions[0].endTime, '10:00');
+});
+
+test('conversational planning treats estimatedMinutes: 0 with null remainingMinutes as missing duration while keeping remainingMinutes: 0 guard', async () => {
+  const zeroEstimate = { ...task, id: 't-zero-est', title: '课程整理', estimatedMinutes: 0, remainingMinutes: null };
+  const readZeroEst = async () => data({ tasks: { tasks: [zeroEstimate] } });
+  const asked = await runPlanningAgent('帮我安排明天课程整理，09:00-12:00', options({ dialogue: null, askForMissingDuration: true, readContext: readZeroEst }));
+  assert.equal(asked.status, 'clarification');
+  assert.equal(asked.reply, '这项安排需要多少分钟？');
+  assert.deepEqual(asked.dialogue.selectedTaskIds, ['t-zero-est']);
+  const defaulted = proposal(await runPlanningAgent('帮我安排明天课程整理，09:00-12:00', options({ dialogue: null, readContext: readZeroEst })));
+  assert.equal(defaulted.input.actions[0].startTime, '09:00');
+  assert.equal(defaulted.input.actions[0].endTime, '10:00');
+  assert.match(defaulted.reply, /1 小时默认值/);
+
+  const zeroRemaining = { ...task, id: 't-zero-rem', title: '已完成余量', estimatedMinutes: 60, remainingMinutes: 0 };
+  const readZeroRem = async () => data({ tasks: { tasks: [zeroRemaining] } });
+  const guarded = await runPlanningAgent('帮我安排明天已完成余量，09:00-12:00', options({ dialogue: null, askForMissingDuration: true, readContext: readZeroRem }));
+  assert.equal(guarded.status, 'clarification');
+  assert.match(guarded.reply, /剩余时长为零/);
+});
+

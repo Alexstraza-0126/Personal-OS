@@ -41,14 +41,75 @@ function timeframeFromText(text: string, today: string, issues: RequestClarifica
   return { startDate: today, endDate: today };
 }
 
+const CN_DURATION_DIGITS: Record<string, number> = {
+  零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+};
+
+function parseChineseDurationInteger(raw: string): number | null {
+  if (raw.length === 1 && Object.hasOwn(CN_DURATION_DIGITS, raw)) return CN_DURATION_DIGITS[raw];
+  const tens = raw.match(/^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/);
+  if (tens) {
+    return (tens[1] ? CN_DURATION_DIGITS[tens[1]] : 1) * 10 + (tens[2] ? CN_DURATION_DIGITS[tens[2]] : 0);
+  }
+  return null;
+}
+
+function parseDurationNumber(raw: string): number | null {
+  if (/^\d+(?:\.\d+)?$/.test(raw)) return Number(raw);
+  return parseChineseDurationInteger(raw);
+}
+
+const DURATION_TOKEN_PATTERN =
+  /(?<![\d零一二两三四五六七八九十百千万.])(?:(\d+(?:\.\d+)?|[零一二两三四五六七八九十百千万]+)\s*个?半\s*小时|(\d+(?:\.\d+)?|[零一二两三四五六七八九十百千万]+)\s*个?\s*小时(半(?!\s*小时))?|(\d+(?:\.\d+)?|[零一二两三四五六七八九十百千万]+)\s*分钟|([零一二两三四五六七八九十百千万]+点[零一二三四五六七八九]+)\s*个?\s*(?:小时|分钟))|(?<![\d零一二两三四五六七八九十百千万个大小半.])半\s*个?\s*小时/g;
+
 function durationFromText(text: string, issues: RequestClarification[]): number | null {
-  if (/[-−]\s*\d+(?:\.\d+)?\s*(分钟|小时)/.test(text)) {
+  if (/[-−]\s*\d+(?:\.\d+)?\s*(?:个半|个)?\s*(?:分钟|小时)/.test(text)) {
     issues.push({ field: 'durationMinutes', reason: 'invalid', message: '目标时长不能为负数。' });
     return null;
   }
-  const values = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(分钟|小时)/g)].map((match) => Number(match[1]) * (match[2] === '小时' ? 60 : 1));
-  if (text.includes('半小时')) values.push(30);
-  if (text.includes('一小时')) values.push(60);
+  const values: number[] = [];
+  for (const match of text.matchAll(DURATION_TOKEN_PATTERN)) {
+    if (match[5]) {
+      issues.push({ field: 'durationMinutes', reason: 'unsupported', message: '请用明确数字或常见中文表示时长，例如“1.5小时”或“一个半小时”。' });
+      return null;
+    }
+    if (match[1] !== undefined) {
+      const hours = parseDurationNumber(match[1]);
+      if (hours === null) {
+        issues.push({ field: 'durationMinutes', reason: 'unsupported', message: '请用明确数字或常见中文表示时长，例如“1.5小时”或“一个半小时”。' });
+        return null;
+      }
+      if (!Number.isInteger(hours) || hours < 1) {
+        issues.push({ field: 'durationMinutes', reason: 'invalid', message: '目标时长须为 1–1440 个整数分钟。' });
+        return null;
+      }
+      values.push(hours * 60 + 30);
+    } else if (match[2] !== undefined) {
+      const hours = parseDurationNumber(match[2]);
+      if (hours === null) {
+        issues.push({ field: 'durationMinutes', reason: 'unsupported', message: '请用明确数字或常见中文表示时长，例如“1.5小时”或“一个半小时”。' });
+        return null;
+      }
+      if (match[3]) {
+        if (!Number.isInteger(hours) || hours < 1) {
+          issues.push({ field: 'durationMinutes', reason: 'invalid', message: '目标时长须为 1–1440 个整数分钟。' });
+          return null;
+        }
+        values.push(hours * 60 + 30);
+      } else {
+        values.push(hours * 60);
+      }
+    } else if (match[4] !== undefined) {
+      const minutes = parseDurationNumber(match[4]);
+      if (minutes === null) {
+        issues.push({ field: 'durationMinutes', reason: 'unsupported', message: '请用明确数字或常见中文表示时长，例如“45分钟”或“一小时”。' });
+        return null;
+      }
+      values.push(minutes);
+    } else {
+      values.push(30);
+    }
+  }
   if (new Set(values).size > 1) {
     issues.push({ field: 'durationMinutes', reason: 'ambiguous', message: '发现多个时长，请明确本次目标时长。' });
     return null;

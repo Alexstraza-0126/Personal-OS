@@ -331,6 +331,50 @@ test('task titles containing addition words do not become relative-duration inst
   const first = proposal(await runPlanningAgent('帮我安排明天完成加法作业两小时', options({ readContext: async () => data({ tasks: { tasks: [] } }) })));
   assert.equal(first.dialogue.durationMinutes, 120);
 });
+test('compound verbs ending in 加/减 set absolute duration on first turn and follow-ups while explicit delta operators remain relative', async () => {
+  const noTasks = { readContext: async () => data({ tasks: { tasks: [] } }) };
+  const meeting = proposal(await runPlanningAgent('帮我安排明天参加1小时会议，下午', options(noTasks)));
+  assert.equal(meeting.dialogue.durationMinutes, 60);
+  assert.equal(meeting.input.actions[0].date, tomorrow);
+  assert.equal(meeting.input.actions[0].startTime, '12:00');
+  assert.equal(meeting.input.actions[0].endTime, '13:00');
+
+  const interview = proposal(await runPlanningAgent('帮我安排明天参加30分钟面试', options(noTasks)));
+  assert.equal(interview.dialogue.durationMinutes, 30);
+
+  const lab = proposal(await runPlanningAgent('帮我安排明天参加2小时实验', options(noTasks)));
+  assert.equal(lab.dialogue.durationMinutes, 120);
+
+  const extraQa = proposal(await runPlanningAgent('帮我安排明天附加30分钟答疑', options(noTasks)));
+  assert.equal(extraQa.dialogue.durationMinutes, 30);
+
+  const pending = await runPlanningAgent('明天晚上两小时', options({ readContext: () => { throw new Error('unnecessary'); } }));
+  assert.equal(pending.dialogue.durationMinutes, 120);
+  const replaced = proposal(await continueWith('参加30分钟面试', pending, noTasks));
+  assert.equal(replaced.dialogue.durationMinutes, 30);
+  assert.equal(replaced.input.actions[0].startTime, '18:00');
+  assert.equal(replaced.input.actions[0].endTime, '18:30');
+
+  const { updatePlanningDialogue } = loadTs(path.join(__dirname, '../lib/agent/service/planning-dialogue.ts'));
+  for (const phrase of ['改成参加30分钟面试', '改成附加30分钟答疑', '改成追加30分钟实验', '改成削减30分钟复盘', '改成缩减30分钟复盘']) {
+    const updated = updatePlanningDialogue(phrase, pending.dialogue, [], at, true);
+    assert.equal(updated.durationMinutes, 30, phrase);
+  }
+
+  let current = meeting;
+  for (const [followupText, expectedMinutes, expectedEnd] of [
+    ['再加半小时', 90, '13:30'],
+    ['加30分钟', 120, '14:00'],
+    ['增加30分钟', 150, '14:30'],
+    ['加半小时', 180, '15:00'],
+    ['缩短15分钟', 165, '14:45'],
+    ['减30分钟', 135, '14:15'],
+  ]) {
+    current = proposal(await continueWith(followupText, current, noTasks));
+    assert.equal(current.dialogue.durationMinutes, expectedMinutes, followupText);
+    assert.equal(current.input.actions[0].endTime, expectedEnd, followupText);
+  }
+});
 test('a past explicit date without a window keeps the original date clarification', async () => {
   const result = await runPlanningAgent('帮我安排2026-10-19光电子作业', options());
   assert.equal(result.status, 'clarification');
@@ -354,3 +398,160 @@ test('card edits remain part of the same dialogue; duration follow-up uses the v
   const editExpired = reflectPlanningDraft(expired, [{ ...first.input.actions[0], startTime: '' }]);
   assert.equal(reflectPlanningDraft(editExpired, first.input.actions).draft.status, 'invalid', 'card repair cannot revive expired evidence');
 });
+
+test('card edits outside or straddling dailyWindow widen window endTime while in-window edits preserve it', async () => {
+  const { reflectPlanningDraft } = loadTs(path.join(__dirname, '../lib/agent/service/planning-dialogue.ts'));
+  const morning = proposal(await runPlanningAgent('帮我安排明天上午光电子作业一小时', options()));
+  assert.deepEqual(morning.dialogue.dailyWindow, { startTime: '08:00', endTime: '12:00' });
+  assert.equal(morning.input.actions[0].startTime, '08:00');
+  assert.equal(morning.input.actions[0].endTime, '09:00');
+
+  // Moving draft past window end (14:00-15:00) must widen dailyWindow.endTime to 00:00 instead of creating an inverted window.
+  const movedPast = reflectPlanningDraft(morning.dialogue, [{ ...morning.input.actions[0], startTime: '14:00', endTime: '15:00' }]);
+  assert.deepEqual(movedPast.dailyWindow, { startTime: '14:00', endTime: '00:00' });
+  const expandedPast = proposal(await continueWith('再加半小时', { ...morning, dialogue: movedPast }));
+  assert.equal(expandedPast.input.actions[0].startTime, '14:00');
+  assert.equal(expandedPast.input.actions[0].endTime, '15:30');
+  const regeneratedPast = proposal(await continueWith('重新生成', { ...morning, dialogue: movedPast }));
+  assert.equal(regeneratedPast.input.actions[0].startTime, '14:00');
+  assert.equal(regeneratedPast.input.actions[0].endTime, '15:00');
+  const laterPast = proposal(await continueWith('晚一点', { ...morning, dialogue: movedPast }));
+  assert.equal(laterPast.input.actions[0].startTime, '14:30');
+  assert.equal(laterPast.input.actions[0].endTime, '15:30');
+
+  // Moving draft to start exactly at window end (12:00-13:00) must also widen endTime.
+  const atBoundary = reflectPlanningDraft(morning.dialogue, [{ ...morning.input.actions[0], startTime: '12:00', endTime: '13:00' }]);
+  assert.deepEqual(atBoundary.dailyWindow, { startTime: '12:00', endTime: '00:00' });
+  const regeneratedBoundary = proposal(await continueWith('重新生成', { ...morning, dialogue: atBoundary }));
+  assert.equal(regeneratedBoundary.input.actions[0].startTime, '12:00');
+  assert.equal(regeneratedBoundary.input.actions[0].endTime, '13:00');
+
+  // Straddling window end (11:30-12:30) must widen endTime so regeneration does not fail with insufficient_contiguous_time.
+  const straddling = reflectPlanningDraft(morning.dialogue, [{ ...morning.input.actions[0], startTime: '11:30', endTime: '12:30' }]);
+  assert.deepEqual(straddling.dailyWindow, { startTime: '11:30', endTime: '00:00' });
+  const regeneratedStraddling = proposal(await continueWith('重新生成', { ...morning, dialogue: straddling }));
+  assert.equal(regeneratedStraddling.input.actions[0].startTime, '11:30');
+  assert.equal(regeneratedStraddling.input.actions[0].endTime, '12:30');
+  const expandedStraddling = proposal(await continueWith('再加半小时', { ...morning, dialogue: straddling }));
+  assert.equal(expandedStraddling.input.actions[0].startTime, '11:30');
+  assert.equal(expandedStraddling.input.actions[0].endTime, '13:00');
+
+  // Extending only endTime past window end (08:00-13:00) must widen endTime while keeping startTime.
+  const extendedEnd = reflectPlanningDraft(morning.dialogue, [{ ...morning.input.actions[0], endTime: '13:00' }]);
+  assert.deepEqual(extendedEnd.dailyWindow, { startTime: '08:00', endTime: '00:00' });
+  const regeneratedExtended = proposal(await continueWith('重新生成', { ...morning, dialogue: extendedEnd }));
+  assert.equal(regeneratedExtended.input.actions[0].startTime, '08:00');
+  assert.equal(regeneratedExtended.input.actions[0].endTime, '13:00');
+
+  // Midnight rollover (23:00-00:00) with implicit or explicit next-day endDate must widen endTime to 00:00.
+  const midnightImplicit = reflectPlanningDraft(morning.dialogue, [{ ...morning.input.actions[0], startTime: '23:00', endTime: '00:00', endDate: '' }]);
+  assert.deepEqual(midnightImplicit.dailyWindow, { startTime: '23:00', endTime: '00:00' });
+  const midnightRegen = proposal(await continueWith('重新生成', { ...morning, dialogue: midnightImplicit }));
+  assert.equal(midnightRegen.input.actions[0].startTime, '23:00');
+  assert.equal(midnightRegen.input.actions[0].endTime, '00:00');
+  assert.equal(midnightRegen.input.actions[0].endDate, '2026-10-22');
+  const midnightExplicit = reflectPlanningDraft(morning.dialogue, [{ ...morning.input.actions[0], startTime: '23:00', endTime: '00:00', endDate: '2026-10-22' }]);
+  assert.deepEqual(midnightExplicit.dailyWindow, { startTime: '23:00', endTime: '00:00' });
+
+  // Cross-day edit past midnight (23:00 to next-day 01:00) must widen even when prior windowEnd (06:00) lexically exceeds 01:00.
+  const dawn = proposal(await runPlanningAgent('帮我安排明天凌晨光电子作业一小时', options()));
+  assert.deepEqual(dawn.dialogue.dailyWindow, { startTime: '00:00', endTime: '06:00' });
+  const crossDay = reflectPlanningDraft(dawn.dialogue, [{ ...dawn.input.actions[0], startTime: '23:00', endDate: '2026-10-22', endTime: '01:00' }]);
+  assert.deepEqual(crossDay.dailyWindow, { startTime: '23:00', endTime: '00:00' });
+
+  // Editing within the existing morning window (09:00-10:00) must preserve endTime: '12:00'.
+  const withinWindow = reflectPlanningDraft(morning.dialogue, [{ ...morning.input.actions[0], startTime: '09:00', endTime: '10:00' }]);
+  assert.deepEqual(withinWindow.dailyWindow, { startTime: '09:00', endTime: '12:00' });
+  const expandedWithin = proposal(await continueWith('再加半小时', { ...morning, dialogue: withinWindow }));
+  assert.equal(expandedWithin.input.actions[0].startTime, '09:00');
+  assert.equal(expandedWithin.input.actions[0].endTime, '10:30');
+  assert.deepEqual(expandedWithin.dialogue.dailyWindow, { startTime: '09:00', endTime: '12:00' });
+});
+
+test('dialogueRequestOptions flags out-of-range/non-integer/negative recorded durations and marks zero estimate as defaultDuration', () => {
+  const { dialogueRequestOptions, updatePlanningDialogue } = loadTs(path.join(__dirname, '../lib/agent/service/planning-dialogue.ts'));
+  const base = updatePlanningDialogue('帮我安排毕业设计', null, ['p1'], at, false);
+  const oversized = dialogueRequestOptions(base, at, { remainingMinutes: null, estimatedMinutes: 1800, dueAt: null });
+  assert.equal(oversized.invalidRecordedDuration, true);
+  assert.equal(oversized.defaultDuration, false);
+  assert.equal(oversized.options.constraints.durationMinutes, 60);
+
+  const fractional = dialogueRequestOptions(base, at, { remainingMinutes: null, estimatedMinutes: 45.5, dueAt: null });
+  assert.equal(fractional.invalidRecordedDuration, true);
+  assert.equal(fractional.defaultDuration, false);
+
+  const negative = dialogueRequestOptions(base, at, { remainingMinutes: null, estimatedMinutes: -10, dueAt: null });
+  assert.equal(negative.invalidRecordedDuration, true);
+  assert.equal(negative.defaultDuration, false);
+
+  const maxValid = dialogueRequestOptions(base, at, { remainingMinutes: null, estimatedMinutes: 1440, dueAt: null });
+  assert.equal(maxValid.invalidRecordedDuration, false);
+  assert.equal(maxValid.defaultDuration, false);
+  assert.equal(maxValid.options.constraints.durationMinutes, 1440);
+
+  const zeroEstimate = dialogueRequestOptions(base, at, { remainingMinutes: null, estimatedMinutes: 0, dueAt: null });
+  assert.equal(zeroEstimate.invalidRecordedDuration, false);
+  assert.equal(zeroEstimate.defaultDuration, true);
+  assert.equal(zeroEstimate.options.constraints.durationMinutes, 60);
+
+  const zeroRemaining = dialogueRequestOptions(base, at, { remainingMinutes: 0, estimatedMinutes: 60, dueAt: null });
+  assert.equal(zeroRemaining.invalidRecordedDuration, false);
+  assert.equal(zeroRemaining.defaultDuration, false);
+
+  const explicit = { ...base, durationMinutes: 120 };
+  const overridden = dialogueRequestOptions(explicit, at, { remainingMinutes: null, estimatedMinutes: 1800, dueAt: null });
+  assert.equal(overridden.invalidRecordedDuration, false);
+  assert.equal(overridden.defaultDuration, false);
+  assert.equal(overridden.options.constraints.durationMinutes, 120);
+});
+
+test('out-of-range and fractional recorded task durations clarify while retaining task and window for duration follow-up', async () => {
+  const capstone = { ...task, id: 'cap1', title: '毕业设计', estimatedMinutes: 1800, remainingMinutes: null };
+  const readCapstone = async () => data({ tasks: { tasks: [capstone] } });
+  const first = await runPlanningAgent('帮我安排明天上午毕业设计', options({ readContext: readCapstone }));
+  assert.equal(first.status, 'clarification');
+  assert.equal('input' in first, false);
+  assert.match(first.reply, /超出单次可安排范围（1–1440 分钟）/);
+  assert.deepEqual(first.dialogue.selectedTaskIds, ['cap1']);
+  assert.deepEqual(first.dialogue.timeframe, { startDate: tomorrow, endDate: tomorrow });
+  assert.deepEqual(first.dialogue.dailyWindow, { startTime: '08:00', endTime: '12:00' });
+  const follow = proposal(await continueWith('120分钟', first, { readContext: readCapstone }));
+  assert.equal(follow.input.taskId, 'cap1');
+  assert.equal(follow.input.actions[0].date, tomorrow);
+  assert.equal(follow.input.actions[0].startTime, '08:00');
+  assert.equal(follow.input.actions[0].endTime, '10:00');
+  assert.equal(follow.dialogue.durationMinutes, 120);
+
+  const remOversized = { ...task, id: 'cap2', title: '大论文修改', estimatedMinutes: 60, remainingMinutes: 1500 };
+  const readRem = async () => data({ tasks: { tasks: [remOversized] } });
+  const remFirst = await runPlanningAgent('帮我安排大论文修改', options({ readContext: readRem }));
+  assert.equal(remFirst.status, 'clarification');
+  assert.deepEqual(remFirst.dialogue.selectedTaskIds, ['cap2']);
+
+  const fractional = { ...task, id: 'frac1', title: '电路实验预习', estimatedMinutes: 45.5, remainingMinutes: null };
+  const readFrac = async () => data({ tasks: { tasks: [fractional] } });
+  const fracFirst = await runPlanningAgent('帮我安排明天下午电路实验预习', options({ readContext: readFrac }));
+  assert.equal(fracFirst.status, 'clarification');
+  assert.match(fracFirst.reply, /1–1440/);
+  assert.deepEqual(fracFirst.dialogue.selectedTaskIds, ['frac1']);
+  const fracFollow = proposal(await continueWith('45分钟', fracFirst, { readContext: readFrac }));
+  assert.equal(fracFollow.input.taskId, 'frac1');
+  assert.equal(fracFollow.input.actions[0].date, tomorrow);
+  assert.equal(fracFollow.input.actions[0].startTime, '12:00');
+  assert.equal(fracFollow.input.actions[0].endTime, '12:45');
+
+  const zeroEst = { ...task, id: 'zero1', title: '整理实验记录', estimatedMinutes: 0, remainingMinutes: null };
+  const readZeroEst = async () => data({ tasks: { tasks: [zeroEst] } });
+  const asked = await runPlanningAgent('帮我安排明天下午整理实验记录', options({ readContext: readZeroEst, askForMissingDuration: true }));
+  assert.equal(asked.status, 'clarification');
+  assert.equal(asked.reply, '这项安排需要多少分钟？');
+  assert.deepEqual(asked.dialogue.selectedTaskIds, ['zero1']);
+  const supplied = proposal(await continueWith('90分钟', asked, { readContext: readZeroEst, askForMissingDuration: true }));
+  assert.equal(supplied.input.taskId, 'zero1');
+  assert.equal(supplied.input.actions[0].startTime, '12:00');
+  assert.equal(supplied.input.actions[0].endTime, '13:30');
+  const conciseDefault = proposal(await runPlanningAgent('帮我安排明天下午整理实验记录', options({ readContext: readZeroEst, responseDetail: 'concise' })));
+  assert.equal(conciseDefault.input.actions[0].endTime, '13:00');
+  assert.match(conciseDefault.reply, /默认 1 小时/);
+});
+

@@ -319,6 +319,15 @@ export async function runPlanningAgent(
             )
           : undefined;
       resolved = dialogueRequestOptions(dialogue, options.now(), task);
+      if (resolved.invalidRecordedDuration) {
+        const recorded = task?.remainingMinutes ?? task?.estimatedMinutes ?? null;
+        return reply(
+          'clarification',
+          recorded !== null && recorded > 1440
+            ? '任务记录的时长超出单次可安排范围（1–1440 分钟），请明确本次安排多少分钟。'
+            : '任务记录的时长需为 1–1440 个整数分钟，请明确本次安排多少分钟。',
+        );
+      }
       if (options.askForMissingDuration && resolved.defaultDuration)
         return reply('clarification', '这项安排需要多少分钟？');
       dialogue = { ...dialogue, effectiveDurationMinutes: resolved.options.constraints!.durationMinutes! };

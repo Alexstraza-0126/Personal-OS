@@ -9,17 +9,18 @@ const domain = require('./calendar-domain.mjs');
 const modules = new Map();
 function loadTs(filename) {
   if (modules.has(filename)) return modules.get(filename).exports;
-  const module = { exports: {} };
-  modules.set(filename, module);
+  const loaded = { exports: {} };
+  modules.set(filename, loaded);
   const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  vm.runInThisContext(`(function(exports, require, module) {\n${source}\n})`, { filename })(module.exports, (name) => {
+  vm.runInThisContext(`(function(exports, require, module) {\n${source}\n})`, { filename })(loaded.exports, (name) => {
     if (!name.startsWith('.')) return require(name);
     const resolved = path.resolve(path.dirname(filename), name);
     return path.extname(resolved) ? require(resolved) : loadTs(`${resolved}.ts`);
-  }, module);
-  return module.exports;
+  }, loaded);
+  return loaded.exports;
 }
 const { createPlanningRequest, composePlanningContext, planRequest } = loadTs(path.join(__dirname, '../lib/agent/index.ts'));
+const { selectEarliestSlot } = loadTs(path.join(__dirname, '../lib/agent/planner/slot-selector.ts'));
 const now = '2026-10-10T10:00:00+08:00';
 const date = '2026-10-11';
 const meta = { source: 'desktop', capturedAt: now, calendarRevision: 7, complete: true };
@@ -257,4 +258,119 @@ test('same frozen inputs yield identical candidates and no Proposal or mutations
   for (const key of ['id', 'proposalId', 'actions', 'applied', 'saved']) assert.equal(key in a.plan, false);
   assert.notEqual(a.plan.timeframe, ctx.calendar.range);
   assert.equal(ctx.tasks.tasks[0].status, 'inbox');
+});
+
+test('sub-minute notBefore aligns upward to whole minutes and stays strictly >= notBefore', () => {
+  const req = request();
+  const ctx = context(req);
+  for (const notBefore of ['2026-10-11T09:00:30+08:00', '2026-10-11T09:00:00.001+08:00']) {
+    const chosen = slot(planRequest(req, ctx, { now, notBefore }));
+    assert.equal(chosen.startTime, '09:01');
+    assert.equal(chosen.endTime, '10:01');
+    assert.equal(chosen.durationMinutes, 60);
+    assert(Date.parse(chosen.startAt) >= Date.parse(notBefore));
+    assert.equal(Date.parse(chosen.startAt) % 60000, 0);
+    assert.equal(Date.parse(chosen.endAt) % 60000, 0);
+  }
+  const exact = slot(planRequest(req, ctx, { now, notBefore: '2026-10-11T09:30:00+08:00' }));
+  assert.equal(exact.startTime, '09:30');
+  assert.equal(exact.endTime, '10:30');
+});
+
+test('sub-minute excludedSlots align conservatively on both start and end boundaries', () => {
+  const req = request();
+  const ctx = context(req);
+  const afterEnd = { startAt: '2026-10-11T09:00:00+08:00', endAt: '2026-10-11T10:00:15+08:00' };
+  const chosenAfter = slot(planRequest(req, ctx, { now, excludedSlots: [afterEnd] }));
+  assert.equal(chosenAfter.startTime, '10:01');
+  assert.equal(chosenAfter.endTime, '11:01');
+  assert(Date.parse(chosenAfter.startAt) >= Date.parse(afterEnd.endAt));
+  assert.equal(Date.parse(chosenAfter.startAt) % 60000, 0);
+  assert.equal(Date.parse(chosenAfter.endAt) % 60000, 0);
+
+  const beforeStart = { startAt: '2026-10-11T10:00:30+08:00', endAt: '2026-10-11T11:00:00+08:00' };
+  const chosenBefore = slot(planRequest(req, ctx, { now, excludedSlots: [beforeStart] }));
+  assert.equal(chosenBefore.startTime, '09:00');
+  assert.equal(chosenBefore.endTime, '10:00');
+  assert(Date.parse(chosenBefore.endAt) <= Date.parse(beforeStart.startAt));
+  assert.equal(Date.parse(chosenBefore.endAt) % 60000, 0);
+
+  const bothEdges = { startAt: '2026-10-11T09:59:45+08:00', endAt: '2026-10-11T10:30:15+08:00' };
+  const skippedLeft = slot(planRequest(req, ctx, { now, excludedSlots: [bothEdges] }));
+  assert.equal(skippedLeft.startTime, '10:31');
+  assert.equal(skippedLeft.endTime, '11:31');
+  assert(Date.parse(skippedLeft.startAt) >= Date.parse(bothEdges.endAt));
+
+  const sliver = [
+    { startAt: '2026-10-11T09:00:00+08:00', endAt: '2026-10-11T09:30:20+08:00' },
+    { startAt: '2026-10-11T09:30:40+08:00', endAt: '2026-10-11T10:00:10+08:00' },
+  ];
+  const pastSliver = slot(planRequest(req, ctx, { now, excludedSlots: sliver }));
+  assert.equal(pastSliver.startTime, '10:01');
+  assert.equal(pastSliver.endTime, '11:01');
+});
+
+test('rounding-induced short intervals advance to the next slot or return valid no_solution', () => {
+  const req = request();
+  const withSecondGap = context(req, [event('mid', '10:00', '10:30')]);
+  const advanced = slot(planRequest(req, withSecondGap, { now, notBefore: '2026-10-11T09:00:30+08:00' }));
+  assert.equal(advanced.startTime, '10:30');
+  assert.equal(advanced.endTime, '11:30');
+
+  const shrunkBelowDuration = slot(planRequest(req, context(req), {
+    now,
+    notBefore: '2026-10-11T09:00:30+08:00',
+    excludedSlots: [{ startAt: '2026-10-11T10:00:45+08:00', endAt: '2026-10-11T10:30:00+08:00' }],
+  }));
+  assert.equal(shrunkBelowDuration.startTime, '10:30');
+  assert.equal(shrunkBelowDuration.endTime, '11:30');
+
+  const tightReq = request({ dailyWindow: { startTime: '09:00', endTime: '10:00' } });
+  const tightCtx = context(tightReq);
+  const shortByNotBefore = planRequest(tightReq, tightCtx, { now, notBefore: '2026-10-11T09:00:01+08:00' });
+  assert.equal(shortByNotBefore.status, 'no_solution');
+  assert.equal(shortByNotBefore.reason, 'insufficient_contiguous_time');
+  assert.equal(shortByNotBefore.availableMinutes, 59);
+  assert.equal(shortByNotBefore.longestWindowMinutes, 59);
+
+  const shortByExcludedStart = planRequest(req, context(req), {
+    now,
+    excludedSlots: [{ startAt: '2026-10-11T09:59:45+08:00', endAt: '2026-10-11T12:00:00+08:00' }],
+  });
+  assert.equal(shortByExcludedStart.status, 'no_solution');
+  assert.equal(shortByExcludedStart.reason, 'insufficient_contiguous_time');
+  assert.equal(shortByExcludedStart.availableMinutes, 59);
+  assert.equal(shortByExcludedStart.longestWindowMinutes, 59);
+
+  const sliversOnly = planRequest(tightReq, tightCtx, {
+    now,
+    excludedSlots: [{ startAt: '2026-10-11T09:00:30+08:00', endAt: '2026-10-11T09:59:30+08:00' }],
+  });
+  assert.equal(sliversOnly.status, 'no_solution');
+  assert.equal(sliversOnly.reason, 'no_free_window');
+  assert.equal(sliversOnly.availableMinutes, 0);
+  assert.equal(sliversOnly.longestWindowMinutes, 0);
+});
+
+test('selectEarliestSlot defensively aligns sub-minute free slot bounds to whole minutes', () => {
+  const shortSlot = [{
+    date, endDate: date, startTime: '09:00', endTime: '10:00',
+    startAt: '2026-10-11T09:00:15+08:00', endAt: '2026-10-11T10:00:45+08:00', durationMinutes: 60.5,
+  }];
+  const insufficient = selectEarliestSlot(shortSlot, 60, null, now);
+  assert.equal(insufficient.status, 'no_solution');
+  assert.equal(insufficient.reason, 'insufficient_contiguous_time');
+  assert.equal(insufficient.availableMinutes, 59);
+  assert.equal(insufficient.longestWindowMinutes, 59);
+
+  const fitSlot = [{
+    date, endDate: date, startTime: '09:00', endTime: '10:01',
+    startAt: '2026-10-11T09:00:15+08:00', endAt: '2026-10-11T10:01:45+08:00', durationMinutes: 61.5,
+  }];
+  const selected = selectEarliestSlot(fitSlot, 60, null, now);
+  assert.equal(selected.status, 'selected');
+  assert.equal(selected.startAt, '2026-10-11T01:01:00.000Z');
+  assert.equal(selected.endAt, '2026-10-11T02:01:00.000Z');
+  assert.equal(Date.parse(selected.startAt) % 60000, 0);
+  assert.equal(Date.parse(selected.endAt) % 60000, 0);
 });

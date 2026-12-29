@@ -7,8 +7,42 @@ export type TaskCourse = { key: string; name: string };
 export type TaskCapture = { draft: Required<TaskDraft>; editing?: StudyTask; similar: StudyTask[] };
 export type TaskReference = { target: StudyTask | null; candidates: StudyTask[]; reason: 'matched' | 'ambiguous' | 'missing' };
 const clean = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
-export const deadlineLabel = (dueAt?: string | null) => dueAt
-  ? new Date(Date.parse(dueAt) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ') + '（北京时间）' : '未设置截止日期';
+const isAsciiWordChar = (char: string | undefined) => char !== undefined && /[a-z0-9]/i.test(char);
+const isCourseSymbolChar = (char: string | undefined) => char !== undefined && /[+#]/.test(char);
+
+function hasRawCourseToken(rawTitle: string, rawName: string): boolean {
+  let start = 0;
+  while (start <= rawTitle.length - rawName.length) {
+    const index = rawTitle.indexOf(rawName, start);
+    if (index < 0) return false;
+    const before = index > 0 ? rawTitle[index - 1] : undefined;
+    const after = index + rawName.length < rawTitle.length ? rawTitle[index + rawName.length] : undefined;
+    if (!isAsciiWordChar(before) && !isAsciiWordChar(after) && !isCourseSymbolChar(after)) return true;
+    start = index + 1;
+  }
+  return false;
+}
+
+function matchesCourseName(title: string, courseName: string): boolean {
+  const cleanedName = clean(courseName);
+  if (!cleanedName) return false;
+  const cleanedTitle = clean(title);
+  if (cleanedName.length >= 2) return cleanedTitle.includes(cleanedName);
+  const rawTitle = title.normalize('NFKC').trim().toLowerCase();
+  const rawName = courseName.normalize('NFKC').trim().toLowerCase();
+  if (rawName.length >= 2) return hasRawCourseToken(rawTitle, rawName);
+  return rawTitle === rawName;
+}
+
+export const deadlineLabel = (dueAt?: string | null): string => {
+  if (!dueAt) return '未设置截止日期';
+  const ms = Date.parse(dueAt);
+  if (!Number.isFinite(ms)) return '截止时间无效';
+  const shifted = new Date(ms + 8 * 3600000);
+  const year = shifted.getUTCFullYear();
+  if (!Number.isInteger(year) || year < 1 || year > 9999) return '截止时间无效';
+  return shifted.toISOString().slice(0, 16).replace('T', ' ') + '（北京时间）';
+};
 
 /** Extraction only; authorization, persistence and Calendar confirmation stay with their callers. */
 export function readCaptureDraft(input: string, now: string, courses: readonly TaskCourse[] = []): Required<TaskDraft> {
@@ -27,7 +61,7 @@ export function readCaptureDraft(input: string, now: string, courses: readonly T
   title = title.replace(/^[“「]|[”」]$/g, '');
   if (!title || /[，,；;\n]|以及|还有/.test(title) || title.length > 500)
     throw new Error('这次要登记哪一项任务？请提供一个任务名称。');
-  const matches = [...new Map(courses.filter(course => clean(title).includes(clean(course.name))).map(course => [course.key, course])).values()];
+  const matches = [...new Map(courses.filter(course => matchesCourseName(title, course.name)).map(course => [course.key, course])).values()];
   const course = matches.length === 1 ? matches[0] : undefined;
   return normalizeTaskDraft({ title, dueAt: deadline.dueAt, source: course?.name || '个人任务', courseKey: course?.key || '' });
 }

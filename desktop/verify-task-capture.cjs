@@ -7,21 +7,23 @@ const { test } = require('node:test');
 const ts = require('typescript');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
 const cache = new Map();
-function loadTs(filename) {
-  if (cache.has(filename)) return cache.get(filename).exports;
-  const loaded = { exports: {} }; cache.set(filename, loaded);
-  const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+function loadTs(filename, overrides = null) {
+  if (!overrides && cache.has(filename)) return cache.get(filename).exports;
+  const loaded = { exports: {} }; if (!overrides) cache.set(filename, loaded);
+  const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   vm.runInThisContext(`(function(exports,require,module){${code}\n})`, { filename })(loaded.exports, name => {
-    if (!name.startsWith('.')) return require(name);
-    const target = path.resolve(path.dirname(filename), name);
-    return path.extname(target) ? require(target) : loadTs(`${target}.ts`);
+    if (overrides && Object.hasOwn(overrides, name)) return overrides[name];
+    if (!name.startsWith('.') && !name.startsWith('@/')) return require(name);
+    const target = name.startsWith('@/') ? path.resolve(__dirname, '..', name.slice(2)) : path.resolve(path.dirname(filename), name);
+    if (path.extname(target)) return /\.tsx?$/.test(target) ? loadTs(target, overrides) : require(target);
+    return loadTs(fs.existsSync(`${target}.tsx`) ? `${target}.tsx` : `${target}.ts`, overrides);
   }, loaded);
   return loaded.exports;
 }
 const load = name => loadTs(path.join(__dirname, '../lib/', name + '.ts'));
 const { routeConversationIntent } = load('agent/intent-router');
 const { taskOperations, refersToCurrentTask } = load('agent/task-intent');
-const { readCaptureDraft, taskDuplicates, queryTasks } = load('agent/service/task-capture');
+const { deadlineLabel, readCaptureDraft, taskDuplicates, queryTasks } = load('agent/service/task-capture');
 const { readTaskDeadline } = load('agent/service/planning-dialogue');
 const { runPlanningAgent } = load('agent/service/planning-service');
 const { createDesktopContextReader } = load('agent/service/desktop-context-reader');
@@ -151,4 +153,197 @@ void test('existing SQLite task save rolls back on failure; no Calendar or Propo
     assert.equal(result.status, 'proposal', JSON.stringify(result)); assert.equal(result.input.taskId, task.id);
     assert.deepEqual(schema(), beforeSchema); assert.equal(store.db.prepare('PRAGMA quick_check').get().quick_check, 'ok');
   } finally { store.close(); }
+});
+void test('task capture datetime helpers format and parse Beijing datetime-local safely without throwing', () => {
+  const { formatBeijingDatetimeLocal, parseBeijingDatetimeLocal } = loadTs(path.join(__dirname, '../components/tasks/task-capture-datetime.ts'));
+  assert.equal(formatBeijingDatetimeLocal(null), '');
+  assert.equal(formatBeijingDatetimeLocal(undefined), '');
+  assert.equal(formatBeijingDatetimeLocal(''), '');
+  assert.equal(formatBeijingDatetimeLocal('2026-10-29T15:59:59.000Z'), '2026-10-29T23:59');
+  assert.equal(formatBeijingDatetimeLocal('2026-05-01T10:00:00+08:00'), '2026-05-01T10:00');
+  assert.equal(formatBeijingDatetimeLocal('2026-05-01T10:00:30+08:00'), '2026-05-01T10:00');
+  assert.equal(formatBeijingDatetimeLocal('2026-05-01T10:00:00-05:00'), '2026-05-01T23:00');
+  assert.equal(formatBeijingDatetimeLocal('2026-12-31T18:30:00Z'), '2027-01-01T02:30');
+  assert.equal(formatBeijingDatetimeLocal('0001-01-01T00:00:00+08:00'), '0001-01-01T00:00');
+  assert.equal(formatBeijingDatetimeLocal('0000-12-31T16:00:00.000Z'), '0001-01-01T00:00');
+  assert.equal(formatBeijingDatetimeLocal('9999-12-31T23:59:00+08:00'), '9999-12-31T23:59');
+  for (const malformed of [
+    '20260-05-01T10:00:00+08:00',
+    '+020260-05-01T10:00:00+08:00',
+    '2026-05-01T10:00:30:00+08:00',
+    '2026-02-30T10:00:00+08:00',
+    '2026-02-29T10:00:00+08:00',
+    '9999-12-31T20:00:00Z',
+    '0000-12-31T15:59:00Z',
+    'not-a-date',
+    '1',
+  ]) {
+    assert.doesNotThrow(() => assert.equal(formatBeijingDatetimeLocal(malformed), '', malformed));
+  }
+
+  assert.equal(parseBeijingDatetimeLocal(''), null);
+  assert.equal(parseBeijingDatetimeLocal('2026-05-01T10:00'), '2026-05-01T10:00:00+08:00');
+  assert.equal(parseBeijingDatetimeLocal('2026-05-01T10:00:30'), '2026-05-01T10:00:30+08:00');
+  assert.equal(parseBeijingDatetimeLocal('2024-02-29T23:59'), '2024-02-29T23:59:00+08:00');
+  assert.equal(parseBeijingDatetimeLocal('0001-01-01T00:00'), '0001-01-01T00:00:00+08:00');
+  assert.equal(parseBeijingDatetimeLocal('9999-12-31T23:59'), '9999-12-31T23:59:00+08:00');
+  assert.equal(formatBeijingDatetimeLocal(parseBeijingDatetimeLocal('2026-05-01T10:00:30')), '2026-05-01T10:00');
+  for (const invalid of [
+    '20260-05-01T10:00',
+    '202600-05-01T10:00',
+    '0000-05-01T10:00',
+    '2026-02-30T10:00',
+    '2026-02-29T10:00',
+    '2026-04-31T10:00',
+    '2026-05-01T24:00',
+    '2026-05-01T10:60',
+    '2026-05-01T10:00:60',
+    '2026-05-01T10:00:30:00',
+    '2026-05-01',
+    'not-a-date',
+    '   ',
+  ]) {
+    assert.equal(parseBeijingDatetimeLocal(invalid), undefined, invalid);
+  }
+});
+void test('TaskCaptureCard bounds datetime-local and handles 5-digit years, seconds, and invalid calendar dates safely', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  let capturedInputs = [];
+  const { TaskCaptureCard } = loadTs(path.join(__dirname, '../components/tasks/TaskCaptureCard.tsx'), {
+    '@/components/ui/button': { Button: props => React.createElement('button', props) },
+    '@/components/ui/input': { Input: props => { capturedInputs.push(props); return React.createElement('input', props); } },
+  });
+  let current = { draft: { ...draft }, similar: [] };
+  const renderCard = value => {
+    capturedInputs = [];
+    const html = renderToStaticMarkup(React.createElement(TaskCaptureCard, {
+      value,
+      courses,
+      busy: false,
+      error: '',
+      onChange: next => { current = next; },
+      onSave: async () => {},
+      onChoose: () => {},
+      onCancel: () => {},
+    }));
+    const deadlineInput = capturedInputs.find(props => props.type === 'datetime-local');
+    assert.ok(deadlineInput, 'expected datetime-local input');
+    return { html, deadlineInput };
+  };
+
+  const initial = renderCard(current);
+  assert.equal(initial.deadlineInput.min, '2000-01-01T00:00');
+  assert.equal(initial.deadlineInput.max, '9999-12-31T23:59');
+  assert.equal(initial.deadlineInput.value, '2026-10-29T23:59');
+  assert.match(initial.html, /min="2000-01-01T00:00"/);
+  assert.match(initial.html, /max="9999-12-31T23:59"/);
+
+  // 5-digit year and invalid calendar date must not corrupt draft.dueAt or crash subsequent renders
+  initial.deadlineInput.onChange({ target: { value: '20260-05-01T10:00' } });
+  assert.equal(current.draft.dueAt, draft.dueAt);
+  assert.doesNotThrow(() => renderCard(current));
+
+  initial.deadlineInput.onChange({ target: { value: '2026-02-30T10:00' } });
+  assert.equal(current.draft.dueAt, draft.dueAt);
+  assert.doesNotThrow(() => renderCard(current));
+
+  // Seconds-inclusive value must normalize cleanly instead of appending ':00+08:00' twice
+  initial.deadlineInput.onChange({ target: { value: '2026-05-01T10:00:30' } });
+  assert.equal(current.draft.dueAt, '2026-05-01T10:00:30+08:00');
+  const afterSeconds = renderCard(current);
+  assert.equal(afterSeconds.deadlineInput.value, '2026-05-01T10:00');
+
+  // Standard datetime-local value and clearing the field
+  afterSeconds.deadlineInput.onChange({ target: { value: '2026-05-01T10:00' } });
+  assert.equal(current.draft.dueAt, '2026-05-01T10:00:00+08:00');
+  assert.equal(renderCard(current).deadlineInput.value, '2026-05-01T10:00');
+
+  afterSeconds.deadlineInput.onChange({ target: { value: '' } });
+  assert.equal(current.draft.dueAt, null);
+  assert.equal(renderCard(current).deadlineInput.value, '');
+});
+void test('TaskCaptureCard renders malformed draft.dueAt without throwing RangeError', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  let capturedInputs = [];
+  const { TaskCaptureCard } = loadTs(path.join(__dirname, '../components/tasks/TaskCaptureCard.tsx'), {
+    '@/components/ui/button': { Button: props => React.createElement('button', props) },
+    '@/components/ui/input': { Input: props => { capturedInputs.push(props); return React.createElement('input', props); } },
+  });
+  for (const malformed of [
+    '20260-05-01T10:00:00+08:00',
+    '2026-05-01T10:00:30:00+08:00',
+    '2026-02-30T10:00:00+08:00',
+    'invalid-date',
+    '9999-12-31T20:00:00Z',
+  ]) {
+    capturedInputs = [];
+    assert.doesNotThrow(() => {
+      renderToStaticMarkup(React.createElement(TaskCaptureCard, {
+        value: { draft: { ...draft, dueAt: malformed }, similar: [] },
+        courses,
+        busy: false,
+        error: '',
+        onChange: () => {},
+        onSave: async () => {},
+        onChoose: () => {},
+        onCancel: () => {},
+      }));
+    }, malformed);
+    const deadlineInput = capturedInputs.find(props => props.type === 'datetime-local');
+    assert.equal(deadlineInput.value, '', malformed);
+  }
+});
+void test('empty or punctuation-only course names never match tasks or break valid disambiguation', () => {
+  const noisy = [{ key: 'empty', name: '' }, { key: 'spaces', name: '   ' }, { key: 'dash', name: '---' }];
+  for (const single of noisy) {
+    const personal = readCaptureDraft('记一下，买打印纸', at, [single]);
+    assert.equal(personal.courseKey, '', single.key);
+    assert.equal(personal.source, '个人任务', single.key);
+  }
+  const matched = readCaptureDraft(capture, at, [...courses, ...noisy]);
+  assert.equal(matched.courseKey, 'semi');
+  assert.equal(matched.source, '半导体物理');
+});
+void test('single-character normalized course names avoid unrelated substring matches while preserving exact and C++ token matches', () => {
+  const shortCourses = [{ key: 'c-lang', name: 'C' }, { key: 'cpp', name: 'C++' }, { key: 'r-lang', name: 'R' }];
+  assert.equal(readCaptureDraft('记一下，Computer Networks homework', at, [{ key: 'cpp', name: 'C++' }]).courseKey, '');
+  assert.equal(readCaptureDraft('记一下，Computer Networks homework', at, [{ key: 'c-lang', name: 'C' }]).courseKey, '');
+  assert.equal(readCaptureDraft('记一下，Report', at, [{ key: 'r-lang', name: 'R' }]).courseKey, '');
+  assert.equal(readCaptureDraft('记一下，Computer Networks homework', at, shortCourses).courseKey, '');
+  assert.equal(readCaptureDraft('记一下，Report', at, shortCourses).courseKey, '');
+  assert.equal(
+    readCaptureDraft('记一下，Computer Networks homework', at, [...shortCourses, { key: 'cn', name: 'Computer Networks' }]).courseKey,
+    'cn',
+  );
+  assert.equal(readCaptureDraft('记一下，R', at, shortCourses).courseKey, 'r-lang');
+  assert.equal(readCaptureDraft('记一下，C', at, shortCourses).courseKey, 'c-lang');
+  assert.equal(readCaptureDraft('记一下，C++', at, shortCourses).courseKey, 'cpp');
+  assert.equal(readCaptureDraft('记一下，C++作业', at, shortCourses).courseKey, 'cpp');
+  assert.equal(readCaptureDraft('记一下，C++ homework', at, shortCourses).courseKey, 'cpp');
+  assert.equal(readCaptureDraft('记一下，AC++作业', at, shortCourses).courseKey, '');
+  assert.equal(readCaptureDraft('记一下，C+++实验', at, shortCourses).courseKey, '');
+});
+void test('deadlineLabel and queryTasks handle malformed or out-of-range dueAt without throwing RangeError', () => {
+  assert.equal(deadlineLabel(null), '未设置截止日期');
+  assert.equal(deadlineLabel(undefined), '未设置截止日期');
+  assert.equal(deadlineLabel(''), '未设置截止日期');
+  assert.equal(deadlineLabel('2026-10-29T15:59:59.000Z'), '2026-10-29 23:59（北京时间）');
+  assert.equal(deadlineLabel('0001-01-01T00:00:00.000Z'), '0001-01-01 08:00（北京时间）');
+  assert.equal(deadlineLabel('9999-12-31T15:59:59.000Z'), '9999-12-31 23:59（北京时间）');
+  for (const malformed of [
+    'not-a-date',
+    '10000-01-01T00:00:00.000Z',
+    '+010000-01-01T00:00:00.000Z',
+    '9999-12-31T20:00:00.000Z',
+    '0000-01-01T00:00:00.000Z',
+    '-000001-01-01T00:00:00.000Z',
+    '+275760-09-13T00:00:00.000Z',
+  ]) {
+    assert.equal(deadlineLabel(malformed), '截止时间无效', malformed);
+    const reply = queryTasks('半导体物理作业什么时候交？', [{ ...task, dueAt: malformed }]);
+    assert.match(reply, /截止时间无效/, malformed);
+  }
+  assert.match(queryTasks('半导体物理作业什么时候交？', [{ ...task, dueAt: '' }]), /未设置截止日期/);
 });

@@ -44,7 +44,11 @@ const { courseOccurrences, effectiveCourses, dailySegments, validateEventWrites,
     assert.equal(JSON.stringify(store.readState().courses), unchanged);
     store.close();
     store = await new PersonalOsStore(dbPath).open(legacyPath, {});
-    assert.equal(store.getProposal(proposal.id).actions[0].endTime, '', 'incomplete trip survives restart without invented time');
+    const actionsBeforeEmptyUpdate = store.getProposal(proposal.id).actions;
+    assert.equal(actionsBeforeEmptyUpdate[0].endTime, '', 'incomplete trip survives restart without invented time');
+    assert.throws(() => store.updateProposal(proposal.id, []), /日程草案无效/);
+    assert.equal(store.getProposal(proposal.id).status, 'pending');
+    assert.deepEqual(store.getProposal(proposal.id).actions, actionsBeforeEmptyUpdate, 'failed empty update preserves pending proposal actions');
     store.updateProposal(proposal.id, [{ ...travel, endTime: '05:00' }]);
     const done = store.applyProposal(proposal.id, now);
     assert.equal(done.events[0].startAt, '2026-09-30T22:00:00.000Z');

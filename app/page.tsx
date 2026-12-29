@@ -1775,6 +1775,9 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           setCustomEvents(applied.events); setAnnotations(applied.annotations); setBatchActions(applied.remainingActions);
           if(applied.tasks) setStudyTasks(applied.tasks);
           setPendingProposalId(applied.remainingActions.length ? proposal.id : null);
+          if (applied.remainingActions.length && pendingProposalBasis.current) {
+            pendingProposalBasis.current = { ...pendingProposalBasis.current, expectedRevision: applied.revision };
+          }
           return { remaining: applied.remainingActions, savedCount: proposal.actions.length - applied.remainingActions.length };
         }
         const result = planChanges(indices.map((index) => batchActions[index]), { courses: courseEntries, events: customEvents, annotations });

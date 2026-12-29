@@ -9,17 +9,17 @@ const ts = require('typescript');
 const modules = new Map();
 function loadTs(filename) {
   if (modules.has(filename)) return modules.get(filename).exports;
-  const module = { exports: {} };
-  modules.set(filename, module);
+  const loaded = { exports: {} };
+  modules.set(filename, loaded);
   const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  vm.runInThisContext(`(function(exports, require, module) {\n${source}\n})`, { filename })(module.exports, (name) => {
+  vm.runInThisContext(`(function(exports, require, module) {\n${source}\n})`, { filename })(loaded.exports, (name) => {
     if (!name.startsWith('.')) return require(name);
     const resolved = path.resolve(path.dirname(filename), name);
     return path.extname(resolved) ? require(resolved) : loadTs(`${resolved}.ts`);
-  }, module);
-  return module.exports;
+  }, loaded);
+  return loaded.exports;
 }
 const { routeAgentIntent, createPlanningRequest, getContextPolicy, composePlanningContext, PlanningRequestError, ContextReadError } = loadTs(path.join(__dirname, '../lib/agent/index.ts'));
 const now = '2026-10-10T23:30:00+08:00';
@@ -100,6 +100,46 @@ test('duration and window extraction are limited and do not infer what afternoon
   assert.equal(createPlanningRequest('安排明天复习30分钟和60分钟', options).constraints.durationMinutes, null);
   for (const goal of ['安排明天复习0分钟', '安排明天复习-30分钟', '安排明天复习0.01小时', '安排明天复习25小时', '安排明天复习60分钟，25:00-26:00', '安排明天复习60分钟，22:00-06:00']) {
     assert.equal(createPlanningRequest(goal, options).needsClarification, true);
+  }
+});
+
+test('compound half-hours and Chinese-numeral hours parse accurately and clarify overflow/unsupported forms without silent truncation', () => {
+  for (const [text, minutes] of [
+    ['半小时', 30],
+    ['一小时', 60],
+    ['一个小时', 60],
+    ['一个半小时', 90],
+    ['1个半小时', 90],
+    ['一小时半', 90],
+    ['1小时半', 90],
+    ['两小时', 120],
+    ['两个半小时', 150],
+    ['2个半小时', 150],
+    ['三个半小时', 210],
+    ['十一小时', 660],
+    ['十二小时', 720],
+    ['二十四小时', 1440],
+  ]) {
+    const request = createPlanningRequest(`安排明天复习${text}，00:00-00:00`, options);
+    assert.equal(request.constraints.durationMinutes, minutes, text);
+    assert.equal(request.needsClarification, false, text);
+  }
+  for (const goal of [
+    '安排明天复习二十五小时，09:00-12:00',
+    '安排明天复习二十四个半小时，09:00-12:00',
+    '安排明天复习一百零一小时，09:00-12:00',
+    '安排明天复习零小时，09:00-12:00',
+    '安排明天复习0个半小时，09:00-12:00',
+    '安排明天复习1.5个半小时，09:00-12:00',
+    '安排明天复习-1个半小时，09:00-12:00',
+    '安排明天复习一点五小时，09:00-12:00',
+    '安排明天复习大半小时，09:00-12:00',
+    '安排明天复习一个半小时和两小时，09:00-12:00',
+  ]) {
+    const bad = createPlanningRequest(goal, options);
+    assert.equal(bad.constraints.durationMinutes, null, goal);
+    assert.equal(bad.needsClarification, true, goal);
+    assert(bad.clarifications.some((item) => item.field === 'durationMinutes'), goal);
   }
 });
 

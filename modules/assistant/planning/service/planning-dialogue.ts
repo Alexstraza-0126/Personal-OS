@@ -131,7 +131,7 @@ export function updatePlanningDialogue(
   try {
     const duration = parseQuickDuration(text);
     if (duration !== undefined) {
-      const delta = text.match(/(?:再加|再多|增加|延长|多加|加上|再减|减少|缩短|少用|多用|加|减)\s*(?:[零一二两三四五六七八九十\d.]+个?)?半?(?:小时|分钟)/)?.[0];
+      const delta = text.match(/(?:再加|再多|增加|延长|多加|加上|再减|减少|缩短|少用|多用|(?<![参附追叠施更添消衰削缩增])(?:加|减))\s*(?:[零一二两三四五六七八九十\d.]+\s*个?)?\s*半?\s*(?:小时|分钟)/)?.[0];
       const relative = !!delta;
       const base = previous?.durationMinutes ?? previous?.effectiveDurationMinutes ?? previous?.draft?.durationMinutes;
       const value = relative
@@ -284,6 +284,7 @@ export function dialogueRequestOptions(
 ): {
   options: PlanningRequestOptions;
   defaultDuration: boolean;
+  invalidRecordedDuration: boolean;
   deadline: string | null;
 } {
   const today = new Date(Date.parse(now) + 8 * 3600000)
@@ -302,9 +303,21 @@ export function dialogueRequestOptions(
     endDate: lastDay < shiftDate(today, 6) ? lastDay : shiftDate(today, 6),
   };
   const recorded = task?.remainingMinutes ?? task?.estimatedMinutes ?? null;
+  const zeroRemaining = task?.remainingMinutes === 0;
+  const usableRecorded =
+    recorded !== null &&
+    Number.isInteger(recorded) &&
+    recorded >= 1 &&
+    recorded <= 1440
+      ? recorded
+      : null;
+  const invalidRecordedDuration =
+    state.durationMinutes === null &&
+    recorded !== null &&
+    recorded !== 0 &&
+    usableRecorded === null;
   const durationMinutes =
-    state.durationMinutes ??
-    (recorded && recorded > 0 ? recorded : DEFAULT_EVENT_DURATION_MINUTES);
+    state.durationMinutes ?? usableRecorded ?? DEFAULT_EVENT_DURATION_MINUTES;
   return {
     options: {
       now,
@@ -318,7 +331,12 @@ export function dialogueRequestOptions(
         selectedTaskIds: state.selectedTaskIds,
       },
     },
-    defaultDuration: state.durationMinutes === null && recorded === null,
+    defaultDuration:
+      state.durationMinutes === null &&
+      !zeroRemaining &&
+      usableRecorded === null &&
+      !invalidRecordedDuration,
+    invalidRecordedDuration,
     deadline,
   };
 }
@@ -341,9 +359,17 @@ export function reflectPlanningDraft(state: PlanningDialogue | null, actions: re
   const priorLocal = new Date(Date.parse(state.draft.startAt) + 8 * 3600000).toISOString();
   const dateChanged = action.date !== priorLocal.slice(0, 10);
   const timeChanged = action.startTime !== priorLocal.slice(11, 16);
+  const windowEnd = state.dailyWindow?.endTime ?? '00:00';
+  const windowEnclosesDraft = windowEnd === '00:00'
+    || (endDate === action.date && action.endTime !== '00:00' && windowEnd > action.startTime && windowEnd >= action.endTime);
+  const dailyWindow = timeChanged
+    ? { startTime: action.startTime, endTime: windowEnclosesDraft ? windowEnd : '00:00' }
+    : state.dailyWindow && !windowEnclosesDraft
+      ? { startTime: state.dailyWindow.startTime, endTime: '00:00' }
+      : state.dailyWindow;
   return { ...state, issues,
     timeframe: dateChanged ? { startDate: action.date, endDate: action.date } : state.timeframe,
-    dailyWindow: timeChanged ? { startTime: action.startTime, endTime: state.dailyWindow?.endTime ?? '00:00' } : state.dailyWindow,
+    dailyWindow,
     durationMinutes: minutes !== state.draft.durationMinutes ? minutes : state.durationMinutes,
     effectiveDurationMinutes: minutes,
     notBefore: dateChanged || timeChanged ? null : state.notBefore,

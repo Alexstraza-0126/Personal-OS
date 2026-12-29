@@ -317,17 +317,21 @@ class PersonalOsStore {
     const current = this.getProposal(id);
     if (!current || current.status !== 'pending') throw new Error('草案不存在或已处理');
     actions = normalizeActions(actions);
+    if (!actions.length) throw new Error('日程草案无效');
     if ((current.taskId || current.newTask) && (actions.length !== 1 || actions[0].type !== 'upsert' || actions[0].kind === 'travel')) throw new Error('任务日程草案须保留一项普通日程');
     if (current.newTask && actions.some(action=>action.id)) throw new Error('新任务草案不能改绑已有日程');
     this.db.prepare('UPDATE plan_proposals SET actions=? WHERE id=?').run(JSON.stringify(actions), id);
     return this.getProposal(id);
   }
 
-  rejectProposal(id) {
-    const current = this.getProposal(id);
-    if (!current || current.status !== 'pending') return { ok: true };
-    this.db.prepare("UPDATE plan_proposals SET status='rejected' WHERE id=?").run(id);
-    return { ok: true };
+  rejectProposal(id, onAfterReject) {
+    return transaction(this.db, () => {
+      const current = this.getProposal(id);
+      if (!current || current.status !== 'pending') return { ok: true };
+      this.db.prepare("UPDATE plan_proposals SET status='rejected' WHERE id=?").run(id);
+      if (typeof onAfterReject === 'function') onAfterReject({ db: this.db, proposalId: id, proposal: current });
+      return { ok: true };
+    });
   }
 
   proposalSelection(id, now, selectedIndices) {
@@ -348,7 +352,7 @@ class PersonalOsStore {
       selectionKey: crypto.createHash('sha256').update(JSON.stringify([proposal, indices])).digest('hex'), conflicts: result.conflicts };
   }
 
-  applyProposal(id, now = new Date(), selectedIndices, overlapConfirmation) {
+  applyProposal(id, now = new Date(), selectedIndices, overlapConfirmation, onAfterApply) {
     return transaction(this.db, () => {
       const { proposal, indices } = this.proposalSelection(id, now, selectedIndices);
       let preview;
@@ -402,8 +406,10 @@ class PersonalOsStore {
       }
       this.bumpRevision();
       const remainingActions = proposal.actions.filter((_, index) => !indices.includes(index));
-      this.db.prepare('UPDATE plan_proposals SET status=?,actions=?,base_revision=? WHERE id=?').run(remainingActions.length ? 'pending' : 'applied', JSON.stringify(remainingActions), this.getRevision(), id);
-      return { ...result, tasks:this.readState().tasks, remainingActions, revision: this.getRevision() };
+      const revision = this.getRevision();
+      this.db.prepare('UPDATE plan_proposals SET status=?,actions=?,base_revision=? WHERE id=?').run(remainingActions.length ? 'pending' : 'applied', JSON.stringify(remainingActions), revision, id);
+      if (typeof onAfterApply === 'function') onAfterApply({ db: this.db, proposalId: id, proposal, remainingActions, revision });
+      return { ...result, tasks:this.readState().tasks, remainingActions, revision };
     });
   }
 

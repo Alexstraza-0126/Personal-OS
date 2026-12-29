@@ -10,6 +10,7 @@ import {
 } from '../../../tasks/domain.mjs';
 import { slotTimes } from '../../../../lib/schedule-safety';
 import { composePlanningContext } from '../context-policy';
+import { readRange } from '../context-validation';
 import { planRequest } from '../planner/planning-engine';
 import { prepareProposalInput } from '../proposal/proposal-adapter';
 import type { PlanningRequest } from '../request-types';
@@ -197,16 +198,23 @@ export function interpretTurn(
       const startTime = clock(item.start, startDate, occurrences);
       const start =
         Number(startTime.slice(0, 2)) * 60 + Number(startTime.slice(3));
-      let minutes = item.minutes == null ? null : Number(item.minutes);
-      if (
-        minutes !== null &&
-        (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
-      )
+      let minutes: number | null;
+      if (item.minutes == null) minutes = null;
+      else if (
+        typeof item.minutes === 'number' &&
+        Number.isInteger(item.minutes) &&
+        item.minutes >= 1 &&
+        item.minutes <= 1440
+      ) {
+        minutes = item.minutes;
+      } else {
         throw Error('请核对安排时长');
+      }
       if (item.mode !== 'exact' && item.mode !== 'window')
         throw Error('请说明是固定开始时间，还是可以在时段内选择');
       if (item.mode === 'exact' && endDate !== startDate)
         throw Error('请核对具体执行日期');
+      readRange({ startDate, endDate });
       let endTime;
       if (item.end != null) endTime = clock(item.end, startDate, occurrences);
       else {
@@ -218,15 +226,17 @@ export function interpretTurn(
           ':' +
           String(stop % 60).padStart(2, '0');
       }
+      const span =
+        (endTime === '00:00'
+          ? 1440
+          : Number(endTime.slice(0, 2)) * 60 + Number(endTime.slice(3))) -
+        start;
       if (item.mode === 'exact') {
-        const span =
-          (endTime === '00:00'
-            ? 1440
-            : Number(endTime.slice(0, 2)) * 60 + Number(endTime.slice(3))) -
-          start;
         if (span < 1 || (minutes !== null && minutes !== span))
           throw Error('起止时刻和时长不一致，请核对');
         minutes = span;
+      } else if (span < 1) {
+        throw Error('可用时段无效，结束时刻需要晚于开始时刻或为次日零点');
       }
       const taskId =
         item.taskId == null ? null : string(item.taskId, '请明确任务');

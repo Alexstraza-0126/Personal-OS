@@ -9,7 +9,10 @@ export function selectEarliestSlot(freeSlots: Availability['freeSlots'], duratio
   const earliestStart = (Math.floor(readTimestamp(now) / 60000) + 1) * 60000;
   const duration = durationMinutes * 60000;
   const deadline = dueAt === null ? Infinity : Math.floor(readTimestamp(dueAt) / 60000) * 60000;
-  const original = freeSlots.map((slot) => ({ start: Math.max(readTimestamp(slot.startAt), earliestStart), end: readTimestamp(slot.endAt) }))
+  const original = freeSlots.map((slot) => ({
+    start: Math.max(Math.ceil(readTimestamp(slot.startAt) / 60000) * 60000, earliestStart),
+    end: Math.floor(readTimestamp(slot.endAt) / 60000) * 60000,
+  }))
     .filter((slot) => slot.end > slot.start)
     .sort((a, b) => a.start - b.start || a.end - b.end);
   const windows = original.map((slot) => ({ start: slot.start, end: Math.min(slot.end, deadline) })).filter((slot) => slot.end > slot.start);

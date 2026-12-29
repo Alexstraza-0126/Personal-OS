@@ -1,3 +1,4 @@
+import { normalizeZonedTimestamp } from '../../shared/time/deadline';
 import type { KnowledgeAnswerCitation } from './agent/knowledge-agent';
 
 export type ChatMessage = {
@@ -28,11 +29,15 @@ export function timestampChatMessage(message: ChatMessage, now = new Date()): Ch
 }
 
 export function chatMessageTime(createdAt?: string): { iso: string; label: string } | null {
-  if (typeof createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt)) return null;
-  const at = Date.parse(createdAt);
-  if (!Number.isFinite(at)) return null;
-  const local = new Date(at + 8 * 3600000).toISOString();
-  return { iso: new Date(at).toISOString(), label: `${local.slice(0, 10)} ${local.slice(11, 16)}` };
+  let iso: string;
+  try {
+    iso = normalizeZonedTimestamp(createdAt);
+  } catch {
+    return null;
+  }
+  const local = new Date(Date.parse(iso) + 8 * 3600000).toISOString();
+  if (local.length !== 24) return null;
+  return { iso, label: `${local.slice(0, 10)} ${local.slice(11, 16)}` };
 }
 
 export function chatMessageContext(message: ChatMessage, text: string): string {

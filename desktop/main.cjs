@@ -131,13 +131,28 @@ handleApplicationIpc('qishi:agent:memory:context', () => {
   return result;
 });
 
-function readProposalMemoryGuard(id) {
-  const row = personalStore.db.prepare('SELECT value FROM metadata WHERE key=?').get(`${memoryProposalGuardPrefix}${id}`);
+function readProposalMemoryGuard(id, db = personalStore.db) {
+  const row = db.prepare('SELECT value FROM metadata WHERE key=?').get(`${memoryProposalGuardPrefix}${id}`);
   if (!row) return null;
   getMemoryService();
   const entries = memoryCore.parseProposalMemoryGuards(row.value).entries;
   if (entries.length !== 1 || entries[0].proposalId !== id) throw new Error('草案 Memory 依据不一致，请重新规划');
   return entries[0];
+}
+
+function clearProposalMemoryGuard(db, id) {
+  db.prepare('DELETE FROM metadata WHERE key=?').run(`${memoryProposalGuardPrefix}${id}`);
+}
+
+function syncProposalMemoryGuard(db, id, remainingActions, nextRevision) {
+  if (!remainingActions.length) {
+    clearProposalMemoryGuard(db, id);
+    return;
+  }
+  const entry = readProposalMemoryGuard(id, db);
+  if (!entry) return;
+  db.prepare('INSERT INTO metadata(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    .run(memoryCore.proposalMemoryGuardKey(id), memoryCore.encodeProposalMemoryGuards([{ ...entry, expectedRevision: nextRevision }]));
 }
 
 function createGuardedMemoryProposal(actions, taskId, basis, newTask) {
@@ -596,7 +611,7 @@ handleApplicationIpc('qishi:personal:proposal:update', async (_event, id, action
 handleApplicationIpc('qishi:personal:proposal:reject', async (_event, id) => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.rejectProposal(id);
+  return personalStore.rejectProposal(id, ({ db, proposalId }) => clearProposalMemoryGuard(db, proposalId));
 });
 
 handleApplicationIpc('qishi:personal:proposal:preview', async (_event, id, indices) => {
@@ -616,7 +631,8 @@ handleApplicationIpc('qishi:personal:proposal:apply', async (_event, id, indices
   }
   assertStoredProposalMemory(id, basis);
   const previous = wellnessBasis(personalStore.readState()).workouts;
-  const result = personalStore.applyProposal(id, new Date(), indices, overlapConfirmation);
+  const result = personalStore.applyProposal(id, new Date(), indices, overlapConfirmation,
+    ({ db, proposalId, remainingActions, revision }) => syncProposalMemoryGuard(db, proposalId, remainingActions, revision));
   stateCache = null;
   stateLoadPromise = undefined;
   const after = personalStore.readState();

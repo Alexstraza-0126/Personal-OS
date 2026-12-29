@@ -338,3 +338,20 @@ test('sendAssistantTurn error path still calls feedback.failed() and recovers ch
   }
 });
 
+test('chatMessageTime rejects calendar rollover and out-of-bounds times/offsets while preserving valid timestamps', () => {
+  const { load } = require('../tooling/module-dev/load-test-module.cjs');
+  const { chatMessageTime, chatMessageContext } = load(path.resolve(__dirname, '../modules/assistant/chat-message.ts'));
+  for (const invalid of [
+    '2026-02-30T10:00:00Z',
+    '2026-04-31T12:00:00+08:00',
+    '2026-05-01T24:00:00Z',
+    '2026-05-01T12:00:00+25:00',
+    '2026-05-01T12:00:00+25:99',
+    '9999-12-31T20:00:00Z',
+  ]) {
+    assert.equal(chatMessageTime(invalid), null, invalid);
+    assert.match(chatMessageContext({ role: 'assistant', text: '历史回答', createdAt: invalid }, '历史回答'), /时间未记录/, invalid);
+  }
+  assert.deepEqual({ ...chatMessageTime('2026-10-13T16:30:00.25Z') }, { iso: '2026-10-13T16:30:00.250Z', label: '2026-10-14 00:30' });
+  assert.deepEqual({ ...chatMessageTime('2024-02-29T00:00:00+08:00') }, { iso: '2024-02-28T16:00:00.000Z', label: '2024-02-29 00:00' });
+});
