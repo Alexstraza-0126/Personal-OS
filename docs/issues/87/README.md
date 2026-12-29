@@ -21,6 +21,7 @@ flowchart TD
     B --> C
     C -->|是| D
     C -->|否| E
+    A -.-> Guard["限制触发器和父列宽度，允许菜单文本收缩"]
 ```
 
 [Mermaid 源文件](flow.mmd) · [UML 时序图](sequence.puml)
@@ -28,3 +29,11 @@ flowchart TD
 ## 验收场景
 
 选择历史记录只填充草稿，保留当前目标日期，已有输入时确认覆盖。提交产生新编号，昨日记录保持原样。
+
+## 复审补充
+
+长食物名使弹窗整体超宽。限制触发器和父列宽度，允许菜单文本收缩。
+
+验收时检查以下行为。未选和已选长名称都不截断右侧表单。
+
+安装 Playwright Chromium 或设置 `CHROMIUM_EXECUTABLE`，运行 `node desktop/e2e-meal-copy.mjs`。以 420 px 宽度验证历史选择、取消与确认覆盖、保留日期和分配新编号。

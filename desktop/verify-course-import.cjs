@@ -27,6 +27,14 @@ function pass(message) { testResults.push(message); console.log(`PASS: ${message
   assert.deepEqual(parseWeekList('1-3,5,7-8'), [1, 2, 3, 5, 7, 8]);
   for (const value of ['1-31', '4-2', '单周', '1-8单双', '1-16x']) assert.throws(() => parseWeekList(value));
   for (const [value, expected] of [['Monday', 1], ['Tuesday', 2], ['星期三', 3], ['日', 7]]) assert.equal(parseDay(value), expected);
+  const { selectCoursesForWeek } = loadTs('../modules/calendar/read.ts');
+  const synthetic = { id: 'a', name: '合成课程', day: 1, activeWeeks: [1, 2] };
+  const nextTerm = { ...synthetic, id: 'b', semesterStart: '2026-09-14' };
+  for (const week of [1, 2, 3, 5]) {
+    const ids = selectCoursesForWeek([synthetic, nextTerm], week).map(course => course.id);
+    assert.deepEqual(ids, week <= 2 ? ['a'] : week === 3 ? ['b'] : []);
+  }
+  assert.match(fs.readFileSync(path.join(__dirname, '../app/page.tsx'), 'utf8'), /searchResults = visibleCourses\.filter/);
   const empty = { courses: [], events: [], annotations: [], calendarRevision: 0 };
   assert.throws(() => buildImportPreview(empty, request([row('a')], 'add', { ...config, confirmed: false })), /核对/);
   for (const change of [{ name: '' }, { day: '' }, { weeksText: '' }, { startPeriod: 2 }, { endPeriod: 25 }, { semesterStart: '2027-01-05' }]) {

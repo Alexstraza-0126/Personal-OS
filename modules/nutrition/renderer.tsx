@@ -170,8 +170,10 @@ export function useNutritionDialog(params: Params) {
   }
   const dailyNutritionGoals = healthSummary.nutrition.targets;
   const nutritionTotal = healthSummary.consumed;
-  const nutritionAdvice = nutritionTotal.calories === 0
+  const nutritionAdvice = todayMeals.length === 0
     ? '今天还没有饮食记录。先记下第一餐，建议会随记录更新。'
+    : nutritionTotal.calories === 0
+      ? `今天已记录 ${todayMeals.length} 餐，热量未填写或合计为零。可核对明细并补充营养数据。`
     : nutritionTotal.protein < dailyNutritionGoals.protein * .55 ? '蛋白质进度偏低，下一餐可以优先考虑鸡蛋、奶、豆制品、鱼肉或瘦肉。'
       : nutritionTotal.calories > dailyNutritionGoals.calories ? '今日热量已超过设定目标，之后优先选择清淡、富含蔬菜且少油的食物。'
         : nutritionTotal.fat > dailyNutritionGoals.fat ? '脂肪摄入已接近或超过目标，下一餐可以减少油炸食品和高脂酱料。'
@@ -375,19 +377,25 @@ export function NutritionDialog({
           <DialogHeader><div className="detail-icon meal"><Utensils /></div><DialogTitle>饮食与营养</DialogTitle><DialogDescription>写下食物和大致份量，汐刻会优先调用已配置的 AI，并在离线时使用本地常见食物库估算。</DialogDescription></DialogHeader>
           <section className="nutrition-overview"><div><span><Flame />今日热量</span><strong>{Math.round(nutritionTotal.calories)}<small> / {dailyNutritionGoals.calories} kcal</small></strong><i><b style={{ width: `${Math.min(100, nutritionTotal.calories / dailyNutritionGoals.calories * 100)}%` }} /></i></div><div className="macro-row">{([['蛋白质', 'protein'], ['碳水', 'carbs'], ['脂肪', 'fat']] as const).map(([label, key]) => <span key={key}><small>{label}</small><b>{Math.round(nutritionTotal[key])} / {dailyNutritionGoals[key]}g</b><i><em style={{ width: `${Math.min(100, nutritionTotal[key] / dailyNutritionGoals[key] * 100)}%` }} /></i></span>)}</div></section>
           <div className="nutrition-advice"><Target /><p><strong>今日建议</strong><span>{nutritionAdvice}</span></p><button type="button" onClick={() => openAiWithPrompt(`根据我今天已记录的饮食给出简洁、非医疗性质的下一餐建议：${todayMeals.map((meal) => `${meal.meal}${meal.foods}，${meal.calories}千卡，蛋白质${meal.protein}克，碳水${meal.carbs}克，脂肪${meal.fat}克`).join('；') || '尚无记录'}。${trainingContext}我的每日目标是${dailyNutritionGoals.calories}千卡、蛋白质${dailyNutritionGoals.protein}克、碳水${dailyNutritionGoals.carbs}克、脂肪${dailyNutritionGoals.fat}克。`)}>问 AI</button></div>
-          {meals.length > 0 && <label>复制历史餐次到 {mealForm.date || '当前日期'}
-            <select value="" disabled={nutritionBusy} onChange={event => {
-              const source = meals.find(meal => meal.id === event.target.value);
+          {meals.length > 0 && <label style={{ display: 'grid', minWidth: 0, gridTemplateColumns: 'minmax(0, 1fr)', gap: 6 }}>复制历史餐次到 {mealForm.date || '当前日期'}
+            <Select value={null} disabled={nutritionBusy} onValueChange={id => {
+              const source = meals.find(meal => meal.id === id);
               if (!source) return;
               const next = copyMeal(mealForm, source, () => window.confirm('将替换当前餐次草稿，保留所选日期。确认复制？'));
               if (next === mealForm) return;
               setMealForm(next);
               setNutritionEstimateNote('已复制到草稿，核对后再记录');
             }}>
-              <option value="">选择历史餐次…</option>
+              <SelectTrigger aria-label="选择历史餐次" className="w-full min-w-0 max-w-full">
+                <SelectValue className="min-w-0 truncate" placeholder="选择历史餐次…" />
+              </SelectTrigger>
+              <SelectContent className="max-w-[calc(100vw-32px)]">
               {meals.slice().sort((a, b) => b.date.localeCompare(a.date)).map(item =>
-                <option key={item.id} value={item.id}>{item.date} · {item.meal} · {item.foods}</option>)}
-            </select>
+                <SelectItem key={item.id} value={item.id} className="meal-history-option">
+                  <span className="block min-w-0 truncate" title={item.foods}>{item.date} · {item.meal} · {item.foods}</span>
+                </SelectItem>)}
+              </SelectContent>
+            </Select>
           </label>}
           <form className="meal-form" onSubmit={addMeal}><div className="form-row"><label>日期<Input type="date" value={mealForm.date} onChange={(e) => setMealForm({ ...mealForm, date: e.target.value })} /></label><label>餐次<Select value={mealForm.meal} onValueChange={(value) => setMealForm({ ...mealForm, meal: value as MealRecord['meal'] })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['早餐', '午餐', '晚餐', '加餐'].map((meal) => <SelectItem key={meal} value={meal}>{meal}</SelectItem>)}</SelectContent></Select></label></div><label>吃了什么<Input value={mealForm.foods} onChange={(e) => { setMealForm({ ...mealForm, foods: e.target.value }); setNutritionEstimateNote(''); }} placeholder="尽量写份量，例如：米饭150g、鸡蛋2个、牛奶250ml" /></label><div className="nutrition-auto"><Button type="button" variant="outline" onClick={() => void estimateMealNutrition()} disabled={nutritionBusy || !mealForm.foods.trim()}>{nutritionBusy ? <LoaderCircle className="spin" /> : <Calculator />}{nutritionBusy ? '正在估算' : aiReady ? 'AI 自动计算' : '本地食物库计算'}</Button><span>{nutritionEstimateNote || (aiReady ? `使用 ${model}，失败时自动切换本地食物库` : '当前使用离线食物库；配置 DeepSeek 后可识别更多菜品')}</span></div><div className="macro-inputs"><label>蛋白质 g<Input type="number" min="0" step="0.1" value={mealForm.protein} onChange={(e) => setMealForm({ ...mealForm, protein: e.target.value })} /></label><label>碳水 g<Input type="number" min="0" step="0.1" value={mealForm.carbs} onChange={(e) => setMealForm({ ...mealForm, carbs: e.target.value })} /></label><label>脂肪 g<Input type="number" min="0" step="0.1" value={mealForm.fat} onChange={(e) => setMealForm({ ...mealForm, fat: e.target.value })} /></label><label>热量 kcal<Input type="number" min="0" step="1" value={mealForm.calories} onChange={(e) => setMealForm({ ...mealForm, calories: e.target.value })} placeholder="自动" /></label></div><Button type="submit"><Plus />记录这一餐</Button></form>
           <p className="health-nutrition-note">{healthSummary.nutrition.reason}。{healthSummary.mealAdvice}</p>
