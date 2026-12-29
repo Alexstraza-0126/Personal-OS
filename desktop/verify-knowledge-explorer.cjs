@@ -119,6 +119,24 @@ void (async () => {
     await ctx.manager.reviewAssignmentSection(file.assignmentSections[0].id,'confirmed'); assert.equal(ctx.browse({query:'2.2 磁畴.pdf'}).entries[0].hasAssignment,true);
     assert.equal(result.groups[0].categories.find(group=>group.category==='assignment').count,1); assert.equal(ctx.parses,1);
   }));
+  void test('failure list exposes reasons and recovers one file without reparsing successful ones', () => fixture(async ctx => {
+    const source = ctx.write('nested/bad.pdf', 'broken');
+    ctx.write('ready.txt', 'ok');
+    await ctx.scan(true);
+    const page = ctx.browse({ failedOnly: true });
+    assert.equal(page.total, 1);
+    assert(page.entries[0].failure.reason);
+    assert.equal(page.summary.failed, 1);
+    assert.throws(() => ctx.browse({ failedOnly: 'true' }), /浏览参数/);
+    page.entries[0].name = 'mutated';
+    assert.equal(ctx.browse({ failedOnly: true }).entries[0].name, 'bad.pdf');
+    assert.equal(ctx.browse({ query: 'bad.pdf' }).entries[0].failure, undefined);
+    fs.writeFileSync(source, 'readable');
+    await ctx.manager.scanFolder(ctx.folder.id, { recognize: true });
+    await ctx.manager.whenIdle();
+    assert.equal(ctx.browse({ failedOnly: true }).total, 0);
+    assert.equal(ctx.parses, 3);
+  }));
   void test('one failed parse does not interrupt scan/other files; unchanged failures are not repeatedly reparsed', () => fixture(async ctx => {
     ctx.write('a-bad.pdf','broken'); ctx.write('b-good.txt','Homework\n1. Explain'); ctx.write('c-old.ppt','unparsed old office'); await ctx.scan(true);
     const result=ctx.browse({query:'.'}); assert.equal(result.summary.files,3); assert.equal(result.summary.failed,1); assert.equal(result.summary.unsupported,1);

@@ -283,6 +283,22 @@ function checkGraph(files, options, root, exceptions = compatibility) {
   return [...errors].sort((left, right) => left.localeCompare(right));
 }
 
+// Historical inventory is a ceiling only. It must never grant an exception.
+function reviewCompatibility(edges = compatibility) {
+  const baseline = require('./c0-compatibility.json');
+  const current = Object.fromEntries(Object.keys(baseline).map(owner => [owner, 0]));
+  const errors = [];
+  const registered = Object.values(baseline).flat();
+  if (registered.length !== 33 || new Set(registered).size !== 33) errors.push('Invalid C0 compatibility inventory');
+  for (const [edge, reason] of edges) {
+    const owner = ownerOf(edge) ?? 'integration';
+    if (!Object.hasOwn(baseline, owner) || !baseline[owner].includes(edge) || !reason.trim()) {
+      errors.push(`Unapproved compatibility edge: ${owner}: ${edge}`);
+    } else current[owner]++;
+  }
+  return { current, errors };
+}
+
 function checkProject(root) {
   const config = ts.readConfigFile(path.join(root, 'tsconfig.json'), filename => ts.sys.readFile(filename));
   if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'));
@@ -299,7 +315,7 @@ function checkProject(root) {
   for (const directory of ['modules', 'application', 'shared', 'app', 'components', 'desktop', 'hooks', 'lib', 'tooling']) {
     if (fs.existsSync(path.join(root, directory))) read(directory);
   }
-  return checkGraph(files, options, root);
+  return [...reviewCompatibility().errors, ...checkGraph(files, options, root)];
 }
 
 if (require.main === module) {
@@ -309,8 +325,9 @@ if (require.main === module) {
     process.exitCode = 1;
   } else {
     console.log(`PASS: module dependencies (${compatibility.size} registered legacy edges)`);
+    for (const [owner, count] of Object.entries(reviewCompatibility().current)) console.log(`  ${owner}: ${count}`);
     for (const [edge, reason] of compatibility) console.log(`  ${edge} — ${reason}`);
   }
 }
 
-module.exports = { checkGraph, checkProject };
+module.exports = { checkGraph, checkProject, reviewCompatibility };
