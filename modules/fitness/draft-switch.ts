@@ -1,5 +1,9 @@
 import type { WorkoutSession } from './health';
 
+export function openingCurrentPlan(draft: WorkoutSession | null, target: WorkoutSession) {
+  return draft?.id === target.id;
+}
+
 export function hasWorkoutChanges(draft: WorkoutSession | null, baseline: string) {
   return Boolean(draft && JSON.stringify(draft) !== baseline);
 }

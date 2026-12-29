@@ -45,7 +45,7 @@ import {
 import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
-import { hasWorkoutChanges, saveBeforeSwitch } from './draft-switch';
+import { hasWorkoutChanges, openingCurrentPlan, saveBeforeSwitch } from './draft-switch';
 import { WorkoutHistory } from './workout-history';
 import { isActualWorkout } from './workout-records';
 
@@ -200,6 +200,11 @@ export function HealthPanel({
   const switching = useRef(false);
   const open = (workout: WorkoutSession, discard = false) => {
     if (switching.current || busy) return;
+    if (!isActualWorkout(workout) && openingCurrentPlan(draft, workout)) {
+      setPendingWorkout(null);
+      setTab('training');
+      return;
+    }
     if (!discard && hasWorkoutChanges(draft, savedDraft.current)) {
       setPendingWorkout(workout);
       return;

@@ -12,3 +12,14 @@ test('switch only after a confirmed save of the current draft', async () => {
   assert.equal(await saveBeforeSwitch(draft, () => ({ ...draft, rawLog: '已更改' }), () => true), false);
   assert.equal(await saveBeforeSwitch(draft, () => draft, () => true), true);
 });
+
+test('the list and dashboard may refer to the same plan with different object snapshots', () => {
+  const { openingCurrentPlan } = load(path.resolve(__dirname, '../modules/fitness/draft-switch.ts'));
+  const listed = { id: 'a', title: '原计划', status: 'planned' };
+  const current = { ...listed, title: '新标题' };
+  const dashboard = { ...listed };
+  assert.equal(openingCurrentPlan(current, dashboard), true);
+  assert.equal(openingCurrentPlan(current, { ...listed, id: 'b' }), false);
+  assert.equal(openingCurrentPlan(null, dashboard), false);
+  assert.equal(hasWorkoutChanges(current, JSON.stringify(listed)), true);
+});

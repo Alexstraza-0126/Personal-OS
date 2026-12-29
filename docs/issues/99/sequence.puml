@@ -6,8 +6,12 @@ participant "训练面板" as p1
 participant "草稿守卫" as p2
 participant "提交端口" as p3
 p0 -> p1: 申请新建或切换
+alt 两个入口打开同一计划
+p1 --> p0: 返回当前编辑页，保留修改
+else 新计划或不同计划
 p1 -> p2: 比较当前表单和基线
 p0 -> p1: 选择保存后切换
 p1 -> p3: 保存当前计划
 p3 -> p1: 成功切换或保留原表单
+end
 @enduml
