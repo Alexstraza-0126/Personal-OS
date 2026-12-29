@@ -40,7 +40,7 @@ test('deletion failure survives goal success and duplicate retry clicks', async 
     meals: [{ id: 'a' }],
     commit: async patch => { writes.push(patch); if (writes.length === 1) throw new Error('失败'); },
   });
-  assert.equal(await render().saveMeals([]), false);
+  assert.equal(await render().saveMeals([], { kind: 'delete' }), false);
   render().setNutritionGoals({ calories: 2000 });
   await new Promise(setImmediate);
   assert.equal(render().failures.meals.label, '删除餐次');
@@ -51,6 +51,52 @@ test('deletion failure survives goal success and duplicate retry clicks', async 
   assert.equal(writes[2].meals.length, 0);
   assert.equal(render().failures.meals, undefined);
 });
+test('a failed correction is never replayed by the page after the row is cancelled', async () => {
+  const attempts = [];
+  const original = { id: 'a', foods: '鸡蛋' };
+  const render = dialogMock({
+    meals: [original],
+    commit: async patch => { attempts.push(patch); throw new Error('离线'); },
+  });
+  const oldRetry = render().retry;
+  const next = [{ ...original, foods: '已取消的更正' }];
+  assert.equal(await render().saveMeals(next, { kind: 'correct' }), false);
+  assert.equal(render().failures.meals, undefined);
+  oldRetry('meals');
+  render().retry('meals');
+  await new Promise(setImmediate);
+  assert.equal(attempts.length, 1);
+});
+
+test('a correction failure leaves an existing add retry and its original id intact', async () => {
+  const attempts = [];
+  const notices = [];
+  const original = { id: 'a', foods: '鸡蛋' };
+  let ids = 0;
+  const render = dialogMock({
+    meals: [original],
+    createRecordId: () => 'new-' + ++ids,
+    showNotice: text => notices.push(text),
+    commit: async patch => { attempts.push(patch); if (attempts.length <= 2) throw new Error('离线'); },
+  });
+  render().setMealForm({ ...render().mealForm, foods: '豆浆' });
+  await render().addMeal({ preventDefault() {} });
+  assert.equal(render().failures.meals.label, '新增餐次');
+  await render().saveMeals([{ ...original, foods: '已取消的更正' }], { kind: 'correct' });
+  assert.equal(render().failures.meals.label, '新增餐次');
+  render().retry('meals');
+  render().retry('meals');
+  await new Promise(setImmediate);
+  assert.equal(attempts.length, 3);
+  assert.deepEqual(attempts[2], attempts[0]);
+  assert.equal(attempts[2].meals[0].foods, '鸡蛋');
+  assert.equal(attempts[2].meals[1].id, 'new-1');
+  assert.equal(ids, 1);
+  assert.equal(render().mealForm.foods, '');
+  assert.deepEqual(notices, ['这一餐已记录']);
+  assert.equal(render().failures.meals, undefined);
+});
+
 test('retries target only the selected failed field', async () => {
   const keys = [];
   const render = dialogMock({ commit: async patch => {
@@ -113,7 +159,7 @@ void test('failed edits do not overwrite an imported snapshot when retried or ed
   const render = dialogMock(options);
   render().setNutritionGoals({ ...initial.nutritionGoals, calories: 1900 });
   render().setBodyProfile({ ...initial.bodyProfile, weight: '66' });
-  await render().saveMeals([]);
+  await render().saveMeals([], { kind: 'delete' });
   await new Promise(setImmediate);
   const next = {
     nutritionGoals: { ...initial.nutritionGoals, calories: 2300 },
