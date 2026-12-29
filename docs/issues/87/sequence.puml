@@ -1,0 +1,19 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "历史选择器" as p1
+participant "饮食表单" as p2
+participant "宿主" as p3
+p0 -> p1: 选取已有早餐
+p1 -> p2: 确认覆盖并复制可编辑字段
+p0 -> p2: 调整份量后提交
+p2 -> p3: 以新编号保存
+note over p1, p2
+限制触发器和父列宽度，允许菜单文本收缩
+未选和已选长名称都不截断右侧表单
+end note
+note over p1, p2
+混合旧记录、合法小数和显式零值，实际点击保存并重开核对数值及历史。
+end note
+@enduml
