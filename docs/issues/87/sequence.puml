@@ -13,4 +13,7 @@ note over p1, p2
 限制触发器和父列宽度，允许菜单文本收缩
 未选和已选长名称都不截断右侧表单
 end note
+note over p1, p2
+混合旧记录、合法小数和显式零值，实际点击保存并重开核对数值及历史。
+end note
 @enduml

@@ -27,14 +27,25 @@ try {
       id: 'first', date: '2026-04-01', meal: '早餐', foods: 'W'.repeat(160),
       calories: 70, protein: 6.3, fat: 5.3, carbs: 0.4,
     };
+    window.archive = [
+      { id: 'old-meal', calories: 400 },
+      { ...window.original, id: 'fraction', meal: '加餐', foods: '精确份量', calories: 78.5, protein: 6.34 },
+      { ...window.original, id: 'zero', meal: '晚餐', foods: '零热量', calories: 0, protein: 8 },
+    ];
     function Fixture() {
-      const [meals, setMeals] = useState([window.original]);
+      const [meals, setMeals] = useState(() => location.search
+        ? JSON.parse(localStorage.getItem('fixture-meals') || 'null') ?? window.archive
+        : [window.original]);
       const props = useNutritionDialog({
         meals, todayIso: '2026-04-02', initialDate: '2026-04-02',
-        commit: async patch => { window.saves.push(structuredClone(patch)); setMeals(patch.meals); },
+        commit: async patch => {
+          window.saves.push(structuredClone(patch));
+          if (location.search) localStorage.setItem('fixture-meals', JSON.stringify(patch.meals));
+          setMeals(patch.meals);
+        },
         nutritionGoals: goals, bodyProfile: { age: '', height: '', weight: '', sex: '', goal: '', activity: '', eligible: false },
         healthSummary: { nutrition: { targets: goals, reason: '' }, consumed: goals, mealAdvice: '' },
-        model: '', showNotice: () => {}, openAiWithPrompt: () => {}, createRecordId: () => 'next',
+        model: '', showNotice: () => {}, openAiWithPrompt: () => {}, createRecordId: () => location.search ? 'new-' + meals.length : 'next',
       });
       return <Dialog open><NutritionDialog {...props} /></Dialog>;
     }
@@ -101,6 +112,23 @@ try {
   ]);
   await fits();
   console.log('PASS: 420px, 160-character food, dismiss, overwrite and save with a fresh ID');
+  await page.goto('https://fixture.test/?migration');
+  const archive = await page.evaluate(() => window.archive);
+  const expected = [...archive];
+  for (const item of archive.slice(1)) {
+    await trigger.click();
+    assert.equal(await page.getByRole('listbox').getByRole('option').count(), expected.length - 1);
+    await page.getByRole('option', { name: new RegExp('2026-04-01.*' + item.meal) }).click();
+    assert.equal(await food.inputValue(), item.foods);
+    await page.getByRole('button', { name: '记录这一餐' }).click();
+    await page.waitForFunction(() => window.saves.length === 1);
+    expected.push({ ...item, id: 'new-' + expected.length, date: '2026-04-02' });
+    assert.deepEqual(await page.evaluate(() => window.saves[0].meals), expected);
+    await page.reload();
+    await page.locator('.meal-list strong').getByText(item.foods).waitFor();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('fixture-meals'))), expected);
+  }
+  console.log('PASS: migrated partial meal, copy, submit, reopen, fractional values and explicit zero');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
