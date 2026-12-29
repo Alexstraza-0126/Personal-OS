@@ -1,0 +1,17 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "课表导入" as p1
+participant "节次校验" as p2
+participant "模板偏好" as p3
+p0 -> p1: 确认节次并命名
+p1 -> p2: 检查区间与时间顺序
+p2 -> p3: 只保存名称和节次
+p0 -> p3: 选择并预览
+p3 -> p1: 复制映射并取消核对状态
+note over p1, p2
+按现有导入表单排列名称与预览
+重新打开后可应用模板，应用后仍需核对
+end note
+@enduml

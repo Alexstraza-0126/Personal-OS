@@ -649,7 +649,8 @@ handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate,
 handleApplicationIpc('qishi:personal:review:preview', async (_event, localDate) => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.factsForDay(localDate);
+  const facts = personalStore.factsForDay(localDate);
+  return { ...facts, hasFocusRecord: facts.focusSeconds > 0 || personalStore.focusReview.hasFocusRecord(localDate) };
 });
 
 handleApplicationIpc('qishi:personal:plan:capture', async (_event, localDate) => {

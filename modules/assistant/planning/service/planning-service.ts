@@ -330,6 +330,11 @@ export async function runPlanningAgent(
       const selection = dialogue.selectedFocus;
       delete dialogue.offeredFocus;
       delete dialogue.selectedFocus;
+      if (selection) {
+        // A failed recheck must not leave a stale base for the next relative adjustment.
+        dialogue.effectiveDurationMinutes = null;
+        dialogue.draft = null;
+      }
       if (options.askForMissingDuration && resolved.defaultDuration) {
         const preference = await options.readFocusPreference?.();
         const minutes = preference?.minutes;

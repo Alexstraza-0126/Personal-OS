@@ -7,6 +7,15 @@ participant "偏好端口" as p2
 actor "用户" as p3
 participant "主进程" as p4
 participant "SQLite" as p5
+participant "模型" as model
+opt 需要模型理解或聊天
+p0 -> p0: 选择必要字段，排除专注依据、提示和草案
+p0 -> model: 当前请求和过滤后的上下文
+model --> p0: 意图或回复
+end
+opt 仅按专注值相对增减
+p0 -> p3: 追问独立的总时长
+end
 p0 -> p1: 核对已有工作量
 p0 -> p2: 缺少时长时读取分钟数
 p0 -> p3: 提供专注时长选择

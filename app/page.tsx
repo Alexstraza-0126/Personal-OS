@@ -188,7 +188,7 @@ declare global {
       previewPlanProposal: (id: string, indices?: number[]) => Promise<ProposalOverlapPreview>;
       applyPlanProposal: (id: string, indices?: number[], basis?: AgentProposalBasis, overlapConfirmation?: ProposalOverlapConfirmation) => Promise<{ workouts?: WorkoutPlan[]; workoutVersion?: string; changes: CustomEvent[]; events: CustomEvent[]; tasks:StudyTask[]; annotations: HolidayAnnotation[]; remainingActions: PlanAction[]; revision: number }>;
       recordActivity: (command: { type: 'start' | 'pause' | 'resume' | 'finish' | 'cancel'; id?: string; sessionId?: string; taskId?: string; blockId?: string; source?: string }) => Promise<{ id: string; status: string; activeSeconds?: number }>;
-      previewDailyReview: (date: string) => Promise<DailyReviewFacts>;
+      previewDailyReview: (date: string) => Promise<DailyReviewFacts & { hasFocusRecord?: boolean }>;
       captureDailyPlan: (date: string) => Promise<{ date: string; capturedAt: string }>;
       generateDailyReview: (date: string, narrative?: string, expectedFacts?: DailyReviewFacts) => Promise<DailyReviewRecord>;
       listDailyReviews: () => Promise<DailyReviewRecord[]>;

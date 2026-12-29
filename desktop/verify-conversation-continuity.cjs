@@ -492,3 +492,20 @@ test('card edits remain part of the same dialogue; duration follow-up uses the v
   const editExpired = reflectPlanningDraft(expired, [{ ...first.input.actions[0], startTime: '' }]);
   assert.equal(reflectPlanningDraft(editExpired, first.input.actions).draft.status, 'invalid', 'card repair cannot revive expired evidence');
 });
+
+test('a relative adjustment cannot convert a disabled focus selection into manual minutes', async () => {
+  let focus = 45;
+  const opts = options({ askForMissingDuration: true, readFocusPreference: async () => focusPreference(focus),
+    readContext: async () => data({ tasks: { tasks: [{ ...task, estimatedMinutes: null, remainingMinutes: null }] } }) });
+  const first = await runPlanningAgent('帮我安排明天光电子作业', opts);
+  const selected = proposal(await runPlanningAgent('采用专注时长', { ...opts, dialogue: first.dialogue }));
+  focus = null;
+  for (const previous of [selected, await runPlanningAgent('改成后天', { ...opts, dialogue: selected.dialogue })]) {
+    const extra = await runPlanningAgent('再加10分钟', { ...opts, dialogue: previous.dialogue });
+    assert.equal(extra.status, 'clarification');
+    assert.equal(extra.dialogue.durationMinutes, null);
+    const manual = proposal(await runPlanningAgent('改成20分钟', { ...opts, dialogue: extra.dialogue }));
+    assert.equal(manual.dialogue.draft.durationMinutes, 20);
+    assert.equal(manual.basis.memory, undefined);
+  }
+});
