@@ -1,0 +1,18 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "建议中心" as p1
+participant "表单" as p2
+participant "时间校验" as p3
+participant "建议服务" as p4
+p0 -> p1: 切换稍后目标
+p1 -> p2: 展示标题和到期时间
+p0 -> p2: 录入北京时间
+p2 -> p3: 输入和提交时各校验一次
+p2 -> p4: 提交有效目标及版本
+note over p1, p2
+在表单内报告校验并分离服务错误
+更正时间后旧校验消失，长标题折行
+end note
+@enduml
