@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "queryCalendar" as p1
+participant "Calendar" as p2
+p0 -> p1: 查看明天上午日程
+p1 -> p2: 读取完整快照
+p2 -> p1: 带时区的区间
+p1 -> p0: 显示与每日窗口重叠的记录
+@enduml

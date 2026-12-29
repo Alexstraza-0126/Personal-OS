@@ -170,8 +170,10 @@ export function useNutritionDialog(params: Params) {
   }
   const dailyNutritionGoals = healthSummary.nutrition.targets;
   const nutritionTotal = healthSummary.consumed;
-  const nutritionAdvice = nutritionTotal.calories === 0
+  const nutritionAdvice = todayMeals.length === 0
     ? '今天还没有饮食记录。先记下第一餐，建议会随记录更新。'
+    : nutritionTotal.calories === 0
+      ? `今天已记录 ${todayMeals.length} 餐，热量未填写或合计为零。可核对明细并补充营养数据。`
     : nutritionTotal.protein < dailyNutritionGoals.protein * .55 ? '蛋白质进度偏低，下一餐可以优先考虑鸡蛋、奶、豆制品、鱼肉或瘦肉。'
       : nutritionTotal.calories > dailyNutritionGoals.calories ? '今日热量已超过设定目标，之后优先选择清淡、富含蔬菜且少油的食物。'
         : nutritionTotal.fat > dailyNutritionGoals.fat ? '脂肪摄入已接近或超过目标，下一餐可以减少油炸食品和高脂酱料。'

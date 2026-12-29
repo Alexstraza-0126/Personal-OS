@@ -11,3 +11,13 @@ test('local estimates disclose skipped fragments and default amounts', () => {
   assert.equal(describeLocalEstimate('牛奶250ML，鸡蛋2个'), '全部识别');
   assert.match(describeLocalEstimate('未知菜'), /未识别任何食物.*未知菜/);
 });
+
+test('portion punctuation does not cross into adjacent food names', () => {
+  for (const sample of ['鸡蛋：2个', '鸡蛋×2个', '鸡蛋(100g)', '鸡蛋（100 克）', '鸡蛋1个，鸡蛋1个']) {
+    assert.equal(estimateFromFoodReference(sample).calories, 140, sample);
+  }
+  assert.equal(estimateFromFoodReference('鸡蛋 2 个，米饭：200 克').calories, 372);
+  assert.equal(estimateFromFoodReference('鸡蛋 米饭200克').calories, 302);
+});
+
+assert.equal(describeLocalEstimate('鸡蛋(100g)，鸡蛋×2个'), '全部识别');
