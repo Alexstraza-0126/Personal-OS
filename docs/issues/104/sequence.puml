@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "助理页" as p1
+participant "对话列表" as p2
+participant "布局" as p3
+p0 -> p1: 键盘激活折叠
+p1 -> p2: 记录可见消息及偏移
+p1 -> p3: 切换为单栏
+p3 -> p2: 重排后恢复阅读锚点
+p0 -> p1: 恢复角色栏
+@enduml

@@ -2,7 +2,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type SubmitEvent } from 'react';
-import { compareMaterialNames, matchesMaterialName, sortMaterials, type MaterialSort } from '@/modules/knowledge';
+import { compareMaterialNames, matchesMaterialName, sortMaterials, visibleMaterials, type MaterialSort } from '@/modules/knowledge';
 import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
 import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
@@ -188,7 +188,7 @@ declare global {
       previewPlanProposal: (id: string, indices?: number[]) => Promise<ProposalOverlapPreview>;
       applyPlanProposal: (id: string, indices?: number[], basis?: AgentProposalBasis, overlapConfirmation?: ProposalOverlapConfirmation) => Promise<{ workouts?: WorkoutPlan[]; workoutVersion?: string; changes: CustomEvent[]; events: CustomEvent[]; tasks:StudyTask[]; annotations: HolidayAnnotation[]; remainingActions: PlanAction[]; revision: number }>;
       recordActivity: (command: { type: 'start' | 'pause' | 'resume' | 'finish' | 'cancel'; id?: string; sessionId?: string; taskId?: string; blockId?: string; source?: string }) => Promise<{ id: string; status: string; activeSeconds?: number }>;
-      previewDailyReview: (date: string) => Promise<DailyReviewFacts>;
+      previewDailyReview: (date: string) => Promise<DailyReviewFacts & { hasFocusRecord?: boolean }>;
       captureDailyPlan: (date: string) => Promise<{ date: string; capturedAt: string }>;
       generateDailyReview: (date: string, narrative?: string, expectedFacts?: DailyReviewFacts) => Promise<DailyReviewRecord>;
       listDailyReviews: () => Promise<DailyReviewRecord[]>;
@@ -259,6 +259,26 @@ export default function Home() {
   const [hydrated, setHydrated] = useState(false);
   const [view, setView] = useState<ViewMode>('day');
   const standalonePage = standaloneEntries.flatMap(entry => entry.pages).find(page => page.route === view);
+  const [characterCollapsed, setCharacterCollapsed] = useState(false);
+  const conversationPane = useRef<HTMLDivElement>(null);
+  const readingAnchor = useRef<{ node: Element; offset: number } | null>(null);
+  function toggleCharacterPane() {
+    const log = conversationPane.current?.querySelector('.chat-log');
+    if (log && log.scrollHeight - log.scrollTop - log.clientHeight > 48) {
+      const top = log.getBoundingClientRect().top;
+      const node = Array.from(log.children).find(item => item.getBoundingClientRect().bottom > top);
+      if (node) readingAnchor.current = { node, offset: node.getBoundingClientRect().top - top };
+    }
+    setCharacterCollapsed(value => !value);
+  }
+  useLayoutEffect(() => {
+    const anchor = readingAnchor.current;
+    readingAnchor.current = null;
+    const log = conversationPane.current?.querySelector('.chat-log');
+    if (log && anchor && log.contains(anchor.node)) {
+      log.scrollTop += anchor.node.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+    }
+  }, [characterCollapsed]);
   const { source: characterSource, reaction: characterReaction } = useCharacter(hydrated, view === 'ai');
   const characterDisplay = useCharacterDisplay();
   const materialImportLock = useRef(false);
@@ -452,7 +472,7 @@ export default function Home() {
   const activeMaterialCourse = sortedMaterialCollections.find((collection) => collection.id === activeMaterialCourseKey) ?? sortedMaterialCollections[0];
   const folderKey = `${activeMaterialCourse?.id || ''}:`;
   const currentFolder = materialFolder.startsWith(folderKey) ? materialFolder.slice(folderKey.length) : '';
-  const activeCourseMaterials = sortMaterials(activeMaterialCourse ? courseMaterials.filter((material) => material.courseId === activeMaterialCourse.id && (material.folder || '') === currentFolder && (matchesMaterialName(activeMaterialCourse.name, materialSearch) || matchesMaterialName(material.name, materialSearch))) : [], materialSort, materialGrouped);
+  const activeCourseMaterials = sortMaterials(activeMaterialCourse ? visibleMaterials(courseMaterials, activeMaterialCourse, currentFolder, materialSearch) : [], materialSort, materialGrouped);
   const visibleCustom = useMemo(() => dailySegments(customEvents, dateForWeekDay(weekNumber, 1), 7), [customEvents, weekNumber]);
   const weekDates = useMemo(() => dayNames.map((label, index) => {
     const date = new Date(`${dateForWeekDay(weekNumber, index + 1)}T00:00:00Z`);
@@ -1185,6 +1205,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       if (patch.bodyProfile) setBodyProfile(patch.bodyProfile);
       if (patch.nutritionGoals) setNutritionGoals(patch.nutritionGoals);
     },
+    shareTraining: healthData.preferences.shareHealth,
     trainingContext: nutritionTrainingContext(linkedWorkouts, now), model: aiConfig.model, showNotice, createRecordId,
     openAiWithPrompt: prompt => openAiWithPrompt(prompt),
     request: aiReady ? async (prompt) => {
@@ -2030,11 +2051,15 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
             {view === 'health' && <HealthPanel key={healthWorkoutId || 'overview'} input={{ now, blocks: healthBlocks, workouts: linkedWorkouts, meals: meals.map(({ id, date, calories, protein, carbs, fat }) => ({ id, date, calories, protein, carbs, fat })), base: nutritionGoals, health: healthData, profile: { goal: bodyProfile.goal, eligible: bodyProfile.eligible, age: bodyProfile.age, activity: bodyProfile.activity } }} request={healthRequest} initialWorkoutId={healthWorkoutId} onSave={saveHealthWorkout} onRecordSave={saveActualWorkout} onRecordDelete={deleteActualWorkout} onHealth={updateHealthData} onMeal={openMealsForDate} />}
             {view === 'review' && <DailyReviewPanel today={todayIso} desktop={window.qishiDesktop} ai={aiReady ? aiConfig : undefined} />}
             {view === 'ai' && <section className="ai-page">
-              <header><span>{butler.enabled ? '管家可并行处理多项任务，关闭应用后仅保留聊天记录' : knowledgeSession ? '资料问答保存在本机，点击回答下方的引用可查看原文' : '对话保存在本机，请求包含相关事项名称和时段'}</span><CharacterDisplayOptions {...characterDisplay}><Button variant="outline" onClick={() => setModal('config')}><Settings />连接设置</Button></CharacterDisplayOptions></header>
-              <div className="ai-body">
+              <header><span>{butler.enabled ? '管家可并行处理多项任务，关闭应用后仅保留聊天记录' : knowledgeSession ? '资料问答保存在本机，点击回答下方的引用可查看原文' : '对话保存在本机，请求包含相关事项名称和时段'}</span>
+                <button type="button" aria-expanded={!characterCollapsed} onClick={toggleCharacterPane}>
+                  {characterCollapsed ? '展开角色栏' : '折叠角色栏'}
+                </button>
+                <CharacterDisplayOptions {...characterDisplay}><Button variant="outline" onClick={() => setModal('config')}><Settings />连接设置</Button></CharacterDisplayOptions></header>
+              <div className={characterCollapsed ? "ai-body is-collapsed" : "ai-body"}>
                 <CharacterPane source={characterSource} ambientEnabled={characterDisplay.ambientEnabled}
                   onEnter={characterReaction.hover} onLeave={characterReaction.leave} onInteract={characterReaction.interact} />
-                <div className="ai-conversation-pane">
+                <div ref={conversationPane} className="ai-conversation-pane">
                   {isInitialChat && !butler.enabled && !knowledgeSession && !chatBusy && !proposalBusy && batchActions.length === 0 ? <AiEmptyState onPromptSelect={setChatInput}
                     suggestionPreview={<SuggestionPreview api={typeof window !== 'undefined' ? window.qishiDesktop?.proactive : undefined}
                       refreshKey={shownModal} canStart={hydrated && !saveError && !chatBusy && !proposalBusy && !pendingProposalId && batchActions.length === 0 && !chatInput.trim() && !shownModal}

@@ -1,5 +1,103 @@
 const { createHash, randomUUID } = require('node:crypto');
+const { isDeepStrictEqual, types } = require('node:util');
+
 const keys = ['milestones', 'picker'];
+const nutritionKeys = ['meals', 'nutritionGoals', 'bodyProfile'];
+const fitnessKeys = ['workouts', 'health'];
+const backupWellnessFieldMessages = {
+  meals: '请核对餐次、日期和营养数据',
+  nutritionGoals: '营养目标无效',
+  bodyProfile: '身体资料格式无效',
+  workouts: '训练日期、时间或时长无效',
+  health: '训练健康文档无效',
+};
+const versionConflictPattern = /^VERSION_CONFLICT(?:[：:]|\b)|已变化/;
+const ownerChangedPattern = /^OWNER_CHANGED(?:[：:]|\b)/;
+const domainValidationPatterns = [
+  /^INVALID_INPUT(?:[：:]|\b)/,
+  /^STATE_TOO_LARGE(?:[：:]|\b)/,
+  /^营养目标无效$/,
+  /^身体资料格式无效$/,
+  /^饮食记录编号无效$/,
+  /^请核对餐次、日期和营养数据$/,
+  /^训练健康文档无效$/,
+  /^训练编号无效$/,
+  /^训练日期、时间或时长无效$/,
+  /^请核对训练实绩$/,
+  /^课程数据格式无效$/,
+  /^课程记录保持固定/,
+  /^个人日程 ID 无效$/,
+  /^请补充有效的开始和结束日期、时间$/,
+  /^时间无效：/,
+  /^“[\s\S]*”与“[\s\S]*”冲突，请调整时间或先确认假期标注$/,
+  /^任务 ID 无效或重复$/,
+  /^日程 ID 重复$/,
+  /^备份字段格式无效$/,
+];
+
+function isStorageOrRuntimeError(error) {
+  if (!types.isNativeError(error) || error.name !== 'Error') return true;
+  if (typeof error.code === 'string' || typeof error.errcode === 'number' || typeof error.errno === 'number') return true;
+  return false;
+}
+
+function taggedDomainError(code, message) {
+  const error = new Error(message);
+  error.personalToolsCode = code;
+  return error;
+}
+
+function runDomainValidator(validate) {
+  try {
+    validate();
+  } catch (error) {
+    if (!isStorageOrRuntimeError(error) && typeof error.message === 'string' && error.message) {
+      throw taggedDomainError('INVALID_INPUT', error.message);
+    }
+    throw error;
+  }
+}
+
+function classifyWriteError(error, core) {
+  if (error instanceof core.PersonalToolsError) return error;
+  if (isStorageOrRuntimeError(error) || typeof error.message !== 'string' || !error.message) return null;
+  if (error.personalToolsCode === 'INVALID_INPUT' || error.personalToolsCode === 'VERSION_CONFLICT' || error.personalToolsCode === 'OWNER_CHANGED') {
+    return new core.PersonalToolsError(error.personalToolsCode, error.message);
+  }
+  if (domainValidationPatterns.some(pattern => pattern.test(error.message))) {
+    return new core.PersonalToolsError('INVALID_INPUT', error.message);
+  }
+  if (ownerChangedPattern.test(error.message)) {
+    return new core.PersonalToolsError('OWNER_CHANGED', error.message);
+  }
+  if (versionConflictPattern.test(error.message)) {
+    return new core.PersonalToolsError('VERSION_CONFLICT', error.message);
+  }
+  return null;
+}
+
+function createBackupImportCheck(store, legacyPatch, patch) {
+  return () => {
+    const patchKeys = Object.keys(patch);
+    require('../application/workflows/main/agenda-owner.cjs').assertAgendaBasis(store, legacyPatch, patchKeys);
+    const current = store.readState();
+    if (Object.hasOwn(patch, 'materialCollections') &&
+        !isDeepStrictEqual(legacyPatch?.baseMaterialCollections, current.materialCollections ?? [])) {
+      throw taggedDomainError('VERSION_CONFLICT', '资料分类已变化，请重新核对备份');
+    }
+    for (const key of [...nutritionKeys, ...fitnessKeys]) {
+      if (Object.hasOwn(legacyPatch ?? {}, key) && legacyPatch[key] !== undefined && !Object.hasOwn(patch, key)) {
+        throw taggedDomainError('INVALID_INPUT', backupWellnessFieldMessages[key]);
+      }
+    }
+    if (nutritionKeys.some(key => Object.hasOwn(patch, key))) {
+      runDomainValidator(() => require('../modules/nutrition/main.cjs').assertNutritionWrite(patch, current));
+    }
+    if (fitnessKeys.some(key => Object.hasOwn(patch, key))) {
+      runDomainValidator(() => require('../modules/fitness/main.cjs').assertFitnessWrite(patch, current));
+    }
+  };
+}
 
 function createPersonalToolsAuthority(ownedKeys, getCore) {
   const generation = randomUUID();
@@ -72,10 +170,12 @@ function createPersonalToolsAuthority(ownedKeys, getCore) {
       } catch (error) {
         if (error instanceof core.PersonalToolsError) return failure(requestId, error.code, error.message);
         if (didCommit) return failure(requestId, 'OUTCOME_UNKNOWN', '无法确认提交结果。请重读并核对，避免重复提交');
+        const mapped = classifyWriteError(error, core);
+        if (mapped) return failure(requestId, mapped.code, mapped.message);
         return failure(requestId, 'STORAGE_ERROR', '保存失败，请重读数据后重试');
       }
     },
   };
 }
 
-module.exports = { createPersonalToolsAuthority };
+module.exports = { createPersonalToolsAuthority, createBackupImportCheck };
