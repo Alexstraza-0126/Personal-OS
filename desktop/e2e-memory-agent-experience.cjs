@@ -80,6 +80,22 @@ const checked = snapshot => ({ userConfirmed: true, expectedVersion: { generatio
       await page.getByRole('button', { name: '偏好记忆', exact: true }).click();
       await toggle.waitFor();
     };
+    await openMemory();
+    const schedule = panel.getByRole('article', { name: '日程偏好' });
+    await schedule.getByRole('button', { name: '编辑' }).click();
+    const reload = panel.getByRole('button', { name: '重新载入' });
+    await reload.click();
+    await panel.getByText('偏好列表已重新载入。').waitFor();
+    await schedule.getByRole('button', { name: '编辑' }).click();
+    const startField = panel.locator('#memory-start');
+    await startField.fill('17:00');
+    page.once('dialog', dialog => dialog.dismiss());
+    await reload.click();
+    assert.equal(await startField.inputValue(), '17:00');
+    page.once('dialog', dialog => dialog.accept());
+    await reload.click();
+    await startField.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     const closeSettings = () => page.getByRole('button', { name: 'Close', exact: true }).click();
     const setEnabled = async enabled => {
       await openMemory();
@@ -145,13 +161,31 @@ const checked = snapshot => ({ userConfirmed: true, expectedVersion: { generatio
     const cancel = async () => { await cards.getByRole('button', { name: '取消全部', exact: true }).click(); await cards.waitFor({ state: 'hidden' }); };
 
     await openMemory();
-    await panel.getByText('只保存你确认的偏好，可随时修改、删除或关闭。当前规划只参考已启用的常用时段。', { exact: true }).waitFor();
-    assert.equal(await panel.getByText('已保存；当前规划暂不使用此类偏好。', { exact: true }).count(), 2);
+    await panel.getByText('只保存你确认的偏好，可随时修改、删除或关闭。常用时段用于排期，回复详略影响聊天和排期说明的展示。专注时长不会自动改写任务工作量。', { exact: true }).waitFor();
+    const usage = [
+      [schedule, '启用时可补充未指定的规划时段。'],
+      [panel.getByRole('article', { name: '任务偏好' }), '专注时长不会自动改写排期或任务工作量。'],
+      [panel.getByRole('article', { name: '交互偏好' }), '启用后普通聊天和模型解读会参考回复详略。本地日程列表会调整条数，排期说明会调整长度，固定提示保持原文。'],
+    ];
+    for (const [item, text] of usage) {
+      await item.getByText('总开关已关闭，此偏好未生效。' + text, { exact: true }).waitFor();
+    }
     for (const size of sizes) {
       await page.setViewportSize(size); await page.locator('.settings-dialog').evaluate(element => { element.scrollTop = 0; });
       await insideViewport(toggle); await screenshot(`memory-copy-${size.width}x${size.height}`);
     }
     await closeSettings(); await setEnabled(true);
+    await openMemory();
+    for (const [item, text] of usage) {
+      await item.getByText(text, { exact: true }).waitFor();
+      await item.getByRole('button', { name: '禁用', exact: true }).click();
+      await confirmation.getByRole('button', { name: '确认禁用', exact: true }).click();
+      await item.getByText('此条已禁用。' + text, { exact: true }).waitFor();
+      await item.getByRole('button', { name: '启用', exact: true }).click();
+      await confirmation.getByRole('button', { name: '确认启用', exact: true }).click();
+      await item.getByText(text, { exact: true }).waitFor();
+    }
+    await closeSettings();
     await page.getByRole('button', { name: 'AI 助理', exact: true }).click();
     await send('安排明天复习30分钟');
     await cards.getByText('可确认', { exact: true }).waitFor();
@@ -180,7 +214,7 @@ const checked = snapshot => ({ userConfirmed: true, expectedVersion: { generatio
     await inspect('proposal-calendar-invalid', true); await cancel();
 
     await page.reload(); await page.getByRole('button', { name: '待办', exact: true }).click();
-    await page.getByRole('button', { name: 'AI 排期', exact: true }).click();
+    await page.getByRole('button', { name: '安排时间 / AI 排期', exact: true }).click();
     await send('安排明天复习任务30分钟，09:00-12:00');
     const revision = store.getRevision(); await bridge.saveState({ tasks: [{ ...task, status: 'blocked' }] });
     assert.equal(store.getRevision(), revision, 'Task has an independent version');

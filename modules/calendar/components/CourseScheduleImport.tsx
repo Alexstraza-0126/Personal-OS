@@ -5,9 +5,10 @@ import { FileUp, Plus, Sparkles, LoaderCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { DEFAULT_PERIOD_MAP, parseDay, parseWeekList } from '../import/domain.mjs';
+import { DEFAULT_PERIOD_MAP, importedCourseDate, parseDay, parseWeekList } from '../import/domain.mjs';
 import { SEMESTER_START } from '../domain.mjs';
 import type { CourseImportApi, ImportConfig, ImportJob, ImportPage, ImportPreview, ImportRequest, ImportRow, ImportedCourse } from '../import/types';
+import { PeriodPresets } from './PeriodPresets';
 import './course-schedule-import.css';
 
 const fieldLabels = { name: '课程名称', teacher: '教师', day: '星期', periods: '节次', startPeriod: '开始节次', endPeriod: '结束节次', weeksText: '教学周', location: '教室', code: '课程代码' };
@@ -35,15 +36,31 @@ export function CourseScheduleImport({ api, courses, busy, onPreview, onConfirm,
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [week, setWeek] = useState(1);
   const [aiPage, setAiPage] = useState(0);
+  const [onlyErrors, setOnlyErrors] = useState(false);
+  const errorIds = preview?.results.filter(item => item.status === 'invalid').map(item => item.id) ?? [];
+  const errorsVisible = onlyErrors && errorIds.length > 0;
+  const rowList = useRef<HTMLElement>(null);
+  const jumpToError = (direction: -1 | 1) => {
+    if (!errorIds.length) return;
+    const index = errorIds.indexOf(selectedId ?? '');
+    const next = index < 0 ? (direction === 1 ? 0 : errorIds.length - 1)
+      : (index + direction + errorIds.length) % errorIds.length;
+    setSelectedId(errorIds[next]);
+    requestAnimationFrame(() => {
+      const target = rowList.current?.querySelector<HTMLButtonElement>('.chosen');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest' });
+    });
+  };
   const [aiConsent, setAiConsent] = useState(false);
   const session = useRef<string | null>(null);
   const generation = useRef(0);
   const live = useRef(true);
   const currentPage: ImportPage | undefined = job?.pages[aiPage];
   const parsing = job?.status === 'running';
-  const locked = busy || working;
+  const locked = busy || working || parsing;
   const selected = rows.find(row => row.id === selectedId);
-  const invalidate = () => { generation.current++; setPreview(null); setAcceptConflicts(false); setError(''); };
+  const invalidate = () => { generation.current++; setOnlyErrors(false); setPreview(null); setAcceptConflicts(false); setError(''); };
 
   useEffect(() => {
     live.current = true;
@@ -60,15 +77,39 @@ export function CourseScheduleImport({ api, courses, busy, onPreview, onConfirm,
       void api.status(job.id).then(next => {
         if (stopped || !live.current || session.current !== next.id) return;
         setJob(next);
-        if (next.status === 'done') { setRows(next.rows); setSelectedId(next.rows[0]?.id ?? null); setAiPage(0); setAiConsent(false); }
+        if (next.status === 'done') {
+          setAiPage(0);
+          setAiConsent(false);
+          if (rows.length) {
+            if (!next.rows.length || next.files.some(file => file.error)) {
+              setError('解析未完整成功，已保留原候选，请核对后重新预览。');
+              return;
+            }
+            if (!window.confirm(`新解析得到 ${next.rows.length} 条候选，替换会覆盖原 ${rows.length} 条及其人工修改。确定替换？`)) {
+              setError('已保留原候选，请重新预览。');
+              return;
+            }
+          }
+          setRows(next.rows);
+          setSelectedId(next.rows[0]?.id ?? null);
+        }
       }).catch(failure => { if (!stopped) { setError(errorText(failure)); setJob(current => current ? { ...current, status: 'cancelled' } : null); } }).finally(() => { pending = false; });
     }, 300);
     return () => { stopped = true; clearInterval(timer); };
-  }, [api, job]);
+  }, [api, job, rows.length]);
 
   const start = async (next: ImportJob) => {
-    invalidate(); session.current = next.id; setJob({ ...next, status: 'running', progress: '正在准备本地解析' }); setRows([]);
-    await api.start(next.id, headers);
+    invalidate();
+    setWorking(true);
+    session.current = next.id;
+    try {
+      await api.start(next.id, headers);
+      if (live.current && session.current === next.id) {
+        setJob({ ...next, status: 'running', progress: '正在准备本地解析' });
+      }
+    } finally {
+      if (live.current) setWorking(false);
+    }
   };
   const choose = async (files?: File[]) => {
     setError(''); setWorking(true);
@@ -117,7 +158,12 @@ export function CourseScheduleImport({ api, courses, busy, onPreview, onConfirm,
         <Button disabled={locked || parsing} onClick={() => void choose()}>选择课表文件</Button>
       </section>
       {job && <section aria-label="解析进度" className="import-progress" aria-live="polite"><strong>{parsing && <LoaderCircle className="spin" size={16} />}{job.progress}</strong><ul>{job.files.map((file, i) => <li key={i}>{file.name} · {file.error ? <span className="import-error">{file.error}</span> : file.done ? '已解析' : '待处理'}</li>)}</ul>
-        {parsing && <Button variant="outline" onClick={() => { if (session.current) void api.cancel(session.current).then(() => { session.current = null; setJob(current => current ? { ...current, status: 'cancelled', progress: '解析已取消' } : null); }).catch(failure => setError(errorText(failure))); }}>取消解析</Button>}
+        {parsing && <Button variant="outline" onClick={() => {
+          const id = session.current;
+          session.current = null;
+          setJob(current => current ? { ...current, status: 'cancelled', progress: '解析已取消，保留原候选' } : null);
+          if (id) void api.cancel(id).catch(failure => { if (live.current) setError(errorText(failure)); });
+        }}>取消解析</Button>}
       </section>}
       <details className="import-settings" open={!rows.length}><summary>学期与学校节次时间表</summary><div className="import-config-grid">
         <label htmlFor="import-semester-start">第一教学周周一<Input id="import-semester-start" aria-label="学期第一周周一" type="date" value={config.semesterStart} disabled={locked} onChange={event => changeConfig({ semesterStart: event.target.value, confirmed: false })} /></label>
@@ -126,6 +172,8 @@ export function CourseScheduleImport({ api, courses, busy, onPreview, onConfirm,
       </div><label>节次时间映射<textarea aria-label="节次时间映射" rows={6} value={config.periodMap} disabled={locked} onChange={event => changeConfig({ periodMap: event.target.value, confirmed: false })} /></label>
         <p>示例沿用现有时间带，请改为本校真实时间。单节上课须填该节的准确起止时间。</p>
         <label className="import-check"><input aria-label="已核对学期和节次" type="checkbox" checked={config.confirmed} disabled={locked} onChange={event => changeConfig({ confirmed: event.target.checked })} />我已核对学期起点和每个节次的真实时间</label>
+        <PeriodPresets periodMap={config.periodMap} confirmed={config.confirmed} disabled={locked || parsing}
+          apply={periodMap => changeConfig({ periodMap, confirmed: false })} />
       </details>
       {job?.pages.length ? <details className="import-settings"><summary>原始识别文字与字段映射</summary>
         <label>来源页<select aria-label="来源页" value={aiPage} disabled={locked} onChange={event => { setAiPage(Number(event.target.value)); setAiConsent(false); }}>{job.pages.map((page, index) => <option key={index} value={index}>{page.source.file} · {page.source.sheet || `第 ${page.source.page || 1} 页`} · {page.layout}{page.ocr ? ' / OCR' : ''}</option>)}</select></label>
@@ -139,14 +187,26 @@ export function CourseScheduleImport({ api, courses, busy, onPreview, onConfirm,
       </details> : null}
       <div className="import-heading"><strong>课程候选 · {rows.length} 条</strong><Button variant="outline" disabled={locked || parsing || rows.length >= 300} onClick={() => { const row = emptyRow(); invalidate(); setRows(current => [...current, row]); setSelectedId(row.id); }}><Plus size={14} />手动补录</Button></div>
       {rows.length > 0 && <><div className="import-heading"><label>导入策略<select aria-label="导入策略" value={strategy} disabled={locked} onChange={event => { invalidate(); setStrategy(event.target.value as ImportRequest['strategy']); }}><option value="add">增量新增，跳过重复</option><option value="merge">合并相同安排的教学周</option><option value="update">更新逐条指定的课程</option></select></label><label htmlFor="import-preview-week">预览教学周<Input id="import-preview-week" aria-label="预览教学周" type="number" min={1} max={30} value={week} onChange={event => setWeek(Number(event.target.value) || 1)} /></label></div>
-        <section className="import-week" aria-label="导入课程周预览">{days.map((day, index) => <section key={day}><h4>星期{day}</h4>{rows.filter(row => parseDay(row.day) === index + 1).map(row => {
+        <div className="import-heading">
+          <span aria-live="polite">{preview ? `待修正 ${errorIds.length} 条` : '请预览最终修改，编辑后需重新预览'}</span>
+          <Button variant="outline" disabled={locked || !errorIds.length} aria-pressed={errorsVisible}
+            onClick={() => {
+              setOnlyErrors(!errorsVisible);
+              if (!errorsVisible && !errorIds.includes(selectedId ?? '')) jumpToError(1);
+            }}>只看待修正</Button>
+          <Button variant="outline" disabled={locked || !errorIds.length} onClick={() => jumpToError(-1)}>上一条异常</Button>
+          <Button variant="outline" disabled={locked || !errorIds.length} onClick={() => jumpToError(1)}>下一条异常</Button>
+        </div>
+        <section className="import-week" aria-label="导入课程周预览" onClickCapture={() => setOnlyErrors(false)}>{days.map((day, index) => <section key={day}><h4>星期{day}</h4>{rows.filter(row => parseDay(row.day) === index + 1).map(row => {
           const result = preview?.results.find(item => item.id === row.id), course = result?.course;
           if (course && !course.activeWeeks.includes(week)) return null;
           if (!course) { try { if (!parseWeekList(row.weeksText || config.defaultWeeks).includes(week)) return null; } catch { /* Incomplete candidates remain visible for correction. */ } }
-          const conflict = course && preview?.conflicts.some(item => item.courseId === course.id);
-          return <button key={row.id} disabled={locked} className={`import-course ${row.id === selectedId ? 'chosen' : ''} ${!row.selected ? 'excluded' : ''} ${result?.status === 'invalid' || conflict ? 'issue' : ''}`} onClick={() => setSelectedId(row.id)}><strong>{row.name || '待补课程名称'}</strong><span>第 {row.startPeriod || '?'}–{row.endPeriod || '?'} 节</span><small>{course?.time || row.weeksText || '教学周待核对'}</small><small>{row.location || '教室待核对'}</small>{result && <em>{conflict ? '时间冲突' : result.status === 'duplicate' ? '重复 · 将跳过' : result.status === 'invalid' ? '待修正' : '已校验'}</em>}</button>;
+          const dayOfClass = course && importedCourseDate(course, week);
+          const conflicts = preview?.conflicts.filter(item => item.courseId === course?.id) ?? [];
+          const conflict = conflicts.some(item => item.date === dayOfClass);
+          return <button key={row.id} disabled={locked} className={`import-course ${row.id === selectedId ? 'chosen' : ''} ${!row.selected ? 'excluded' : ''} ${result?.status === 'invalid' || conflict ? 'issue' : ''}`} onClick={() => setSelectedId(row.id)}><strong>{row.name || '待补课程名称'}</strong><span>第 {row.startPeriod || '?'}–{row.endPeriod || '?'} 节</span><small>{course?.time || row.weeksText || '教学周待核对'}</small><small>{row.location || '教室待核对'}</small>{result && <em>{conflict ? '时间冲突' : result.status === 'duplicate' ? '重复 · 将跳过' : result.status === 'invalid' ? '待修正' : conflicts.length ? '本周无冲突 · 其他周见最终清单' : '本周无冲突'}</em>}</button>;
         })}</section>)}</section>
-        <div className="import-edit-layout"><section className="import-row-list" aria-label="候选课程列表">{rows.map((row, index) => <button key={row.id} disabled={locked} className={row.id === selectedId ? 'chosen' : ''} onClick={() => setSelectedId(row.id)}><b>{index + 1}. {row.name || '未命名课程'}</b><small>{row.selected ? '选中' : '排除'} · {row.source.file} · {row.source.sheet || `页 ${row.source.page || 1}`} / 行 {row.source.row || '—'}</small>{preview?.results.find(item => item.id === row.id)?.messages.map(message => <small className="import-error" key={message}>{message}</small>)}</button>)}</section>
+        <div className="import-edit-layout"><section ref={rowList} className="import-row-list" aria-label="候选课程列表">{rows.map((row, index) => errorsVisible && !errorIds.includes(row.id) ? null : <button key={row.id} disabled={locked} className={row.id === selectedId ? 'chosen' : ''} onClick={() => setSelectedId(row.id)}><b>{index + 1}. {row.name || '未命名课程'}</b><small>{row.selected ? '选中' : '排除'} · {row.source.file} · {row.source.sheet || `页 ${row.source.page || 1}`} / 行 {row.source.row || '—'}</small>{preview?.results.find(item => item.id === row.id)?.messages.map(message => <small className="import-error" key={message}>{message}</small>)}</button>)}</section>
           {selected && <section className="import-row-editor" aria-label="编辑候选课程"><div className="import-heading"><strong>核对教学安排</strong><label className="import-check"><input aria-label="导入此条" type="checkbox" checked={selected.selected} disabled={locked} onChange={event => edit({ selected: event.target.checked })} />导入此条</label></div>
             <div className="import-config-grid">{([['name', '课程名称'], ['teacher', '教师'], ['location', '教室'], ['code', '课程代码'], ['day', '星期（1–7）'], ['startPeriod', '开始节次'], ['endPeriod', '结束节次'], ['weeksText', '教学周']] as const).map(([field, label]) => <label key={field}>{label}<Input aria-label={`编辑${label}`} value={selected[field]} disabled={locked} onChange={event => edit({ [field]: event.target.value })} /></label>)}</div>
             {strategy === 'update' && <label>选择要更新的现有教学安排（保留原 ID、课程代码与关联）<select aria-label="更新目标" value={selected.updateTargetId} disabled={locked} onChange={event => edit({ updateTargetId: event.target.value })}><option value="">必须明确选择</option>{courses.map(course => <option key={course.id} value={course.id}>{course.name} · 星期{course.day} · {course.time} · {course.location}</option>)}</select></label>}

@@ -1,5 +1,7 @@
 'use client';
+import { canDeferInvitation } from './snooze-window';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { snoozeIssue } from './snooze-validation';
 import { Button } from '@/components/ui/button';
 import { ProactiveSettings } from './ProactiveSettings';
 import { createProactiveClient } from './experience/experience-client';
@@ -32,11 +34,12 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
         setHistory(false);
         if (mounted.current && result.check.status !== 'error') onSuggestionFound?.();
       }
-      if (result.check?.status === 'error') setError(result.check.message); else setNotice(result.check?.message ?? success);
+      if (result.check?.status === 'error') setError(result.check.message); else setNotice(result.check?.explanation ? result.check.message + '。' + result.check.explanation : result.check?.message ?? success);
       if (result.draft && onPrepare) onPrepare(result.draft); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败，请重新载入。'); }
     finally { lock.current = false; setBusy(false); }
   }
+  const invalidSnooze = snooze && snoozeIssue(snooze.until, snooze.item.expiresAt, Date.now());
   const now = new Date().toISOString(), items = snapshot ? selectSuggestions(snapshot, history, now, paused) : [];
   return <section className="suggestion-center" aria-label={settingsOnly ? '主动辅助管理' : '主动建议中心'} aria-busy={busy}>
     <header><div><h2>{settingsOnly ? '主动辅助授权' : '主动建议'}</h2><p>{settingsOnly ? '所有开关由你控制。' : '查看值得关注的事项，由你决定是否开始规划。'}</p></div>
@@ -60,10 +63,15 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
       {!items.length && <p className="proactive-empty">{history ? '暂无已处理或保留记录。' : '暂无待处理建议。这里不会自动生成或推送建议。'}</p>}
       <div className="proactive-list">{items.map(item => { const status = displaySuggestionStatus(item, now); return <article className="suggestion-item" aria-label={item.title} key={item.id}>
         <div className="suggestion-heading"><span className="suggestion-type">{suggestionTypeLabels[item.type]}</span><span className="suggestion-status">{suggestionStatusLabels[status]}</span></div><h3>{item.title}</h3><p>{item.description}</p>
+        {history && <p>最后操作 · {item.lastAction ? suggestionStatusLabels[item.lastAction]
+          : ['accepted', 'dismissed', 'snoozed'].includes(item.status) ? suggestionStatusLabels[item.status] : '未知'}
+          {' · '}有效至 {proactiveTime(item.expiresAt)}（北京时间）</p>}
         <small>创建于 <time dateTime={item.createdAt}>{proactiveTime(item.createdAt)}</time></small>
         <div className="proactive-actions"><Button variant="ghost" size="sm" disabled={busy} onClick={() => setDetail(detail === item.id ? null : item.id)}>{detail === item.id ? '收起' : '查看'}</Button>
           {(status === 'new' || status === 'snoozed') && <Button variant="outline" size="sm" disabled={busy || !client} onClick={() => client && void run(() => client.ignore(item.id, options(snapshot)), '已忽略，本周期不会重新生成。')}>忽略</Button>}
-          {status === 'new' && !history && <><Button variant="outline" size="sm" disabled={busy || !client} onClick={() => setSnooze({ item, until: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) })}>稍后提醒</Button>
+          {status === 'new' && !history && <>
+            {!canDeferInvitation(item, snapshot.policy, now) && <small>邀请到期前没有可用恢复时间，请直接处理或忽略。</small>}
+            <Button variant="outline" size="sm" disabled={busy || !client || !canDeferInvitation(item, snapshot.policy, now)} onClick={() => setSnooze({ item, until: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) })}>稍后提醒</Button>
             <Button variant="outline" size="sm" disabled={busy || !client || !canStart || !onPrepare || item.type === 'goal_review'} onClick={() => client && void run(async () => {
               await beforePrepare?.(); return client.preparePlanning(item.id, options(snapshot));
             }, '已核对事实并准备规划输入；请自行确认发送。')}>开始处理</Button></>}
@@ -71,9 +79,16 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
         {detail === item.id && <div className="suggestion-detail"><p>有效至 {proactiveTime(item.expiresAt)}（北京时间）</p>{item.snoozedUntil && <p>稍后时间：{proactiveTime(item.snoozedUntil)}</p>}<p>开始处理会重新核对任务与日程，填入现有 AI 输入框；不会自动发送或保存安排。</p>{status === 'accepted' && <p>此状态表示已准备处理，不代表方案已生成或业务已执行。你可在 AI 页面继续编辑请求。</p>}</div>}
       </article>; })}</div>
       {snooze && <form className="proactive-confirm" aria-label="稍后处理设置" onSubmit={event => {
-        event.preventDefault(); if (client) void run(() => client.snooze(snooze.item.id, new Date(`${snooze.until}:00+08:00`).toISOString(), options(snapshot)), '稍后意愿已保存；不会发送系统通知。');
-      }}><label htmlFor="suggestion-snooze">稍后时间（北京时间）</label><input id="suggestion-snooze" type="datetime-local" required value={snooze.until} disabled={busy} onChange={event => setSnooze({ ...snooze, until: event.target.value })} />
-        <p>到时手动重新载入；仍需冷却结束且建议未失效。此时间不承诺通知，也可能因到期无法恢复。</p><div className="proactive-actions"><Button type="button" variant="outline" disabled={busy} onClick={() => setSnooze(null)}>取消稍后</Button><Button type="submit" disabled={busy}>保存稍后时间</Button></div></form>}
+        event.preventDefault();
+        const issue = snoozeIssue(snooze.until, snooze.item.expiresAt, Date.now());
+        if (issue) { setSnooze({ ...snooze }); return; }
+        if (client) void run(() => client.snooze(snooze.item.id, new Date(`${snooze.until}:00+08:00`).toISOString(), options(snapshot)), '稍后意愿已保存；不会发送系统通知。');
+      }}>
+        <h3 style={{ overflowWrap: 'anywhere' }}>稍后处理 · {snooze.item.title}</h3>
+        <p>有效至 <time dateTime={snooze.item.expiresAt}>{proactiveTime(snooze.item.expiresAt)}</time>（北京时间）</p>
+        {invalidSnooze && <p role="alert">{invalidSnooze}</p>}
+        <label htmlFor="suggestion-snooze">稍后时间（北京时间）</label><input id="suggestion-snooze" type="datetime-local" required value={snooze.until} disabled={busy} onChange={event => setSnooze({ ...snooze, until: event.target.value })} />
+        <p>到时手动重新载入；仍需冷却结束且建议未失效。此时间不承诺通知，也可能因到期无法恢复。</p><div className="proactive-actions"><Button type="button" variant="outline" disabled={busy} onClick={() => setSnooze(null)}>取消稍后</Button><Button type="submit" disabled={busy || !!invalidSnooze}>保存稍后时间</Button></div></form>}
     </>)}
     {error && <p className="proactive-error" role="alert" ref={errorRef}>{error}{paused && ' 本次已停止显示建议；关闭设置尚未确认保存，请重试。'}</p>}
     {notice && <output className="proactive-notice" aria-live="polite">{notice}</output>}
