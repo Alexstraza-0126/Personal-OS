@@ -154,6 +154,24 @@ test('D: cancellation releases every condition; new task resolves its own durati
   assert.equal(fresh.dialogue.dueAt, null);
 });
 
+void test('an omitted dawn period keeps the midnight deadline when scheduling', async () => {
+  for (const range of ['明天凌晨12:00到12:30', '明天凌晨12:00到凌晨12:30', '今晚12:00到12:30']) {
+    const plan = proposal(await runPlanningAgent('帮我安排' + range + '复习30分钟', options()));
+    const action = plan.input.actions[0];
+    assert.deepEqual(plan.dialogue.dailyWindow, { startTime: '00:00', endTime: '00:30' });
+    assert.deepEqual([action.date, action.startTime, action.endTime], [tomorrow, '00:00', '00:30']);
+    const tooLong = await runPlanningAgent('帮我安排' + range + '复习一小时', options());
+    assert.equal(tooLong.status, 'no_solution', tooLong.reply);
+  }
+  const later = proposal(await runPlanningAgent('帮我安排今晚12:00到1:00复习一小时', options()));
+  assert.equal(later.input.actions[0].date, tomorrow);
+  assert.equal(later.input.actions[0].endTime, '01:00');
+  for (const range of ['明天凌晨12:30到12:00', '明天凌晨12:30到12:15', '今晚12:30到12:00']) {
+    const result = await runPlanningAgent('帮我安排' + range + '复习30分钟', options());
+    assert.equal(result.status, 'clarification', result.reply);
+  }
+});
+
 test('a late-night start is on the following date but midnight can end the selected day', async () => {
   const plan = proposal(await runPlanningAgent('帮我安排今晚12:00以后复习30分钟', options()));
   assert.equal(plan.input.actions[0].date, tomorrow);

@@ -235,3 +235,175 @@ test('dispose is idempotent and rejects new work without scheduling timers', () 
   assert.throws(() => source.subscribe(() => {}), /disposed/);
   assert.equal(calls, 1);
 });
+
+const { createCharacterSession } = loadTs(
+  path.resolve(__dirname, '../modules/character/core/session.ts'),
+);
+
+test('user_activity_resumed is a no-op during active thinking, speaking, interacting and moment states', () => {
+  const controller = new CharacterLifeController(0);
+  const source = createCharacterLifeSource(controller);
+  let calls = 0;
+  source.subscribe(() => {
+    calls++;
+  });
+
+  // Thinking state: sleeping === false && idleSince === null
+  const thinking = send(controller, 'ai_thinking_start', 100, 'req-1');
+  const callsAfterThinking = calls;
+  const resumedWhileThinking = send(controller, 'user_activity_resumed', 200);
+  assert.strictEqual(resumedWhileThinking, thinking);
+  assert.equal(resumedWhileThinking.revision, thinking.revision);
+  assert.equal(calls, callsAfterThinking);
+
+  // Speaking state: active timed presentation must not publish on keystrokes/clicks
+  const speaking = send(controller, 'ai_response_start', 300, 'req-1');
+  const callsAfterSpeaking = calls;
+  const resumedSpeakingSameTick = send(controller, 'user_activity_resumed', 300);
+  const resumedSpeakingLater = send(controller, 'user_activity_resumed', 450);
+  assert.strictEqual(resumedSpeakingSameTick, speaking);
+  assert.strictEqual(resumedSpeakingLater, speaking);
+  assert.equal(resumedSpeakingLater.revision, speaking.revision);
+  assert.equal(calls, callsAfterSpeaking);
+  // Scheduled advance() still ticks remainingDuration and finishes speaking cleanly
+  const ticked = controller.advance(550);
+  assert.equal(ticked.remainingDuration, 1950);
+  assert.equal(calls, callsAfterSpeaking + 1);
+  assert.equal(controller.advance(2500).visualState, 'idle');
+
+  // Interacting state (typing in input): must not bump revision or notify subscribers
+  const listening = send(controller, 'user_interaction_started', 2600);
+  const callsAfterInteracting = calls;
+  const resumedWhileInteracting = send(controller, 'user_activity_resumed', 2700);
+  assert.strictEqual(resumedWhileInteracting, listening);
+  assert.equal(resumedWhileInteracting.revision, listening.revision);
+  assert.equal(calls, callsAfterInteracting);
+  send(controller, 'user_interaction_ended', 2800);
+
+  // Timed reaction moment (happy): sleeping === false && idleSince === null
+  const happy = send(controller, 'planning_success', 2900);
+  const callsAfterMoment = calls;
+  const resumedDuringMoment = send(controller, 'user_activity_resumed', 3000);
+  assert.strictEqual(resumedDuringMoment, happy);
+  assert.equal(resumedDuringMoment.revision, happy.revision);
+  assert.equal(calls, callsAfterMoment);
+  assert.equal(controller.advance(6900).visualState, 'idle');
+});
+
+test('user_activity_resumed still wakes sleeping and refreshes elapsed idle without duplicate same-tick publishes', () => {
+  const controller = new CharacterLifeController(0);
+  const source = createCharacterLifeSource(controller);
+  let calls = 0;
+  source.subscribe(() => {
+    calls++;
+  });
+
+  // Same-tick idle (idleSince === now) does not publish a duplicate snapshot
+  const initial = controller.getSnapshot();
+  const sameTickIdle = send(controller, 'user_activity_resumed', 0);
+  assert.strictEqual(sameTickIdle, initial);
+  assert.equal(sameTickIdle.revision, initial.revision);
+  assert.equal(calls, 0);
+
+  // Elapsed idle resets idleSince and advances nextUpdateAt
+  const refreshed = send(controller, 'user_activity_resumed', 5000);
+  assert.notStrictEqual(refreshed, initial);
+  assert.equal(refreshed.revision, initial.revision + 1);
+  assert.equal(refreshed.visualState, 'idle');
+  assert.equal(refreshed.nextUpdateAt, 20000);
+  assert.equal(calls, 1);
+
+  // Immediate duplicate at same timestamp is a no-op
+  assert.strictEqual(send(controller, 'user_activity_resumed', 5000), refreshed);
+  assert.equal(calls, 1);
+
+  // Sleep deadline shifted to 5000 + 60000 = 65000
+  assert.equal(controller.advance(60000).visualState, 'idle');
+  const sleepy = controller.advance(65000);
+  assert.equal(sleepy.visualState, 'sleepy');
+  assert.equal(sleepy.nextUpdateAt, null);
+
+  // Waking from sleeping publishes cleanly
+  const callsBeforeWake = calls;
+  const awake = send(controller, 'user_activity_resumed', 65500);
+  assert.notStrictEqual(awake, sleepy);
+  assert.equal(awake.revision, sleepy.revision + 1);
+  assert.equal(awake.visualState, 'idle');
+  assert.equal(awake.previousVisualState, 'sleepy');
+  assert.equal(awake.nextUpdateAt, 80500);
+  assert.equal(calls, callsBeforeWake + 1);
+
+  // Waking from sleeping while a temporary reaction is active clears sleeping once, then ignores repeats
+  assert.equal(controller.advance(125500).visualState, 'sleepy');
+  const curious = send(controller, 'suggestion_found', 125600);
+  assert.equal(curious.visualState, 'curious');
+  const callsBeforeHiddenWake = calls;
+  const wokenDuringMoment = send(controller, 'user_activity_resumed', 125700);
+  assert.notStrictEqual(wokenDuringMoment, curious);
+  assert.equal(wokenDuringMoment.revision, curious.revision + 1);
+  assert.equal(calls, callsBeforeHiddenWake + 1);
+
+  const repeatDuringMoment = send(controller, 'user_activity_resumed', 125800);
+  assert.strictEqual(repeatDuringMoment, wokenDuringMoment);
+  assert.equal(repeatDuringMoment.revision, wokenDuringMoment.revision);
+  assert.equal(calls, callsBeforeHiddenWake + 1);
+  assert.equal(controller.advance(127600).visualState, 'idle');
+});
+
+test('session recovery timer is not cancelled or recreated by no-op user_activity_resumed during active states', () => {
+  let now = 0;
+  let serial = 0;
+  let scheduleCount = 0;
+  let cancelCount = 0;
+  const session = createCharacterSession({
+    now: () => now,
+    schedule: () => {
+      scheduleCount++;
+      return ++serial;
+    },
+    cancel: () => {
+      cancelCount++;
+    },
+  });
+
+  // Thinking
+  session.emit({ type: 'ai_thinking_start', requestId: 'a' });
+  let schedules = scheduleCount;
+  let cancels = cancelCount;
+  let revision = session.source.getSnapshot().revision;
+  now = 50;
+  session.emit({ type: 'user_activity_resumed' });
+  assert.equal(session.source.getSnapshot().revision, revision);
+  assert.equal(scheduleCount, schedules);
+  assert.equal(cancelCount, cancels);
+
+  // Speaking
+  now = 100;
+  session.emit({ type: 'ai_response_start', requestId: 'a' });
+  schedules = scheduleCount;
+  cancels = cancelCount;
+  revision = session.source.getSnapshot().revision;
+  now = 150;
+  session.emit({ type: 'user_activity_resumed' });
+  now = 200;
+  session.emit({ type: 'user_activity_resumed' });
+  assert.equal(session.source.getSnapshot().revision, revision);
+  assert.equal(scheduleCount, schedules);
+  assert.equal(cancelCount, cancels);
+
+  // Interacting
+  now = 2300;
+  session.emit({ type: 'ai_response_end', requestId: 'a' });
+  now = 2400;
+  session.emit({ type: 'user_interaction_started' });
+  schedules = scheduleCount;
+  cancels = cancelCount;
+  revision = session.source.getSnapshot().revision;
+  now = 2450;
+  session.emit({ type: 'user_activity_resumed' });
+  assert.equal(session.source.getSnapshot().revision, revision);
+  assert.equal(scheduleCount, schedules);
+  assert.equal(cancelCount, cancels);
+
+  session.dispose();
+});

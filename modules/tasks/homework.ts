@@ -1,4 +1,5 @@
 import type { StudyTask } from './domain.mjs';
+import { legacyCourseName } from './legacy-course';
 import { normalizeZonedTimestamp } from '../../shared/time/deadline';
 
 export const HOMEWORK_URGENT_HOURS = 72;
@@ -72,7 +73,7 @@ export function homeworkDeadlines(tasks: readonly StudyTask[], now: Date | strin
     const group: HomeworkDeadlineGroup = remaining < 0 ? 'overdue' : remaining <= HOMEWORK_URGENT_HOURS * 3600000 ? 'urgent' : 'recent';
     const local = new Date(deadlineMs + 8 * 3600000).toISOString(), isToday = local.slice(0, 10) === today;
     const course = (task.courseKey && courseNames.get(task.courseKey)) || task.knowledgeSource?.courseName
-      || courses.find(item => item.name === task.source)?.name || '未关联课程';
+      || legacyCourseName(task, courses) || '未关联课程';
     const remainingLabel = group === 'overdue' ? `已逾期 ${durationLabel(-remaining)}`
       : remaining === 0 ? '今天截止 · 现在截止'
         : `${isToday ? '今天截止 · ' : ''}还剩 ${durationLabel(remaining)}`;

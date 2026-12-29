@@ -211,17 +211,22 @@ export function updatePlanningDialogue(
   }
   let nextDayStart = false;
   let previousPeriod = '';
+  let dawnStart = false;
   const times = [...text.matchAll(/(凌晨|早上|上午|中午|下午|傍晚|晚上|今晚|明晚)?\s*(\d{1,2}):(\d{2})/g)].map(([, explicit, h, m], index) => {
     let hour = Number(h);
-    const period = explicit ?? (hour > 0 && (hour < 12 || (hour === 12 && /晚上|今晚|明晚/.test(previousPeriod))) ? previousPeriod : '');
+    const period = explicit ?? (hour > 0 && (hour < 12 || (hour === 12 && /凌晨|晚上|今晚|明晚/.test(previousPeriod))) ? previousPeriod : '');
     previousPeriod = period;
     if (period === '凌晨' && hour === 12) hour = 0;
     if (period === '中午' && hour >= 1 && hour <= 2) hour += 12;
     if (/下午|傍晚|晚上|今晚|明晚/.test(period) && hour >= 1 && hour <= 11) hour += 12;
     if (/晚上|今晚|明晚/.test(period) && (hour === 12 || hour === 0)) {
-      if (index === 0) nextDayStart = true;
+      if (index === 0) {
+        nextDayStart = true;
+        previousPeriod = '凌晨';
+      }
       hour = 0;
     }
+    if (index === 0) dawnStart = previousPeriod === '凌晨';
     if ((period === '凌晨' && hour >= 6) || (/早上|上午/.test(period) && hour > 12)
         || (period === '中午' && (hour < 11 || hour > 14))
         || (period === '下午' && (hour < 12 || hour > 18))
@@ -250,7 +255,7 @@ export function updatePlanningDialogue(
       !/\d{1,2}:\d{2}\s*(?:到|至|[-~～—–])\s*\d{1,2}:\d{2}/.test(text) ||
       !validTime(times[0]) ||
       !validTime(times[1]) ||
-      (times[1] !== '00:00' && times[1] <= times[0])
+      ((times[1] !== '00:00' || dawnStart) && times[1] <= times[0])
     )
       next.issues.window =
         '希望在哪个时间段？请给出起止时间，例如“09:00–12:00”。';
