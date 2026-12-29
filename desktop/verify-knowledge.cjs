@@ -62,8 +62,28 @@ void test('add directory, recurse all regular extensions, keep unsupported files
   const db = new DatabaseSync(database, { readOnly: true });
   try {
     assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(row => row.name),
-      ['knowledge_assignment_sections', 'knowledge_citations', 'knowledge_classification_reviews', 'knowledge_classifications', 'knowledge_document_pages', 'knowledge_document_profile_overrides', 'knowledge_document_profiles', 'knowledge_documents', 'knowledge_explorer_nodes', 'knowledge_file_locations', 'knowledge_files', 'knowledge_folders',
-        'knowledge_page_search', 'knowledge_page_search_config', 'knowledge_page_search_data', 'knowledge_page_search_docsize', 'knowledge_page_search_idx', 'knowledge_search_meta', 'knowledge_search_pages']);
+      [
+        'knowledge_assignment_sections',
+        'knowledge_citations',
+        'knowledge_classification_reviews',
+        'knowledge_classifications',
+        'knowledge_document_pages',
+        'knowledge_document_profile_overrides',
+        'knowledge_document_profiles',
+        'knowledge_document_title_origins',
+        'knowledge_documents',
+        'knowledge_explorer_nodes',
+        'knowledge_file_locations',
+        'knowledge_files',
+        'knowledge_folders',
+        'knowledge_page_search',
+        'knowledge_page_search_config',
+        'knowledge_page_search_data',
+        'knowledge_page_search_docsize',
+        'knowledge_page_search_idx',
+        'knowledge_search_meta',
+        'knowledge_search_pages',
+      ]);
     assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
   } finally { db.close(); }
 }));
