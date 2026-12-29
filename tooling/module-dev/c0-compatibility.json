@@ -1,0 +1,49 @@
+{
+  "assistant": [
+    "modules/assistant/send-turn.ts → lib/ai-schedule.ts",
+    "modules/assistant/send-turn.ts → lib/personal-os-model.ts",
+    "modules/assistant/ai-conversation.ts → lib/personal-os-model.ts",
+    "modules/assistant/ai-conversation.ts → lib/quick-parse.ts",
+    "modules/assistant/planning-response-guard.ts → lib/ai-schedule.ts",
+    "modules/assistant/planning-response-guard.ts → lib/personal-os-model.ts",
+    "modules/assistant/planning-response-guard.ts → lib/quick-parse.ts",
+    "modules/assistant/planning/calendar-read-adapter.ts → lib/personal-os-model.ts",
+    "modules/assistant/planning/context-types.ts → lib/personal-os-model.ts",
+    "modules/assistant/planning/memory/memory-context-validation.ts → lib/memory/context/memory-context-types.ts",
+    "modules/assistant/planning/memory/types.ts → lib/memory/context/memory-context-types.ts",
+    "modules/assistant/planning/proposal/types.ts → lib/personal-os-model.ts",
+    "modules/assistant/planning/service/interpreted-turn.ts → lib/schedule-safety.ts",
+    "modules/assistant/planning/service/planning-dialogue.ts → lib/personal-os-model.ts",
+    "modules/assistant/planning/service/planning-dialogue.ts → lib/quick-parse.ts",
+    "modules/assistant/planning/service/task-capture.ts → lib/homework-deadlines.ts",
+    "modules/assistant/planning/task-read-adapter.ts → lib/personal-os-model.ts",
+    "modules/assistant/plan-proposal-cards.tsx → lib/personal-os-model.ts"
+  ],
+  "suggestions": [
+    "modules/suggestions/main/experience-reader.ts → lib/agent/calendar-read-adapter.ts",
+    "modules/suggestions/main/experience-reader.ts → lib/agent/context-types.ts",
+    "modules/suggestions/task-risk/types.ts → lib/agent/context-types.ts",
+    "modules/suggestions/daily-planning/types.ts → lib/agent/context-types.ts",
+    "modules/suggestions/experience/experience-types.ts → lib/agent/context-types.ts"
+  ],
+  "preferences": [
+    "modules/preferences/context/memory-policy.ts → lib/agent/request-types.ts",
+    "modules/preferences/context/memory-context-types.ts → lib/agent/request-types.ts",
+    "modules/preferences/context/memory-context-reader.ts → lib/agent/request-types.ts"
+  ],
+  "focus-review": [
+    "modules/focus-review/daily-review-panel.tsx → lib/personal-os-model.ts"
+  ],
+  "calendar": [
+    "modules/calendar/contracts.ts → lib/personal-os-model.ts",
+    "modules/calendar/domain.d.mts → lib/personal-os-model.ts",
+    "modules/calendar/import/domain.d.mts → lib/personal-os-model.ts"
+  ],
+  "tasks": [
+    "modules/tasks/domain.d.mts → lib/personal-os-model.ts"
+  ],
+  "integration": [
+    "application/composition/personal-tools-session.ts → lib/persistence.ts",
+    "tooling/module-dev/preview.tsx → lib/theme/themes.css"
+  ]
+}

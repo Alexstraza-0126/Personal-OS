@@ -227,7 +227,8 @@ export function updatePlanningDialogue(
       hour = 0;
     }
     if (index === 0) dawnStart = previousPeriod === '凌晨';
-    if ((period === '凌晨' && hour >= 6) || (/早上|上午/.test(period) && hour > 12)
+    const dawnBoundary = index === 1 && hour === 6 && m === '00';
+    if ((period === '凌晨' && hour >= 6 && !dawnBoundary) || (/早上|上午/.test(period) && hour > 12)
         || (period === '中午' && (hour < 11 || hour > 14))
         || (period === '下午' && (hour < 12 || hour > 18))
         || (/傍晚|晚上|今晚|明晚/.test(period) && hour !== 0 && hour < 17)) return '';

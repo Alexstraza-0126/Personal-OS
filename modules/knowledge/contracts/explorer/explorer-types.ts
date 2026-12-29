@@ -10,6 +10,7 @@ export interface ExplorerNode {
 export interface ExplorerFile extends ExplorerNode {
   category: DocumentCategory; categorySource: 'user' | 'ai' | 'rule'; course: CourseAssociation;
   status: 'ready' | 'pending' | 'processing' | 'failed' | 'unsupported' | 'missing';
+  failure?: { code: string; reason: string };
   assignmentCount: number; hasAssignment: boolean;
   assignmentLocations: ExplorerAssignment[];
   source: ExplorerSource;
@@ -18,7 +19,7 @@ export interface ExplorerFile extends ExplorerNode {
 export interface ExplorerQuery {
   folderId: string; directoryKey?: string; query?: string; category?: string; course?: string;
   sort?: 'name' | 'extension' | 'course' | 'size' | 'modifiedAt' | 'status'; direction?: 'asc' | 'desc'; limit?: number; offset?: number;
-  sourceKey?: string; pendingOnly?: boolean;
+  sourceKey?: string; pendingOnly?: boolean; failedOnly?: boolean;
 }
 export interface ExplorerResult {
   entries: ExplorerFile[]; total: number;

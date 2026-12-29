@@ -154,6 +154,22 @@ test('D: cancellation releases every condition; new task resolves its own durati
   assert.equal(fresh.dialogue.dueAt, null);
 });
 
+void test('the dawn window includes 06:00 as a right boundary only', async () => {
+  for (const range of ['明天凌晨03:00到06:00', '明天凌晨03:00到凌晨06:00', '明天凌晨03:00到早上06:00']) {
+    const result = proposal(await runPlanningAgent('帮我安排' + range + '复习两小时', options()));
+    assert.deepEqual(result.dialogue.dailyWindow, { startTime: '03:00', endTime: '06:00' });
+    assert.equal(result.input.actions[0].endTime, '05:00');
+    const query = await runPlanningAgent('查看' + range + '的空闲时间', options());
+    assert.equal(query.status, 'query');
+    assert.match(query.reply, /03:00–06:00/);
+    assert.equal('input' in query, false);
+  }
+  for (const range of ['明天凌晨03:00到06:01', '明天凌晨06:00']) {
+    const result = await runPlanningAgent('帮我安排' + range + '复习30分钟', options());
+    assert.equal(result.status, 'clarification', result.reply);
+  }
+});
+
 void test('an omitted dawn period keeps the midnight deadline when scheduling', async () => {
   for (const range of ['明天凌晨12:00到12:30', '明天凌晨12:00到凌晨12:30', '今晚12:00到12:30']) {
     const plan = proposal(await runPlanningAgent('帮我安排' + range + '复习30分钟', options()));
