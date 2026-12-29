@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "任务编辑器" as p1
+participant "时间转换" as p2
+participant "保存端口" as p3
+p0 -> p1: 打开已有截止时间的任务
+p1 -> p2: 投影到北京时间
+p0 -> p1: 只改日期
+p1 -> p3: 重组新日期与原时刻
+@enduml

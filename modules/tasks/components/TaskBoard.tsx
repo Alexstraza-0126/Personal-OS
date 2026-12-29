@@ -79,6 +79,7 @@ export function TaskBoard({
     [project, setProject] = useState(''),
     [homework, setHomework] = useState(false),
     [due, setDue] = useState(''),
+    [estimate, setEstimate] = useState(''),
     [priority, setPriority] = useState<'low' | 'normal' | 'high'>('normal');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -131,6 +132,7 @@ export function TaskBoard({
             .slice(0, 10)
         : '',
     );
+    setEstimate(String(task?.estimatedMinutes ?? ''));
     setPriority(task?.priority ?? 'normal');
     setError('');
     setFeedback('');
@@ -158,6 +160,9 @@ export function TaskBoard({
     }
   }
   const visible = tasks.filter((task) => taskMatchesFilter(task, filter));
+  const originalClock = editing?.dueAt
+    ? new Date(Date.parse(editing.dueAt) + 8 * 3600000).toISOString().slice(11, 23)
+    : '23:59:59.000';
   const form = (
     <form
       className="quest-form"
@@ -174,9 +179,9 @@ export function TaskBoard({
               courseKey,
               project,
               source: homework ? '课程作业' : course?.name || project || (editing?.source !== '课程作业' ? editing?.source : '') || '个人任务',
-              dueAt: due ? editing?.dueAt && new Date(Date.parse(editing.dueAt) + 8 * 3600000).toISOString().slice(0, 10) === due ? editing.dueAt : `${due}T23:59:59+08:00` : null,
+              dueAt: due ? `${due}T${originalClock}+08:00` : null,
               priority,
-              estimatedMinutes: editing?.estimatedMinutes ?? null,
+              estimatedMinutes: estimate === '' ? null : Number(estimate),
             });
             await onSave({
               ...editing,
@@ -258,6 +263,7 @@ export function TaskBoard({
               change();
             }}
           />
+          {due && <small>北京时间 {originalClock.slice(0, 8)} 截止</small>}
         </label>
         <label>
           优先级
@@ -275,6 +281,12 @@ export function TaskBoard({
           </select>
         </label>
       </div>
+      <label>
+        预计耗时（分钟）
+        <input aria-label="预计耗时（分钟）" type="number" min={1} max={1440} step={1}
+          placeholder="选填，1 至 1440" value={estimate}
+          onChange={event => { setEstimate(event.target.value); change(); }} />
+      </label>
       <label className="quest-homework-mark"><input type="checkbox" checked={homework} onChange={event => { setHomework(event.target.checked); change(); }} />将此任务标记为课程作业</label>
       <p>标题含“作业”或已确认的资料库作业也会进入主页截止提醒。截止日期是最后期限；执行时间另行安排。</p>
       {error && (
@@ -479,12 +491,12 @@ export function TaskBoard({
                     size="sm"
                     variant="outline"
                     disabled={busy || formOpen}
-                    onClick={() =>
-                      void run(
-                        () => onDelete(task),
-                        '任务已删除。关联日程保留。',
-                      )
-                    }
+                    onClick={() => {
+                      const names = linked.slice(0, 5).map(item => item.title).join('、');
+                      const details = names ? `（${names}${linked.length > 5 ? '等' : ''}）` : '';
+                      if (!window.confirm(`删除任务“${task.title}”？将保留 ${linked.length} 项关联日程${details}，并解除任务关联。`)) return;
+                      void run(() => onDelete(task), '任务已删除。关联日程保留。');
+                    }}
                   >
                     删除任务
                   </Button>
@@ -495,7 +507,11 @@ export function TaskBoard({
           })}
           {!visible.length && (
             <p className="quest-empty">
-              这里还没有任务。可以先记录目标，稍后再安排时间。
+              {!tasks.length ? '这里还没有任务。可以先记录目标，稍后再安排时间。' : <>
+                当前“{TASK_FILTERS.find(([key]) => key === filter)?.[1]}”筛选下没有匹配的任务。
+                <Button variant="outline" size="sm" disabled={busy || formOpen}
+                  onClick={() => onFilterChange('all')}>查看全部</Button>
+              </>}
             </p>
           )}
         </div>

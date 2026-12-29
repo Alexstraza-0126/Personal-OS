@@ -646,10 +646,10 @@ handleApplicationIpc('qishi:personal:activity', async (_event, command) => {
   return personalStore.recordSession(command);
 });
 
-handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate, narrative) => {
+handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate, narrative, expectedFacts) => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.reviewDay(localDate, narrative);
+  return personalStore.reviewDay(localDate, narrative, expectedFacts);
 });
 
 handleApplicationIpc('qishi:personal:review:preview', async (_event, localDate) => {
@@ -696,7 +696,7 @@ async function generateDueDailyReviews(now = new Date()) {
     const facts = personalStore.factsForDay(date);
     if (!facts.scheduledBlocks && !facts.addedBlocks && !facts.focusSeconds) continue;
     const narrative = `计划时间块 ${facts.scheduledBlocks} 项，已标记完成 ${facts.completedBlocks} 项；已记录专注 ${Math.floor(facts.focusSeconds / 60)} 分钟。${facts.planSource === 'reconstructed' ? '当天缺少计划快照，计划数根据当前日程重建。' : ''}`;
-    personalStore.reviewDay(date, narrative);
+    personalStore.reviewDay(date, narrative, facts);
   }
 }
 

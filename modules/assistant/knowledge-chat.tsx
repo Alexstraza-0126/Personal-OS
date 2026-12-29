@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type KeyboardEvent } from 'react';
+import { useState, useEffect, type KeyboardEvent } from 'react';
 import { BookOpen, Pencil, X } from 'lucide-react';
 import type { KnowledgeDesktopApi } from '../knowledge';
 import type { KnowledgeAnswerCitation } from './agent/knowledge-agent';
@@ -11,17 +11,23 @@ export type KnowledgeSession = {
   id: string;
 };
 
+// The module instance belongs to this renderer. Never retain credentials or session IDs.
+const protocolChoices = new Map<string, KnowledgeSession['mode']>();
+
 type ControlsProps = {
+  endpoint: string;
+  model: string;
   provider: string;
   busy: boolean;
   value: KnowledgeSession | null;
   onChange: (value: KnowledgeSession | null) => void;
 };
 
-export function KnowledgeControls({ provider, busy, value, onChange }: ControlsProps) {
+export function KnowledgeControls({ provider, endpoint, model, busy, value, onChange }: ControlsProps) {
+  const connection = JSON.stringify([endpoint, model]);
   if (!value) {
     return <button className="knowledge-trigger" type="button" disabled={busy}
-      onClick={() => onChange({ mode: 'native', id: crypto.randomUUID() })}>
+      onClick={() => onChange({ mode: protocolChoices.get(connection) ?? 'native', id: crypto.randomUUID() })}>
       <BookOpen size={15} aria-hidden="true" />问资料
     </button>;
   }
@@ -31,7 +37,11 @@ export function KnowledgeControls({ provider, busy, value, onChange }: ControlsP
       <BookOpen size={15} aria-hidden="true" />
       <strong>资料问答</strong>
       <select aria-label="工具调用方式" value={value.mode} disabled={busy}
-        onChange={event => onChange({ ...value, mode: event.target.value === 'json' ? 'json' : 'native' })}>
+        onChange={event => {
+          const mode = event.target.value === 'json' ? 'json' : 'native';
+          protocolChoices.set(connection, mode);
+          onChange({ ...value, mode });
+        }}>
         <option value="native">原生函数调用</option>
         <option value="json">JSON 兼容</option>
       </select>
@@ -91,42 +101,76 @@ type CitationProps = {
   sources?: KnowledgeAnswerCitation[];
 };
 
-export function AnswerSources({ api, sources }: CitationProps) {
-  const [selected, setSelected] = useState('');
+function CitationPanel({ api, item, pinned, togglePin }: {
+  api: CitationProps['api']; item: KnowledgeAnswerCitation; pinned: boolean; togglePin: () => void;
+}) {
   const [excerpt, setExcerpt] = useState('');
   const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-  if (!sources?.length) return null;
+  const [busy, setBusy] = useState(true);
+  const failure = '原文已变化或暂时无法访问，请检查来源并重新检索。';
 
-  async function inspect(id: string, open = false) {
-    setBusy(true);
-    setSelected(id);
-    setNotice('');
-    if (!open) setExcerpt('');
-    try {
-      const citation = await api.getCitation(id);
-      if (!citation) throw Error();
-      if (open) {
-        const result = await api.openCitation(citation);
-        if (!result.opened) throw Error();
-        setNotice('已用系统默认应用打开原文件。');
-      } else {
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const citation = await api.getCitation(item.citationId);
+        if (!citation) throw Error();
         const result = await api.resolveCitation(citation);
         if (!result.valid || !result.fragment) throw Error();
-        setExcerpt(result.fragment.text);
-      }
+        if (active) setExcerpt(result.fragment.text);
+      } catch {
+        if (active) { setNotice(failure); setExcerpt(''); }
+      } finally { if (active) setBusy(false); }
+    })();
+    return () => { active = false; };
+  }, [api, item.citationId]);
+
+  async function open() {
+    setBusy(true);
+    setNotice('');
+    try {
+      const citation = await api.getCitation(item.citationId);
+      if (!citation) throw Error();
+      const result = await api.resolveCitation(citation);
+      if (!result.valid || !result.fragment || !(await api.openCitation(citation)).opened) throw Error();
+      setExcerpt(result.fragment.text);
+      setNotice('已用系统默认应用打开原文件。');
     } catch {
       setExcerpt('');
-      setNotice('原文已变化或暂时无法访问，请检查来源并重新检索。');
+      setNotice(failure);
     } finally { setBusy(false); }
   }
 
+  return <section>
+    <strong>[{item.id}] {item.title} · 第 {item.page} 页</strong>
+    {excerpt && <blockquote>{excerpt}
+      <button type="button" disabled={busy} onClick={() => void open()}>打开原文件</button>
+    </blockquote>}
+    {(pinned || excerpt) && <button type="button" onClick={togglePin}>{pinned ? '取消固定' : '固定此引用'}</button>}
+    {(busy || notice) && <output>{busy ? '正在核对原文…' : notice}</output>}
+  </section>;
+}
+
+export function AnswerSources({ api, sources }: CitationProps) {
+  const [selected, setSelected] = useState('');
+  const [pinned, setPinned] = useState('');
+  const [checks, setChecks] = useState<Record<string, number>>({});
+  if (!sources?.length) return null;
+  const visible = [pinned, selected].filter((id, index, all) => id && all.indexOf(id) === index);
+
   return <div className="answer-sources">
-    {sources.map(item => <button type="button" key={item.id} disabled={busy}
-      aria-pressed={item.citationId === selected} onClick={() => void inspect(item.citationId)}>
+    {sources.map(item => <button type="button" key={item.id}
+      aria-pressed={visible.includes(item.citationId)} onClick={() => {
+        const id = item.citationId;
+        if (id !== pinned) setSelected(id);
+        setChecks(previous => ({ ...previous, [id]: (previous[id] ?? 0) + 1 }));
+      }}>
       [{item.id}] {item.title} · 第 {item.page} 页
     </button>)}
-    {excerpt && <blockquote>{excerpt}<button type="button" disabled={busy} onClick={() => void inspect(selected, true)}>打开原文件</button></blockquote>}
-    {(busy || notice) && <output>{busy ? '正在核对原文…' : notice}</output>}
+    {!!visible.length && <div className="citation-comparison">{visible.map(id => {
+      const item = sources.find(source => source.citationId === id);
+      return item && <CitationPanel key={id + ':' + checks[id]} api={api} item={item} pinned={pinned === id}
+        togglePin={() => setPinned(pinned === id ? '' : id)} />;
+    })}</div>}
   </div>;
 }

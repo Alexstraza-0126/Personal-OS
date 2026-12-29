@@ -60,6 +60,9 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
       {!items.length && <p className="proactive-empty">{history ? '暂无已处理或保留记录。' : '暂无待处理建议。这里不会自动生成或推送建议。'}</p>}
       <div className="proactive-list">{items.map(item => { const status = displaySuggestionStatus(item, now); return <article className="suggestion-item" aria-label={item.title} key={item.id}>
         <div className="suggestion-heading"><span className="suggestion-type">{suggestionTypeLabels[item.type]}</span><span className="suggestion-status">{suggestionStatusLabels[status]}</span></div><h3>{item.title}</h3><p>{item.description}</p>
+        {history && <p>最后操作 · {item.lastAction ? suggestionStatusLabels[item.lastAction]
+          : ['accepted', 'dismissed', 'snoozed'].includes(item.status) ? suggestionStatusLabels[item.status] : '未知'}
+          {' · '}有效至 {proactiveTime(item.expiresAt)}（北京时间）</p>}
         <small>创建于 <time dateTime={item.createdAt}>{proactiveTime(item.createdAt)}</time></small>
         <div className="proactive-actions"><Button variant="ghost" size="sm" disabled={busy} onClick={() => setDetail(detail === item.id ? null : item.id)}>{detail === item.id ? '收起' : '查看'}</Button>
           {(status === 'new' || status === 'snoozed') && <Button variant="outline" size="sm" disabled={busy || !client} onClick={() => client && void run(() => client.ignore(item.id, options(snapshot)), '已忽略，本周期不会重新生成。')}>忽略</Button>}

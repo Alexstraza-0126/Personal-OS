@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+actor "测试者" as p0
+participant "预览宿主" as p1
+participant "注册表" as p2
+participant "截止卡" as p3
+participant "重要日卡" as p4
+p0 -> p1: 选择可选依赖缺失
+p1 -> p2: 检查 Tasks 不含 Calendar 的状态
+p1 -> p3: 传入合成摘要
+p0 -> p1: 注入重要日加载失败
+p1 -> p4: 展示局部降级
+p3 -> p0: 保留操作入口
+@enduml

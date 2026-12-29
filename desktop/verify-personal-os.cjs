@@ -27,6 +27,15 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
     assert.equal(store.readState().ai.encryptedKey, legacy.ai.encryptedKey);
     assert.deepEqual(JSON.parse(await fs.readFile(`${oldPath}.pre-personal-os.bak`, 'utf8')), legacy);
     assert.equal(store.listModels().activitySessions.length, 0, 'legacy completion must not invent actual work');
+    const completed = [
+      '2029-12-31T15:59:59.999Z', '2029-12-31T16:00:00Z', '2030-01-01T00:00:00+08:00',
+      '2030-01-01T23:59:59+08:00', '2030-01-01T17:30:00.000Z',
+    ].map((completedAt, index) => ({ id: `done-${index}`, title: '合成任务', status: 'done', completedAt }));
+    store.savePatch({ tasks: [...legacy.tasks, ...completed] });
+    assert.equal(store.factsForDay('2029-12-31').confirmedTasks, 1);
+    assert.equal(store.factsForDay('2030-01-01').confirmedTasks, 3);
+    assert.equal(store.factsForDay('2030-01-02').confirmedTasks, 1);
+    store.savePatch({ tasks: legacy.tasks });
     const initialPlan = store.captureDailyPlan('2026-09-24', new Date('2026-09-23T23:00:00Z'));
     assert.equal(initialPlan.blocks.length, 1);
 
