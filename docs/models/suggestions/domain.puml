@@ -1,0 +1,68 @@
+@startuml
+title 建议快照与跨周期去重
+hide empty members
+skinparam classAttributeIconSize 0
+class SuggestionSnapshot {
+  schemaVersion : 1
+  generation : string [0..1]
+  revision : number
+  lastMutationAt : string [0..1]
+}
+class SuggestionPolicy {
+  enabled : boolean
+  scenarios : Record
+  cooldownMinutes : number
+}
+class Suggestion {
+  id : string
+  type : SuggestionType
+  topicKey : string
+  episodeKey : string
+  status : SuggestionStatus
+  expiresAt : string
+  snoozedUntil : string [0..1]
+}
+class SuggestionLedgerEntry {
+  suggestionId : string
+  type : SuggestionType
+  topicKey : string
+  episodeKey : string
+  status : SuggestionStatus
+  lastActivityAt : string
+  deletedAt : string [0..1]
+}
+class TaskRiskSuggestionBasis {
+  capturedAt : string
+  calendarRevision : number
+  taskRevision : number
+}
+class DailyPlanningSuggestionBasis {
+  capturedAt : string
+  calendarRevision : number
+  unfinishedTaskCount : number [0..1]
+  todayEventCount : number [0..1]
+  nearDeadlineTaskCount : number [0..1]
+}
+class SuggestionService {
+  getSnapshot()
+  createSuggestion(input, options)
+  updateSuggestionStatus(id, input, options)
+  expireSuggestions(options)
+}
+class SuggestionStore {
+  read()
+  transact(expected, change)
+}
+SuggestionService ..> SuggestionStore : 版本化写入
+SuggestionStore ..> SuggestionSnapshot : 读取或替换
+SuggestionSnapshot "1" *-- "1" SuggestionPolicy : policy
+SuggestionSnapshot "1" *-- "0..200" Suggestion : suggestions
+SuggestionSnapshot "1" *-- "0..1000" SuggestionLedgerEntry : ledger
+SuggestionLedgerEntry "1" --> "0..1" Suggestion : suggestionId
+Suggestion "1" *-- "0..1" TaskRiskSuggestionBasis : taskRiskBasis
+Suggestion "1" *-- "0..1" DailyPlanningSuggestionBasis : dailyPlanningBasis
+note bottom of Suggestion
+依据随场景提供。
+兼容旧记录时可以缺失。
+end note
+@enduml

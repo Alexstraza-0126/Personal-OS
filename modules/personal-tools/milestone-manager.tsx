@@ -5,6 +5,7 @@ import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTit
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import type { ImportantDate, MilestoneDraft, ToolsCommand, ToolsModel } from './contracts';
+import { canSwitchMilestone } from './milestone-switch';
 import { errorCode } from './client';
 import { filterMilestones, type MilestoneStatus } from './milestone-filter';
 import { calendarDays, countdownLabel, occurrence } from './important-dates';
@@ -39,6 +40,8 @@ export function MilestoneManager({ model, today, initialId, intro, onClose, onNo
   useEffect(() => { onDirty?.(dirty || busy); return () => onDirty?.(false); }, [busy, dirty, onDirty]);
 
   function select(item?: ImportantDate) {
+    if (item && item.id === editing?.id) return;
+    if (!canSwitchMilestone(dirty, message => window.confirm(message))) return;
     setEditing(item);
     setDraft(item ?? blank);
     setBasis(model.snapshot);
@@ -93,7 +96,7 @@ export function MilestoneManager({ model, today, initialId, intro, onClose, onNo
         {editing && <Button type="button" variant="ghost" disabled={busy} onClick={() => select()}>取消编辑</Button>}
       </form>
       {error && <p role="alert">{error}</p>}
-      <div className="form-row">
+      <div className="form-row triple milestone-filters">
         <Input aria-label="搜索重要日" placeholder="搜索名称或备注" type="search" value={keyword} onChange={e => setKeyword(e.target.value)} />
         <select aria-label="发生状态" value={status} onChange={e => setStatus(e.target.value as MilestoneStatus)}>
           <option value="all">全部日期</option><option value="upcoming">即将到来（含今天）</option><option value="past">已过去</option>

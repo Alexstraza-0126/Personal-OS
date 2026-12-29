@@ -1,0 +1,28 @@
+sequenceDiagram
+    participant U as 用户
+    participant R as 首页或建议中心
+    participant E as 主进程体验服务
+    participant F as 只读业务事实
+    participant S as 建议服务
+    U->>R: 开始处理
+    R->>R: 等待宿主保存队列
+    R->>E: preparePlanning(id, options)
+    E->>S: 核对版本、授权、时间及建议状态
+    E->>F: 检查是否有未到期的待确认方案
+    alt 已有方案或稍后处理尚未恢复
+        E-->>R: 提示先处理方案或重新载入
+    else 当前建议可复核
+        E->>F: 按场景重新读取任务或今日事实
+        F-->>E: 当前任务与可选日程上下文
+        alt 事实明确表明建议不再适用
+            E->>S: 更新为 expired
+            E-->>R: 提示依据发生变化
+        else 无可靠依据可供核验
+            E-->>R: 报错并保留未接受状态
+        else 依据仍成立
+            E->>S: 更新为 accepted
+            E-->>R: 返回新快照与 prompt 和可选 taskId
+            R-->>U: 打开可编辑的聊天输入框
+            Note over U,R: 用户另行决定是否发送和确认方案
+        end
+    end
