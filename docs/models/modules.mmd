@@ -1,0 +1,21 @@
+flowchart TB
+    H["Home · 页面和跨域组合"]
+    H --> C["calendar · 课程与日程"]
+    H --> A["assistant · 对话与规划"]
+    H --> P["personal-tools · 重要日和抽取"]
+    H --> N["nutrition · 营养记录"]
+    H -->|"汇集业务事件"| V["character · 角色表现"]
+    S["suggestions · 建议"] -->|"用户采纳后交接"| A
+    R["preferences · 偏好"] -->|"获准的规划上下文"| A
+    A -->|"查目录、检索、核验"| K["knowledge · 资料库"]
+    K -->|"确认作业来源"| T["tasks · 任务板"]
+    C -->|"排期依据"| A
+    T -->|"候选任务"| A
+    A -->|"用户确认的草案"| W["个人库写入工作流"]
+    N -->|"读取训练摘要"| F["fitness · 训练"]
+    F -->|"联合排期"| W
+    C -->|"事件和关联任务"| W
+    T -->|"任务保存"| W
+    C -->|"时间块"| D["focus-review · 专注与日复盘"]
+    D -->|"会话与快照"| W
+    P -->|"工具命令"| W

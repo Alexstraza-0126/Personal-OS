@@ -11,3 +11,11 @@ test('each occurrence consumes its own portion only', () => {
   assert.equal(estimate('牛奶 250ML、米饭约100克').calories, 269);
   assert.equal(estimate('测试菜'), null);
 });
+
+test('portion punctuation does not cross into adjacent food names', () => {
+  for (const sample of ['鸡蛋：2个', '鸡蛋×2个', '鸡蛋(100g)', '鸡蛋（100 克）', '鸡蛋1个，鸡蛋1个']) {
+    assert.equal(estimate(sample).calories, 140, sample);
+  }
+  assert.equal(estimate('鸡蛋 2 个，米饭：200 克').calories, 372);
+  assert.equal(estimate('鸡蛋 米饭200克').calories, 302);
+});

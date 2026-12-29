@@ -1,5 +1,6 @@
 'use client';
 
+import { folderLabel } from './folder-label';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { KnowledgeCitationSourceButton } from './KnowledgeCitationSource';
@@ -13,7 +14,7 @@ const sourceLabels = { available: '原文件可用（已核对大小和修改时
   missing: '原文件缺失或已移动，请重新扫描', unavailable: '暂时无法访问原文件', redirected: '原路径已重定向，请重新添加目录', not_indexed: '资料已移出索引，请刷新结果' };
 function message(error: unknown) { return error instanceof Error ? error.message : '正文检索失败，请重试'; }
 const categoryLabels = { ...CATEGORY_LABELS, ...DOCUMENT_CATEGORY_LABELS };
-function PageSnippet({ hit }: { hit: KnowledgeSearchHit }) {
+function PageSnippet({ hit }: { hit: Pick<KnowledgeSearchHit, 'snippet' | 'highlights' | 'before' | 'after'> }) {
   const content = hit.highlights.map((range, index) => {
     const text = hit.snippet.slice(index ? hit.highlights[index - 1].end : 0, range.start);
     return <Fragment key={index}>{text}<mark>{hit.snippet.slice(range.start, range.end)}</mark></Fragment>;
@@ -32,6 +33,11 @@ function SearchHit({ hit, api, folderId }: { hit: KnowledgeSearchHit; api: Knowl
     </div>
     {hit.title !== hit.filename && <p className="knowledge-help">{hit.title}</p>}
     <PageSnippet hit={hit} />
+    {hit.additional?.map(part => <details key={part.fragment.fragmentId}>
+      <summary>展开本页另一处命中 · {part.term}</summary>
+      <PageSnippet hit={part} />
+      <KnowledgeCitationSourceButton api={api} source={part.source} />
+    </details>)}
     <p className="knowledge-path">上次索引位置：{source?.path ?? hit.path}</p>
     <div className="knowledge-actions"><span>{hit.locationCount} 个已索引位置</span>
       <Button size="sm" variant="outline" disabled={checking} onClick={() => {
@@ -79,7 +85,7 @@ export function KnowledgeSearch({ api, folders, revision }: { api: KnowledgeDesk
         <option value="unclassified">未分类</option>
       </select>
       <label htmlFor={`${id}-folder`}>来源目录</label><select id={`${id}-folder`} value={folderId} onChange={event => setFolderId(event.target.value)}>
-        <option value="">全部目录</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.path.split(/[\\/]/).pop()}{!folder.enabled && '（已暂停）'}</option>)}
+        <option value="">全部目录</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folderLabel(folder, folders)}{!folder.enabled && '（已暂停）'}</option>)}
       </select>
       <Button type="submit" size="sm" disabled={loading || rebuilding || (!query.trim() && category === 'all' && !folderId)}>搜索正文</Button>
     </form>

@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24.21.0'
@@ -21,9 +22,13 @@ jobs:
       - run: pnpm exec install-electron
       - run: pnpm typecheck
       - run: pnpm module:check
+      - name: Review policy and module-only regressions
+        run: node --test tooling/review/*.test.cjs modules/calendar/tests/*.test.mjs modules/character/tests/*.test.cjs
       - run: pnpm test
         # Avoid short Windows profile aliases in strict managed-path checks.
         env:
+          C2_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          C2_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: pnpm desktop:renderer

@@ -5,6 +5,7 @@ import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTit
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import type { ImportantDate, MilestoneDraft, ToolsCommand, ToolsModel } from './contracts';
+import { canSwitchMilestone } from './milestone-switch';
 import { errorCode } from './client';
 import { calendarDays, countdownLabel, occurrence } from './important-dates';
 
@@ -35,6 +36,8 @@ export function MilestoneManager({ model, today, initialId, intro, onClose, onNo
   useEffect(() => { onDirty?.(dirty || busy); return () => onDirty?.(false); }, [busy, dirty, onDirty]);
 
   function select(item?: ImportantDate) {
+    if (item && item.id === editing?.id) return;
+    if (!canSwitchMilestone(dirty, message => window.confirm(message))) return;
     setEditing(item);
     setDraft(item ?? blank);
     setBasis(model.snapshot);
