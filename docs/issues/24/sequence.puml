@@ -1,0 +1,17 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "界面" as p1
+participant "索引统计" as p2
+participant "查询服务" as p3
+p0 -> p1: 提交新查询
+p1 -> p2: 独立读取概览
+p1 -> p3: 按条件查询
+p3 -> p1: 回传本次结果
+p2 -> p1: 只更新概览或对应错误
+note over p1, p2
+独立错误沿用可折行的失败提示
+长错误可读，重试失败的一路时保留另一路数据
+end note
+@enduml

@@ -34,6 +34,7 @@
 .nutrition-goals { border-top: 1px dashed var(--color-border); padding-top: 10px; }
 .nutrition-goals summary { color: var(--color-text); font-size: 11px; cursor: pointer; margin-bottom: 10px; }
 .meal-list { display: flex; flex-direction: column; gap: 6px; max-height: 230px; overflow-y: auto; }
+.meal-list > div:not(.mini-empty), .meal-list > form { flex: 0 0 auto; }
 .meal-list > div:not(.mini-empty) { display: grid; grid-template-columns: 58px minmax(0,1fr) auto; gap: 10px; align-items: center; min-height: 58px; padding: 8px 10px; border-radius: 13px; background: var(--color-surface-alt); }
 .meal-list > div > span { display: flex; flex-direction: column; gap: 2px; }
 .meal-list > div > span b { color: var(--color-text); font-size: 12px; }

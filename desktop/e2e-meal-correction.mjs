@@ -28,7 +28,10 @@ try {
       calories: 70, protein: 6.3, fat: 5.3, carbs: 0.4,
     };
     function Fixture() {
-      const [meals, setMeals] = useState([window.original]);
+      const [meals, setMeals] = useState(() => location.search
+        ? ['早餐', '午餐', '晚餐', '加餐'].map((meal, i) => ({ ...window.original, id: 'm' + i, meal,
+          foods: location.search === '?long' && i === 1 ? '长名称'.repeat(50) : '食物' + i }))
+        : [window.original]);
       const props = useNutritionDialog({
         meals, todayIso: '2026-04-02', initialDate: '2026-04-01',
         commit: async patch => { window.saves.push(structuredClone(patch)); setMeals(patch.meals); },
@@ -94,6 +97,30 @@ try {
   await page.locator('.meal-list strong').getByText('鸡蛋两个').waitFor();
   assert.equal(await page.evaluate(() => window.saves.length), 1);
   console.log('PASS: date round-trip, new meal slot, move by original ID, cancel without a write');
+  const list = page.locator('.meal-list');
+  for (const width of [420, 810]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const variant of ['four', 'long']) {
+      await page.goto('https://fixture.test/?' + variant);
+      await edit.nth(3).waitFor();
+      assert.equal(await edit.count(), 4);
+      assert(await list.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth));
+      const bounds = await list.evaluate(el => Array.from(el.children).map(row => {
+        const box = row.getBoundingClientRect();
+        return [...row.querySelectorAll('button')].every(button => {
+          const rect = button.getBoundingClientRect();
+          return rect.top >= box.top && rect.bottom <= box.bottom && rect.left >= box.left && rect.right <= box.right;
+        });
+      }));
+      assert.deepEqual(bounds, [true, true, true, true], width + 'px ' + variant);
+      await edit.last().click();
+      assert.equal(await input('foods').inputValue(), '食物0');
+      await row.getByRole('button', { name: '取消' }).click();
+      assert(await list.evaluate(el => el.scrollTop > 0));
+      assert.equal(await page.evaluate(() => window.saves.length), 0);
+    }
+  }
+  console.log('PASS: four meals and long names, 420 / 810 px, contained controls, scroll, edit and cancel');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
