@@ -23,3 +23,25 @@ test('the list and dashboard may refer to the same plan with different object sn
   assert.equal(openingCurrentPlan(null, dashboard), false);
   assert.equal(hasWorkoutChanges(current, JSON.stringify(listed)), true);
 });
+
+void test('untouched generated plans and slot-prefilled plans recover even before their first save', () => {
+  const mod = name => load(path.resolve(__dirname, '../modules/fitness', name + '.ts'));
+  const { readWorkoutDraft, writeWorkoutDraft } = mod('workout-draft');
+  const { persistedBaseline } = mod('draft-switch');
+  const { slotPrefill } = mod('slot-prefill');
+  const { exercise, normalizeWorkout } = mod('health');
+  const values = new Map();
+  const store = { setItem: (k, v) => values.set(k, v), getItem: k => values.get(k), removeItem: k => values.delete(k) };
+  const suggested = normalizeWorkout({ id: 'new', title: '上肢 · 基础', date: '2026-12-22', startTime: '10:00',
+    duration: 45, status: 'planned', exerciseEntries: ['卧推','划船','推举'].map((name, i) => exercise(name, i)) });
+  for (const draft of [suggested, { ...suggested, ...slotPrefill({ date: '2026-12-23', startTime: '08:05', minutes: 30 }, 45) }]) {
+    assert.equal(hasWorkoutChanges(draft, JSON.stringify(draft)), false);
+    writeWorkoutDraft(draft, persistedBaseline(draft, []), store);
+    const restored = readWorkoutDraft(undefined, [], store);
+    assert.equal(restored.draft.title, draft.title);
+    assert.equal(restored.draft.startTime, draft.startTime);
+    assert.equal(restored.draft.exerciseEntries.length, 3);
+    writeWorkoutDraft(draft, persistedBaseline(draft, [draft]), store);
+    assert.equal(values.size, 0);
+  }
+});

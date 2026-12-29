@@ -6,6 +6,7 @@ participant "训练面板" as p1
 participant "草稿守卫" as p2
 participant "提交端口" as p3
 p0 -> p1: 申请新建或切换
+p1 -> p1: 按持久化列表核算缓存基线，新计划立即进入草稿
 alt 两个入口打开同一计划
 p1 --> p0: 返回当前编辑页，保留修改
 else 新计划或不同计划

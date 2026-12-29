@@ -1,4 +1,9 @@
-import type { WorkoutSession } from './health';
+import { normalizeWorkout, type WorkoutSession } from './health';
+
+export function persistedBaseline(workout: WorkoutSession, saved: WorkoutSession[]) {
+  const stored = saved.find(item => item.id === workout.id);
+  return stored ? JSON.stringify(normalizeWorkout(stored)) : '';
+}
 
 export function openingCurrentPlan(draft: WorkoutSession | null, target: WorkoutSession) {
   return draft?.id === target.id;

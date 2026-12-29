@@ -1,0 +1,64 @@
+@startuml
+title 资料库 v8 · 省略 knowledge_ 前缀
+hide empty members
+skinparam classAttributeIconSize 0
+class folders {
+  id : PK
+  path_key : unique
+  enabled
+}
+class files {
+  id : PK
+  folder_id : nullable
+  hash : unique
+}
+class file_locations {
+  folder_id + path_key : PK
+  file_id
+}
+class explorer_nodes {
+  folder_id + path_key : PK
+}
+class documents {
+  id : PK
+  file_hash : unique
+}
+class document_pages {
+  id : PK
+  document_id + page_number : unique
+}
+class search_pages {
+  id : integer PK
+  page_id : unique
+}
+class search_content <<view>>
+class page_search <<FTS5>>
+class search_meta
+class classifications
+class classification_reviews
+class document_profiles
+class document_profile_overrides
+class citations
+class assignment_sections
+folders "1" -- "*" file_locations
+files "1" -- "*" file_locations
+folders "0..1" -- "*" files
+folders "1" -- "*" explorer_nodes
+files "1" -- "0..1" documents
+files "1" -- "*" document_profiles
+files "1" -- "0..1" document_profile_overrides
+documents "1" -- "*" document_pages
+documents "1" -- "*" classifications
+documents "1" -- "0..1" classification_reviews
+classification_reviews "*" --> "0..1" classifications : based_on_id
+document_pages "1" -- "0..1" search_pages
+search_content ..> search_pages : 整数行号
+search_content ..> document_pages : 正文
+page_search ..> search_content : 外部内容
+search_meta ..> page_search : 重建版本
+citations ..> document_pages : 文档、页与定位
+assignment_sections ..> documents : 文档及解析版本
+legend bottom
+  实线为外键，虚线为检索或业务引用
+endlegend
+@enduml

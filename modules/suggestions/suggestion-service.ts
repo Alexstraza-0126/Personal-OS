@@ -1,3 +1,4 @@
+import { canDeferInvitation } from './snooze-window';
 import { SuggestionError } from './types';
 import type { Suggestion, SuggestionPolicyDecision, SuggestionService, SuggestionServiceOptions,
   SuggestionSnapshot, SuggestionStatus, SuggestionStore, SuggestionWriteOptions } from './types';
@@ -46,6 +47,11 @@ export function createSuggestionService(store: SuggestionStore, options: Suggest
       if (snapshot.revision === Number.MAX_SAFE_INTEGER) throw new SuggestionError('CAPACITY_REACHED', '主动辅助版本已达到上限');
       return validateSuggestionSnapshot({ ...changed, generation: snapshot.generation ?? id(), revision: snapshot.revision + 1, lastMutationAt: clock });
     });
+  }
+  function action(item: Suggestion, status: SuggestionStatus) {
+    const confirmed = (value: SuggestionStatus) => value === 'accepted' || value === 'dismissed' || value === 'snoozed';
+    const lastAction = confirmed(status) ? status : item.lastAction ?? (confirmed(item.status) ? item.status : undefined);
+    return lastAction ? { lastAction } : {};
   }
   function replace(snapshot: SuggestionSnapshot, record: Suggestion, clock: string): SuggestionSnapshot {
     return { ...snapshot, suggestions: snapshot.suggestions.map(item => item.id === record.id ? record : item),
@@ -133,10 +139,13 @@ export function createSuggestionService(store: SuggestionStore, options: Suggest
         }
         if (patch.status === 'new') requireAllowed(checkTopicCooldown(snapshot,
           { type: current.type, topicKey: current.topicKey, episodeKey: current.episodeKey }, clock));
+        if (patch.status === 'snoozed' && !canDeferInvitation(current, snapshot.policy, clock)) {
+          throw new SuggestionError('COOLDOWN_ACTIVE', '邀请到期前没有可用的恢复时间，请直接处理或忽略。');
+        }
         if (patch.status === 'snoozed' && (patch.snoozedUntil <= clock || patch.snoozedUntil >= current.expiresAt)) {
           throw new SuggestionError('INVALID_INPUT', '稍后提醒时间必须在当前时间之后、建议到期之前');
         }
-        const record = validateSuggestion({ ...current, status: patch.status, updatedAt: clock,
+        const record = validateSuggestion({ ...current, ...action(current, patch.status), status: patch.status, updatedAt: clock,
           snoozedUntil: patch.status === 'snoozed' ? patch.snoozedUntil : null });
         return replace(snapshot, record, clock);
       });
@@ -157,7 +166,7 @@ export function createSuggestionService(store: SuggestionStore, options: Suggest
         for (const record of snapshot.suggestions) {
           if (record.expiresAt > clock || record.status === 'expired') continue;
           count++;
-          next = replace(next, validateSuggestion({ ...record, status: 'expired', updatedAt: clock, snoozedUntil: null }), clock);
+          next = replace(next, validateSuggestion({ ...record, ...action(record, 'expired'), status: 'expired', updatedAt: clock, snoozedUntil: null }), clock);
         }
         return next;
       });

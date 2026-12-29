@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "复盘面板" as p1
+participant "事实读取器" as p2
+participant "模型" as p3
+participant "保存事务" as p4
+p0 -> p1: 生成复盘
+p1 -> p2: 预览当日统计
+p1 -> p3: 以快照生成文字
+p1 -> p4: 提交日期、文字和快照
+p4 -> p2: 事务内复读核对
+p4 -> p1: 返回保存版本或提示重新生成
+@enduml
