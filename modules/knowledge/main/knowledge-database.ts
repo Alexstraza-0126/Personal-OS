@@ -99,6 +99,11 @@ export class KnowledgeDatabase {
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
 
+  // data_version tracks other connections, total_changes tracks this one.
+  explorerRevision() {
+    return this.db.prepare('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version').get();
+  }
+
   listFolders(): KnowledgeFolder[] {
     const rows = this.db.prepare(`SELECT f.*,
       (SELECT COUNT(DISTINCT file_id) FROM knowledge_file_locations WHERE folder_id=f.id) AS file_count,
@@ -212,6 +217,14 @@ export class KnowledgeDatabase {
     if (!row) return null;
     const locations = this.db.prepare('SELECT * FROM knowledge_file_locations WHERE file_id=? ORDER BY path_key, folder_id').all(row.id) as LocationRow[];
     return { ...location(row), id: row.id, hash: row.hash, indexedAt: row.indexed_at, locations: locations.map(location) };
+  }
+
+  hasActiveFile(hash: string): boolean {
+    validateHash(hash);
+    return Boolean(this.db.prepare(`SELECT 1 FROM knowledge_files f
+      JOIN knowledge_file_locations l ON l.file_id=f.id
+      JOIN knowledge_folders k ON k.id=l.folder_id
+      WHERE f.hash=? AND k.enabled=1 LIMIT 1`).get(hash));
   }
 
   close(): void { this.db.close(); }

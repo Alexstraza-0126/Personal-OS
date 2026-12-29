@@ -1,0 +1,17 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "资料库" as p1
+participant "筛选器" as p2
+participant "文件端口" as p3
+p0 -> p1: 输入文件关键词
+p1 -> p2: 限制分类并遍历已知文件
+p2 -> p1: 返回原对象及相对路径
+p0 -> p1: 按路径选择同名文件
+p1 -> p3: 以原有身份打开
+note over p1, p2
+限制文件行、目录按钮和当前位置的宽度并保留完整标题
+同名文件分别打开，检查 80 个连续字母的路径
+end note
+@enduml

@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "训练历史" as p1
+participant "格式化器" as p2
+p0 -> p1: 展开历史列表
+p1 -> p2: 按原顺序传入每组
+p2 -> p1: 返回次数、重量及已有 RPE
+p1 -> p0: 分组换行显示
+@enduml

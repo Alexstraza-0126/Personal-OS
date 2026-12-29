@@ -10,6 +10,7 @@ function dialogMock(options) {
   let cursor = 0;
   const slots = [];
   const hooks = {
+    useLayoutEffect(sync) { sync(); },
     useRef(value) { const key = cursor++; return slots[key] ??= { current: value }; },
     useState(value) {
       const key = cursor++;
@@ -88,4 +89,80 @@ void test('retrying one field leaves the chosen macro preset, trends and other f
   assert.equal(state.failures.nutritionGoals.label, '营养目标');
   assert.equal(state.macroPreset, 'high_protein');
   assert.equal(state.trendSummary.windowDays, 14);
+});
+
+void test('failed edits do not overwrite an imported snapshot when retried or edited again', async t => {
+  const { PersonalOsStore } = require('./personal-os-store.cjs');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'nutrition-retry-'));
+  const filename = path.join(root, 'test.sqlite');
+  const open = () => new PersonalOsStore(filename).open(path.join(root, 'qishi-state.json'), {});
+  let db = await open();
+  t.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const initial = {
+    nutritionGoals: { calories: 2000, protein: 90, carbs: 250, fat: 60 },
+    bodyProfile: { age: '22', weight: '65', height: '170', sex: 'male', goal: 'maintain', activity: '1.2', eligible: false },
+    meals: [{ id: 'first', date: '2026-12-20', meal: '早餐', foods: '鸡蛋', calories: 70, protein: 6.3, carbs: 0.4, fat: 5.3 }],
+  };
+  db.savePatch(initial);
+  const notices = [];
+  let writes = 0;
+  const options = { ...initial, showNotice: text => notices.push(text), commit: async patch => {
+    if (++writes <= 3) throw new Error('离线');
+    db.savePatch(patch);
+  } };
+  const render = dialogMock(options);
+  render().setNutritionGoals({ ...initial.nutritionGoals, calories: 1900 });
+  render().setBodyProfile({ ...initial.bodyProfile, weight: '66' });
+  await render().saveMeals([]);
+  await new Promise(setImmediate);
+  const next = {
+    nutritionGoals: { ...initial.nutritionGoals, calories: 2300 },
+    bodyProfile: { ...initial.bodyProfile, weight: '78' },
+    meals: [{ ...initial.meals[0], id: 'imported' }],
+  };
+  const state = db.savePatch(next);
+  for (const key of Object.keys(next)) options[key] = state[key];
+  for (const key of Object.keys(next)) render().retry(key);
+  await new Promise(setImmediate);
+  assert.equal(writes, 3, 'no stale request may reach commit');
+  assert.equal(render().nutritionGoals.calories, 1900);
+  assert.equal(render().bodyProfile.weight, '66');
+  render().setBodyProfile({ ...render().bodyProfile, age: '23' });
+  await new Promise(setImmediate);
+  assert.equal(writes, 3);
+  render().adoptSaved('nutritionGoals');
+  assert.equal(render().nutritionGoals.calories, 2300);
+  assert.equal(render().bodyProfile.weight, '66');
+  render().adoptSaved('bodyProfile');
+  assert.equal(render().bodyProfile.weight, '78');
+  assert.ok(render().failures.meals);
+  assert.ok(notices.some(message => message.includes('变化')));
+  db.close();
+  db = await open();
+  const reopened = db.readState();
+  for (const [key, value] of Object.entries(next)) assert.deepEqual(reopened[key], value);
+});
+
+void test('recheck the original field when a retry waits behind another write', async () => {
+  const writes = [];
+  let unlock;
+  const blocked = new Promise(resolve => { unlock = resolve; });
+  const options = { nutritionGoals: { calories: 2000 }, bodyProfile: { weight: '65' },
+    commit: async patch => {
+      writes.push(Object.keys(patch)[0]);
+      if (writes.length === 1) throw new Error('offline');
+      if (writes.length === 2) await blocked;
+    } };
+  const render = dialogMock(options);
+  render().setNutritionGoals({ calories: 1900 });
+  await new Promise(setImmediate);
+  render().setBodyProfile({ weight: '66' });
+  render().retry('nutritionGoals');
+  await new Promise(setImmediate);
+  options.nutritionGoals = { calories: 2300 };
+  render();
+  unlock();
+  await new Promise(setImmediate);
+  assert.deepEqual(writes, ['nutritionGoals', 'bodyProfile']);
+  assert.match(render().failures.nutritionGoals.message, /变化/);
 });

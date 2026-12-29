@@ -1,6 +1,6 @@
 import './styles.css';
 import { finalGoal } from './goal-input';
-import { useRef, useState, type SubmitEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Calculator, Flame, LoaderCircle, Plus, Target, Trash2, TrendingUp, Utensils } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -95,6 +95,11 @@ export function useNutritionDialog(params: Params) {
   type Field = 'bodyProfile' | 'nutritionGoals';
   type Failure = { message: string; label: string };
   const [failures, setFailures] = useState<Partial<Record<keyof NutritionData, Failure>>>({});
+  // The host replaces props on import. Never give an old edit the imported write basis.
+  const latest = useRef(params);
+  useLayoutEffect(() => { latest.current = params; }, [params]);
+  const failedBases = useRef<Partial<Record<Field, string>>>({});
+  const snapshot = (value: NutritionData[Field]) => JSON.stringify(value ?? null);
   const pendingFields = useRef<Partial<Record<Field, unknown>>>({});
   function report(key: keyof NutritionData, label: string, error?: unknown) {
     setFailures(last => ({ ...last, [key]: error === undefined ? undefined :
@@ -106,24 +111,45 @@ export function useNutritionDialog(params: Params) {
   const nutritionGoals = edits.nutritionGoals ?? params.nutritionGoals;
   function saveField<K extends 'bodyProfile' | 'nutritionGoals'>(key: K, value: NutritionData[K]) {
     if (pendingFields.current[key] === value) return;
+    const before = failedBases.current[key] ?? snapshot(params[key]);
     pendingFields.current[key] = value;
     setEdits(last => ({ ...last, [key]: value }));
     queue.current = queue.current.then(async () => {
       try {
-        await params.commit({ [key]: value });
+        if (failedBases.current[key] !== undefined && snapshot(latest.current[key]) !== before) {
+          throw new Error('保存期间数据已变化，请核对草稿，采用最新值后再编辑');
+        }
+        await latest.current.commit({ [key]: value });
         setEdits(last => {
           if (last[key] !== value) return last;
           const next = { ...last };
           delete next[key];
           return next;
         });
-        if (pendingFields.current[key] === value) report(key, '');
+        if (pendingFields.current[key] === value) {
+          delete failedBases.current[key];
+          report(key, '');
+        }
       } catch (error) {
-        if (pendingFields.current[key] === value) report(key, key === 'bodyProfile' ? '身体资料' : '营养目标', error ?? null);
+        if (pendingFields.current[key] === value) {
+          failedBases.current[key] = before;
+          report(key, key === 'bodyProfile' ? '身体资料' : '营养目标', error ?? null);
+        }
       } finally {
         if (pendingFields.current[key] === value) delete pendingFields.current[key];
       }
     });
+  }
+  function adoptSaved(key: Field) {
+    if (pendingFields.current[key] || !failedBases.current[key]) return;
+    delete failedBases.current[key];
+    setEdits(last => {
+      const next = { ...last };
+      delete next[key];
+      return next;
+    });
+    report(key, '');
+    setNutritionEstimate(null);
   }
   const setBodyProfile = (value: Profile) => saveField('bodyProfile', value);
   const setNutritionGoals = (value: NutritionGoals) => saveField('nutritionGoals', value);
@@ -203,8 +229,10 @@ export function useNutritionDialog(params: Params) {
   }
   const dailyNutritionGoals = healthSummary.nutrition.targets;
   const nutritionTotal = healthSummary.consumed;
-  const nutritionAdvice = nutritionTotal.calories === 0
+  const nutritionAdvice = todayMeals.length === 0
     ? '今天还没有饮食记录。先记下第一餐，建议会随记录更新。'
+    : nutritionTotal.calories === 0
+      ? `今天已记录 ${todayMeals.length} 餐，热量未填写或合计为零。可核对明细并补充营养数据。`
     : nutritionTotal.protein < dailyNutritionGoals.protein * .55 ? '蛋白质进度偏低，下一餐可以优先考虑鸡蛋、奶、豆制品、鱼肉或瘦肉。'
       : nutritionTotal.calories > dailyNutritionGoals.calories ? '今日热量已超过设定目标，之后优先选择清淡、富含蔬菜且少油的食物。'
         : nutritionTotal.fat > dailyNutritionGoals.fat ? '脂肪摄入已接近或超过目标，下一餐可以减少油炸食品和高脂酱料。'
@@ -270,6 +298,7 @@ export function useNutritionDialog(params: Params) {
     saveMeals,
     failures,
     retry,
+    adoptSaved,
     todayMeals,
     dailyNutritionGoals,
     nutritionTotal,
@@ -325,6 +354,7 @@ export function NutritionDialog({
   saveMeals,
   failures,
   retry,
+  adoptSaved,
   bodyProfile,
   setBodyProfile,
   nutritionGoals,
@@ -340,6 +370,8 @@ export function NutritionDialog({
             const failure = failures[key];
             return failure && <p key={key} role="alert">{failure.label}未保存 · {failure.message}
               <Button type="button" variant="outline" onClick={() => retry(key)}>重试{failure.label}</Button>
+              {key !== 'meals' && <Button type="button" variant="ghost"
+                onClick={() => adoptSaved(key)}>放弃草稿并采用最新{failure.label}</Button>}
             </p>;
           })}
           <details className="body-target-panel">

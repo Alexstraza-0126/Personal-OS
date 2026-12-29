@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "导入面板" as p1
+participant "预览结果" as p2
+participant "候选编辑器" as p3
+p0 -> p1: 预览并只看待修正
+p1 -> p2: 按原顺序筛选异常编号
+p0 -> p1: 下一条异常
+p1 -> p3: 聚焦原行并保留选中状态
+p3 -> p1: 修改后撤销旧预览
+@enduml

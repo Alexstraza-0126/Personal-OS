@@ -1,6 +1,20 @@
 import type { CalendarEvent, CalendarSnapshot, EventDraft } from './contracts';
-import { interval, positionForDate, validateEventWrites } from './domain.mjs';
+import { interval, positionForDate, shiftDate, validDate, validateEventWrites } from './domain.mjs';
 import { nearestSlot, resetCompletionOnReschedule } from './schedule-safety';
+
+export function updateEventDraftStartDate(draft: EventDraft, nextDate: string): EventDraft {
+  if (!draft.endDate) return { ...draft, date: nextDate };
+  if (draft.endDate === draft.date) return { ...draft, date: nextDate, endDate: nextDate || undefined };
+  if (
+    draft.endTime === '00:00'
+    && draft.startTime !== '00:00'
+    && validDate(draft.date)
+    && draft.endDate === shiftDate(draft.date, 1)
+  ) {
+    return { ...draft, date: nextDate, endDate: validDate(nextDate) ? shiftDate(nextDate, 1) : undefined };
+  }
+  return { ...draft, date: nextDate };
+}
 
 export function prepareEvent(snapshot: CalendarSnapshot, draft: EventDraft, options: {
   id: string; editing?: boolean; materialCollectionId?: string; now?: Date;
