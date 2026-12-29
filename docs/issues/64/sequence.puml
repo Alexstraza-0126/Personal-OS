@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "ChatLog" as p1
+participant "助理" as p2
+p0 -> p1: 上翻超过 48 像素
+p2 -> p1: 追加回复
+p1 -> p0: 显示新回复按钮
+p0 -> p1: 键盘激活并回到底部
+@enduml

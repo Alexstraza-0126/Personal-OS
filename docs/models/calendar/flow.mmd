@@ -1,0 +1,35 @@
+sequenceDiagram
+    participant R as 课表导入页
+    participant B as 导入桥
+    participant W as 解析 Worker
+    participant S as PersonalOsStore
+    participant D as 个人库
+    R->>B: select 或 drop
+    B-->>R: 窗口绑定的 ImportJob
+    R->>B: start(id, headers)
+    loop 逐个文件
+        B->>W: 传入文件路径与字段映射
+        W-->>B: 进度、候选与页面或文件错误
+    end
+    R->>B: status(id)
+    B-->>R: 展示各文件结果
+    Note over R: 核对选中行、学期、节次和策略
+    R->>B: preview(request)
+    B->>S: previewCourseImport
+    S->>D: 读取课程、日程、假期和关联
+    S-->>R: 经桥返回变更、冲突、指纹、版本
+    Note over R: 用户确认并单独核对时间冲突
+    R->>B: apply(preview, acceptConflicts)
+    B->>S: applyCourseImport
+    S->>D: 开启事务并复读版本
+    S->>S: 用原请求重算预览
+    alt 版本变化、结果无效、指纹不符或冲突未接受
+        S->>D: 回滚
+        S-->>R: 经桥返回错误，重新核对
+    else 核对通过
+        opt 存在变更
+            S->>D: 覆写课程文档并提升版本
+        end
+        S->>D: 提交事务
+        S-->>R: 经桥返回课程、版本和变更数
+    end

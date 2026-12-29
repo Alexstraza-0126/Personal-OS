@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "饮食表单" as p1
+participant "今日明细" as p2
+participant "今日建议" as p3
+p0 -> p1: 记录不含热量的食物
+p1 -> p2: 读取同日记录
+p2 -> p3: 返回记录数与热量
+p3 -> p0: 已记录并可核对热量
+@enduml

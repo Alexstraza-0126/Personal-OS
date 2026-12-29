@@ -16,3 +16,4 @@
 # /modules/preferences/ preferences 负责人待分配
 # /modules/suggestions/ suggestions 负责人待分配
 # /modules/tasks/ tasks 负责人待分配
+# Dashboard 和审核工具由集成负责人协调，确认后配置 /tooling/review/ 和 /desktop/run-tests.cjs。

@@ -32,3 +32,90 @@ void test('dates, rest intervals and last-set annotations do not introduce anoth
     assert.throws(() => localTrainingLog(raw), /拆行/);
   }
 });
+
+// Render the real component callbacks with an isolated in-memory draft and controllable saves.
+function panelFixture(workout, ports) {
+  const ts = require('typescript');
+  const source = require('node:fs').readFileSync(path.resolve(__dirname, '../modules/fitness/health-panel.tsx'), 'utf8');
+  const state = [];
+  let cursor = 0;
+  const hooks = {
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
+      return [state[index], value => { state[index] = value; }];
+    },
+    useRef(value) { const index = cursor++; return state[index] ??= { current: value }; },
+    useEffect(fn) { fn(); },
+    useLayoutEffect(fn) { fn(); },
+  };
+  const ui = { Button: 'button', Input: 'input', Textarea: 'textarea' };
+  const jsx = (type, props) => ({ type, props });
+  const moduleAt = name => load(path.resolve(__dirname, '../modules/fitness', name + '.ts'));
+  const cache = { value: null };
+  const scope = { exports: {}, window: { addEventListener() {} }, crypto, require(name) {
+    if (name === 'react') return hooks;
+    if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+    if (name === './workout-draft') return {
+      readWorkoutDraft: () => ({ draft: workout, baseline: '' }),
+      clearWorkoutDraft: () => { cache.value = null; },
+      writeWorkoutDraft: draft => { cache.value = draft; },
+    };
+    if (name.startsWith('.') && !['./workout-history', './workout-record-editor'].includes(name)) return moduleAt(name);
+    return ui;
+  } };
+  require('node:vm').runInNewContext(ts.transpileModule(source, { compilerOptions: {
+    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+  } }).outputText, scope);
+  const input = { workouts: [workout], health: moduleAt('./health').defaultHealth, now: new Date('2026-12-22T18:00:00+08:00'),
+    blocks: [], meals: [], base: { calories: 1800, protein: 90, carbs: 180, fat: 60 }, profile: { eligible: false } };
+  function render() {
+    cursor = 0;
+    const nodes = [];
+    function collect(element) {
+      if (Array.isArray(element)) return element.forEach(collect);
+      if (!element?.props) return;
+      nodes.push(element);
+      collect(element.props.children);
+    }
+    collect(scope.exports.HealthPanel({ input, initialWorkoutId: workout.id, ...ports }));
+    return {
+      button: label => nodes.find(node => node.type === 'button' && [node.props.children].flat().includes(label))?.props,
+      raw: nodes.find(node => node.type === 'textarea' && node.props.placeholder)?.props,
+      inputs: nodes.filter(node => node.type === 'input').map(node => node.props),
+      selects: nodes.filter(node => node.type === 'select').map(node => node.props),
+    };
+  }
+  return { render, cache };
+}
+
+
+async function withTrainingStore(t) {
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'training-roundtrip-'));
+  const { PersonalOsStore } = require('./personal-os-store.cjs');
+  const db = new PersonalOsStore(path.join(dir, 'training.sqlite'));
+  t.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const open = () => db.open(path.join(dir, 'missing.json'), { workouts: [], events: [] });
+  await open();
+  return { db, reopen: async () => { db.close(); await open(); return db.readState().workouts; } };
+}
+
+void test('two segments for one action remain in order in preview, confirmation and the reopened plan', async t => {
+  const { db, reopen } = await withTrainingStore(t);
+  const rawLog = '卧推60kg 3×8，卧推40kg 2×6';
+  const plan = { id: 'a', title: '练习', date: '2026-12-22', startTime: '10:00', duration: 45,
+    status: 'planned', completed: false, exerciseEntries: [], rawLog };
+  const preview = localTrainingLog(rawLog);
+  assert.equal(preview.length, 1);
+  assert.deepEqual(Array.from(preview[0].sets, x => x.weight), [60, 60, 60, 40, 40]);
+  const { render } = panelFixture(plan, { onSave: item => { db.savePatch({ workouts: [item] }); return true; } });
+  render().button('解析记录').onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  await render().button('确认应用到训练').onClick();
+  assert.equal(db.readState().workouts[0].exerciseEntries[0].sets.length, 5);
+  assert.deepEqual((await reopen())[0].exerciseEntries[0].sets.map(x => x.weight), [60,60,60,40,40]);
+  for (const raw of ['卧推60kg，俯卧撑（自重）3×8', '卧推60kg 3×8，划船（RPE9）', '卧推60kg 3×8,划船(RPE9)']) {
+    assert.throws(() => localTrainingLog(raw), /拆行/);
+  }
+});
