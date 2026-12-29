@@ -476,3 +476,18 @@ void test('spoken midnight starts on the next date and keeps the end in the same
     assert.equal(result.status, 'clarification', result.reply);
   }
 });
+
+void test('a contradictory evening end cannot expand a spoken midnight window', async () => {
+  for (const range of ['今晚十二点到晚上一点', '明晚十二点到晚上两点']) {
+    for (const text of ['帮我安排' + range + '复习两小时', '查看' + range + '的空闲时间']) {
+      const result = await runPlanningAgent(text, options());
+      assert.equal(result.status, 'clarification', result.reply);
+      assert.equal('input' in result, false);
+    }
+  }
+  const result = proposal(await runPlanningAgent('帮我安排明天凌晨三点到六点复习两小时', options()));
+  assert.deepEqual(result.dialogue.dailyWindow, { startTime: '03:00', endTime: '06:00' });
+  const query = await runPlanningAgent('查看明天凌晨三点到六点的空闲时间', options());
+  assert.equal(query.status, 'query');
+  assert.match(query.reply, /03:00–06:00/);
+});

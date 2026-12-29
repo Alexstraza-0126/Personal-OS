@@ -261,7 +261,10 @@ export function updatePlanningDialogue(
       let endTime = rangeEnd ? parsed.endTime : '00:00';
       const dawnEnd = dawn && explicitEnd?.matched.time && !/^(?:早上|早晨|上午|中午|下午|傍晚|晚上)/.test(explicitEnd.matched.time);
       if (dawnEnd) endTime = explicitEnd?.startTime?.replace(/^12:/, '00:');
-      if (!endTime || (dawnEnd && endTime >= '06:00')
+      // A repeated evening label must not reinterpret a dawn end as early afternoon.
+      const conflictingEnd = dawn && /^(?:晚上|傍晚)/.test(explicitEnd?.matched.time ?? '')
+        && (!endTime || endTime < '17:00');
+      if (!endTime || conflictingEnd || (dawnEnd && (startTime >= '06:00' || endTime > '06:00'))
           || ((endTime !== '00:00' || dawnEnd) && endTime <= startTime)
           || (rangeEnd && (!explicitEnd?.matched.time || !rangeEnd[1].startsWith(explicitEnd.matched.time)
             || extraClock.test(rangeEnd[1].slice(explicitEnd.matched.time.length))))

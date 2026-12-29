@@ -1,0 +1,40 @@
+.weekly-review-container {
+  min-width: 0;
+}
+
+.weekly-review {
+  margin-top: 1rem;
+}
+
+.weekly-review-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: .75rem;
+  border: 1px solid var(--color-border);
+  border-radius: .75rem;
+}
+
+.weekly-review table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-review th,
+.weekly-review td {
+  padding: .625rem .875rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.weekly-review tr > :is(:first-child, :nth-child(2)) {
+  text-align: left;
+}
+
+.weekly-review thead {
+  background: var(--color-surface-alt);
+}
+
+.weekly-review tbody tr {
+  border-top: 1px solid var(--color-border);
+}
