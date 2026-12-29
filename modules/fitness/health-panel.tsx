@@ -272,6 +272,10 @@ export function HealthPanel({
       ].slice(-100),
     });
   };
+  const openNewPlan = (next: WorkoutSession, slot?: ReturnType<typeof availableWindows>[number]) => {
+    if (slot) Object.assign(next, slotPrefill(slot, input.health.preferences.duration));
+    open(next);
+  };
   const create = (
     plan?: TrainingRecommendation,
     variant: TrainingMode = mode,
@@ -304,12 +308,7 @@ export function HealthPanel({
         ? { duration: plan.duration, exercises: plan.exercises }
         : undefined,
     };
-    if (slot) {
-      if (draft && JSON.stringify(draft) !== savedDraft.current &&
-          !window.confirm('当前训练有未保存修改，确定放弃并使用所选时间新建计划吗？')) return;
-      Object.assign(next, slotPrefill(slot, input.health.preferences.duration));
-    }
-    open(next);
+    openNewPlan(next, slot);
   };
   const save = async (place: boolean, start = false) => {
     if (!draft) return;
