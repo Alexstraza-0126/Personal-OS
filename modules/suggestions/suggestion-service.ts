@@ -1,3 +1,4 @@
+import { canDeferInvitation } from './snooze-window';
 import { SuggestionError } from './types';
 import type { Suggestion, SuggestionPolicyDecision, SuggestionService, SuggestionServiceOptions,
   SuggestionSnapshot, SuggestionStatus, SuggestionStore, SuggestionWriteOptions } from './types';
@@ -138,6 +139,9 @@ export function createSuggestionService(store: SuggestionStore, options: Suggest
         }
         if (patch.status === 'new') requireAllowed(checkTopicCooldown(snapshot,
           { type: current.type, topicKey: current.topicKey, episodeKey: current.episodeKey }, clock));
+        if (patch.status === 'snoozed' && !canDeferInvitation(current, snapshot.policy, clock)) {
+          throw new SuggestionError('COOLDOWN_ACTIVE', '邀请到期前没有可用的恢复时间，请直接处理或忽略。');
+        }
         if (patch.status === 'snoozed' && (patch.snoozedUntil <= clock || patch.snoozedUntil >= current.expiresAt)) {
           throw new SuggestionError('INVALID_INPUT', '稍后提醒时间必须在当前时间之后、建议到期之前');
         }

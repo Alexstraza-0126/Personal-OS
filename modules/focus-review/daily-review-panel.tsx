@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { requestAiJson } from '../../shared/ai-provider/ai-json';
 import type { DailyReviewFacts, DailyReviewRecord } from '@/lib/personal-os-model';
+import { WeeklyReview } from './weekly-review';
+import { dailyReviewFacts } from './week';
 import { Button } from '@/components/ui/button';
 
 type Facts = DailyReviewFacts;
@@ -26,7 +28,7 @@ export function DailyReviewPanel({ today, desktop, ai }: { today: string; deskto
     setBusy(true);
     setMessage('');
     try {
-      const snapshot = await desktop.previewDailyReview(date);
+      const snapshot = dailyReviewFacts(await desktop.previewDailyReview(date));
       setFacts(null);
       let narrative = `计划时间块 ${snapshot.scheduledBlocks} 项，已标记完成 ${snapshot.completedBlocks} 项；有记录的专注时长 ${Math.floor(snapshot.focusSeconds / 60)} 分钟。`;
       if (snapshot.missingExecutionData) narrative += ` ${snapshot.missingExecutionData} 项已标记完成的日程缺少执行记录，不能据此推断实际投入。`;
@@ -57,6 +59,7 @@ export function DailyReviewPanel({ today, desktop, ai }: { today: string; deskto
     }} /></label></div>
     <Button onClick={() => void generate()} disabled={!desktop || busy || !date}>{busy ? '正在生成…' : !date ? '请选择复盘日期' : date === today ? '生成今日复盘' : `生成 ${date} 复盘`}</Button>
     {!desktop && <p>桌面版启用 SQLite 后可生成复盘。</p>}
+    {desktop && <WeeklyReview key={date} date={date} read={desktop.previewDailyReview} />}
     {message && <output>{message}</output>}
     {facts?.date === date && <h3>{facts.date} 的统计</h3>}
     {facts?.date === date && <div className="daily-review-stats"><div><b>{facts.scheduledBlocks}</b><span>计划时间块</span></div><div><b>{facts.completedBlocks}</b><span>标记完成</span></div><div><b>{Math.floor(facts.focusSeconds / 60)}</b><span>已记录专注分钟</span></div><div><b>{facts.missingExecutionData}</b><span>缺少执行记录</span></div></div>}

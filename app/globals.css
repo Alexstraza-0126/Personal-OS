@@ -828,6 +828,9 @@ button svg { flex-shrink: 0; }
 .quest-dialog > [data-slot='dialog-footer'] { flex-direction: row; flex-wrap: wrap; }
 .quest-board-toolbar, .quest-actions, .quest-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-shrink: 0; }
 .quest-board-toolbar { justify-content: space-between; font-size: 12px; }
+.quest-search { min-inline-size: 0; }
+.quest-search :is(input, select) { min-width: 0; max-width: 100%; flex: 1 1 9rem; padding: 8px; border: 1px solid var(--color-input-border); background: var(--color-input-bg); border-radius: 8px; }
+.quest-search :is(input, select, button):focus-visible { outline: 2px solid var(--color-primary-text); outline-offset: 2px; }
 .quest-filters button { padding: 6px 10px; border-radius: 8px; font-size: 12px; }
 .quest-filters button[aria-pressed=true] { background: var(--color-selected); color: var(--color-primary-text); }
 .quest-list { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; flex-shrink: 0; }
