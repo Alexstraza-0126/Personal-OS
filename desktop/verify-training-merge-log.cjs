@@ -4,7 +4,7 @@ const path = require('node:path');
 const { load } = require('../tooling/module-dev/load-test-module.cjs');
 const { mergeLog } = load(path.resolve(__dirname, '../modules/fitness/merge-log.ts'));
 const { exercise } = load(path.resolve(__dirname, '../modules/fitness/health.ts'));
-test('keep, append and replace are distinct and overflows never mutate the source', () => {
+void test('keep, append and replace are distinct and overflows never mutate the source', () => {
   const original = { ...exercise('卧推'), sets: Array(3).fill({ weight: 60, reps: 8 }) };
   const log = { exercise: '卧推', sets: [{ weight: 40, reps: 6 }] };
   assert.equal(mergeLog([original], [log], {})[0], original);
@@ -71,7 +71,7 @@ function panelFixture(workout, ports) {
   return { render, cache };
 }
 
-test('ambiguous rows require a target ID, do not reuse an earlier selection and cannot cancel a pending save', async () => {
+void test('ambiguous rows require a target ID, do not reuse an earlier selection and cannot cancel a pending save', async () => {
   const first = exercise('卧推', 0);
   const second = { ...exercise('卧推', 1), sets: [{ weight: 60, reps: 8 }] };
   const plan = { id: 'a', title: '训练', date: '2026-12-22', startTime: '10:00', duration: 45,
