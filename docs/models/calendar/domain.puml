@@ -1,0 +1,76 @@
+@startuml
+title 课程、个人日程与假期的读写边界
+hide empty members
+skinparam classAttributeIconSize 0
+
+class CalendarSnapshot <<readonly>> {
+  revision : number
+}
+class Course {
+  id : string
+  code : string
+  name : string
+  semesterStart : string [0..1]
+  day : number
+  activeWeeks : number[]
+  time : string
+}
+class CalendarEvent {
+  id : string
+  title : string
+  week : number
+  day : number
+  row : number
+  date : string [0..1]
+  endDate : string [0..1]
+  taskId : string [0..1]
+  completed : boolean [0..1]
+}
+class HolidayAnnotation {
+  id : string
+  date : string
+  endDate : string
+  courseIds : string[]
+  status : active
+}
+class CourseReview {
+  id : string
+  courseId : string
+  date : string
+  summary : string
+}
+class ImportRequest {
+  strategy : add / merge / update
+  config : ImportConfig
+}
+class ImportRow {
+  id : string
+  selected : boolean
+  updateTargetId : string
+  weeksText : string
+  source : ImportSource
+}
+class ImportPreview {
+  expectedRevision : number
+  fingerprint : string
+  valid : boolean
+  conflicts : ImportConflict[]
+}
+class PersonalOsStore {
+  previewCourseImport(request)
+  applyCourseImport(input, acceptConflicts)
+  updateCourseMetadata(request)
+  replaceBlocks(blocks, syncTraining)
+  applyProposal(id, now, selectedIndices, overlapConfirmation)
+}
+CalendarSnapshot "1" o-- "0..*" Course : courses
+CalendarSnapshot "1" o-- "0..*" CalendarEvent : events
+CalendarSnapshot "1" o-- "0..*" HolidayAnnotation : annotations
+HolidayAnnotation ..> Course : 按日期与可选课程范围匹配
+CourseReview "0..*" --> "0..1" Course : courseId
+PersonalOsStore ..> CalendarEvent : 归一为日程块
+PersonalOsStore ..> ImportPreview : 预览及提交时重算
+PersonalOsStore ..> Course : 写课程文档
+ImportPreview "1" *-- "1" ImportRequest : request
+ImportRequest "1" *-- "0..300" ImportRow : rows
+@enduml

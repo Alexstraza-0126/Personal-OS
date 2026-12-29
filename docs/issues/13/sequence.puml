@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "导出入口" as p1
+participant "显示时钟" as p2
+participant "保存端" as p3
+p0 -> p1: 选择导出或备份
+p1 -> p2: 按当前瞬间取得北京时间
+p2 -> p1: 日期和时刻
+p1 -> p3: 传入默认名称和原始内容
+@enduml

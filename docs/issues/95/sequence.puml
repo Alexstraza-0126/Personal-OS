@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+participant "首页" as p0
+participant "每日健康" as p1
+participant "计划选择器" as p2
+participant "训练摘要" as p3
+p0 -> p1: 传入当天训练和当前时间
+p1 -> p2: 筛选尚未结束的计划
+p3 -> p2: 复用相同规则
+p2 -> p0: 显示当前或下一计划
+@enduml

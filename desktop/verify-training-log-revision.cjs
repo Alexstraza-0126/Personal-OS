@@ -105,3 +105,39 @@ test('a pending log request can be superseded without reviving the old preview',
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(render().button('确认应用到训练'), undefined);
 });
+
+async function withTrainingStore(t) {
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'training-roundtrip-'));
+  const { PersonalOsStore } = require('./personal-os-store.cjs');
+  const db = new PersonalOsStore(path.join(dir, 'training.sqlite'));
+  t.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const open = () => db.open(path.join(dir, 'missing.json'), { workouts: [], events: [] });
+  await open();
+  return { db, reopen: async () => { db.close(); await open(); return db.readState().workouts; } };
+}
+
+void test('a delayed result locks edits and stale plan writes cannot revert a completed workout after reopen', async t => {
+  const { db, reopen } = await withTrainingStore(t);
+  const mod = name => load(path.resolve(__dirname, '../modules/fitness', name + '.ts'));
+  const { prepareTraining } = mod('schedule');
+  const { saveWorkoutRecord } = mod('workout-records');
+  const plan = { id: 'a', title: '原训练', date: '2026-12-22', startTime: '10:00', duration: 45,
+    completed: false, status: 'planned', exercises: '', exerciseEntries: [], rawLog: '' };
+  db.savePatch({ workouts: [plan] });
+  const gate = Promise.withResolvers();
+  const { render } = panelFixture(plan, { onRecordSave: async value => {
+    await gate.promise;
+     db.savePatch({ workouts: saveWorkoutRecord([plan], value, new Date('2027-01-02T00:00:00Z')) });
+  } });
+  render().button('保存训练结果与反馈').onClick();
+  assert.equal(render().inputs.find(input => input.value === '原训练').disabled, true);
+  gate.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  const rows = db.readState().workouts;
+  assert.equal(rows[0].status, 'completed');
+  assert.throws(() => prepareTraining({ ...plan, title: '旧草稿改名' }, false, rows, [], mod('health').defaultHealth, [], () => ({}), () => 'event'), /实绩/);
+  const [saved] = await reopen();
+  assert.equal(saved.status, 'completed');
+  assert.equal(saved.actualDuration, 45);
+});

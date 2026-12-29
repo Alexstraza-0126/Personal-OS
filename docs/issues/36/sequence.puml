@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "导入预览" as p1
+participant "匹配器" as p2
+p0 -> p1: 录入同名 SCI1 与 SCI2
+p1 -> p2: 按来源、课次或节次寻找候选
+p2 -> p1: 报告不一致的课程代码
+p1 -> p0: 要求核对并重新预览
+@enduml

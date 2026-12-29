@@ -1,0 +1,63 @@
+@startuml
+title 个人工具 · 命令与快照
+skinparam classAttributeIconSize 0
+hide empty methods
+class ToolsModel {
+  ready : boolean
+  snapshot : ToolsSnapshot or null
+  send(command, basis)
+  refresh()
+}
+interface ToolsPort {
+  read() : Promise<ToolsSnapshot>
+  execute(request) : Promise<ToolsResult>
+  subscribe(listener)
+}
+class ToolsRequest {
+  commandId : string
+  generation : string
+  revisions : 按键选择的基线
+  command : ToolsCommand
+}
+class ToolsResult <<union>> {
+  ok : boolean
+  snapshot : 成功分支
+  error : 失败分支
+}
+class ToolsError {
+  code : string
+  message : string
+  requestId : string
+  retryAction : edit / refresh / verify / retry
+}
+class ToolsSnapshot {
+  generation : string
+  seq : number
+  ownedKeys : ToolsKey[]
+  revisions : 各键版本
+}
+class ToolsValues {
+  milestones : ImportantDate[]
+  picker : PickerList[]
+}
+class ImportantDate {
+  id : string
+  title : string
+  date : string
+  note : string
+  annual : boolean
+}
+class PickerList {
+  id : string
+  title : string
+  options : string[]
+}
+ToolsModel ..> ToolsPort : 注入
+ToolsPort ..> ToolsRequest
+ToolsPort ..> ToolsResult
+ToolsResult --> "0..1" ToolsError : 失败
+ToolsResult --> "0..1" ToolsSnapshot : 成功
+ToolsSnapshot "1" *-- "1" ToolsValues : values
+ToolsValues "1" *-- "0..500" ImportantDate
+ToolsValues "1" *-- "0..200" PickerList
+@enduml

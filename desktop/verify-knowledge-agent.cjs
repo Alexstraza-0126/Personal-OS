@@ -78,6 +78,15 @@ void test('overview → batched catalog and search → evidence context → vali
   assert.ok(fixture.progress.includes('核对引用来源'));
 });
 
+void test('catalog marks a truncated list without changing count or complete replies', async () => {
+  const list = async (total, token) => (await mock([
+    invoke(call('c', 'knowledge_catalog', { course: '物理', limit: 5 })), answer(token),
+  ], () => ({ data: { total, searchable: total, documents: Array.from({ length: 5 }, (_, i) => ({ title: '讲义' + i })) }, evidence: [] })).run()).text;
+  assert.match(await list(24, '@catalog'), /匹配到24份资料。[\s\S]*当前展示 5 份/);
+  assert.doesNotMatch(await list(5, '@catalog'), /当前展示|缩小范围/);
+  assert.equal(await list(24, '@count'), '匹配到24份资料。');
+});
+
 void test('a direct answer uses only the overview; no mandatory search', async () => {
   const fixture = mock([answer('资料库中有一份资料。')]);
   fixture.options.question = '这里有多少资料？';
@@ -96,6 +105,17 @@ void test('a single library needs no selection; empty and unparsed content have 
     accessRevision, data: request.name === 'knowledge_catalog' ? { total: 2, searchable: 0 } : { count: 0 }, evidence: [],
   });
   assert.match((await unparsed.run()).text, /先解析资料/);
+});
+
+void test('invalid search is not a zero-hit search and corrected parameters can recover', async () => {
+  const invalid = invoke(search('bad', 'C 语言'));
+  const failed = mock([invalid, answer('无结果')]);
+  assert.match((await failed.run()).text, /参数无效，未完成正文检索/);
+  assert.equal(failed.calls.length, 1);
+  const empty = mock([invalid, invoke(search('ok')), answer('无结果')], () => ({ data: { count: 0 }, evidence: [] }));
+  assert.match((await empty.run()).text, /没有找到匹配的原文/);
+  const recovered = mock([invalid, invoke(search('ok')), answer('分析。[E1]', 'E1')]);
+  assert.equal((await recovered.run()).citations.length, 1);
 });
 
 void test('invalid names, extra fields, invented anchors and parameters never reach the bridge', async () => {
