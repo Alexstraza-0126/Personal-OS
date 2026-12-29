@@ -19,3 +19,12 @@ test('portion punctuation does not cross into adjacent food names', () => {
   assert.equal(estimate('鸡蛋 2 个，米饭：200 克').calories, 372);
   assert.equal(estimate('鸡蛋 米饭200克').calories, 302);
 });
+
+void test('weights and inline aliases remain scoped to the current item', () => {
+  for (const [sample, calories] of [
+    ['米饭净重200克', 232], ['牛奶净含量500ml', 305], ['鸡胸肉（熟重200克）', 266],
+    ['米饭约为200克', 232], ['鸡蛋（水煮蛋）1个', 70], ['水煮蛋 (鸡蛋) 2个', 140],
+    ['鸡蛋1个，水煮蛋1个', 140], ['鸡蛋（水煮蛋1个）', 140], ['鸡蛋(米饭200克)', 302],
+    ['米饭净重200克牛奶净含量500ml', 537], ['米饭大约为 200 克', 232],
+  ]) assert.equal(estimate(sample).calories, calories, sample);
+});

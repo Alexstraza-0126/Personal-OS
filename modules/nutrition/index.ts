@@ -26,17 +26,32 @@ const foodReference = [
 const foodsByName = new Map(foodReference.flatMap(food => food.names.map(name => [name, food] as const)));
 const foodNames = Array.from(foodsByName.keys()).sort((a, b) => b.length - a.length);
 
-export function estimateFromFoodReference(text: string): NutritionEstimate | null {
+function scanFood(text: string) {
   const normalized = text.toLowerCase();
   const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
-  let matches = 0;
+  const defaults: string[] = [], unknown: string[] = [];
+  const collect = (value: string) => unknown.push(...value.split(/[、,，;；\n]+/).map(part => part.trim()).filter(Boolean));
+  let cursor = 0;
   const hits = Array.from(normalized.matchAll(new RegExp(foodNames.join('|'), 'g')));
   for (let index = 0; index < hits.length; index++) {
     const hit = hits[index];
+    collect(text.slice(cursor, hit.index));
     const name = hit[0];
     const food = foodsByName.get(name)!;
-    const tail = normalized.slice(hit.index + name.length, hits[index + 1]?.index);
-    const amountMatch = tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:大?约|为|共)?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml|个|杯|盒|碗|份)?/);
+    let end = hit.index + name.length;
+    // Only a bare parenthesized synonym describes this food. A quantity or
+    // separator inside the parentheses starts a separate contribution.
+    const alias = hits[index + 1];
+    if (alias && foodsByName.get(alias[0]) === food && /^\s*[（(]\s*$/.test(normalized.slice(end, alias.index))) {
+      const aliasEnd = alias.index + alias[0].length;
+      const closing = normalized.slice(aliasEnd).match(/^\s*[）)]/);
+      if (closing) {
+        end = aliasEnd + closing[0].length;
+        index++;
+      }
+    }
+    const tail = normalized.slice(end, hits[index + 1]?.index);
+    const amountMatch = tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:(?:净含量|净重|熟重|生重|重量|总重|共计?)\s*)?(?:大?约\s*)?为?\s*(?:[：:]\s*)?(\d+(?:\.\d+)?)\s*(克|g|毫升|ml|个|杯|盒|碗|份)?(?:\s*[)）])?/);
     const amount = amountMatch ? Number(amountMatch[1]) : food.defaultAmount;
     const unit = amountMatch?.[2]?.toLowerCase();
     const massUnit = ['克', 'g', '毫升', 'ml'].includes(unit ?? '');
@@ -45,10 +60,22 @@ export function estimateFromFoodReference(text: string): NutritionEstimate | nul
     total.protein += food.value.protein * scale;
     total.carbs += food.value.carbs * scale;
     total.fat += food.value.fat * scale;
-    matches += 1;
+    if (!amountMatch) defaults.push(`${name}默认 ${food.defaultAmount}${food.countUnits ? '份' : '克'}`);
+    cursor = end + (amountMatch?.[0].length ?? 0);
   }
-  if (!matches) return null;
-  return { calories: Math.round(total.calories), protein: Math.round(total.protein * 10) / 10, carbs: Math.round(total.carbs * 10) / 10, fat: Math.round(total.fat * 10) / 10 };
+  collect(text.slice(cursor));
+  const estimate = !hits.length ? null : { calories: Math.round(total.calories), protein: Math.round(total.protein * 10) / 10, carbs: Math.round(total.carbs * 10) / 10, fat: Math.round(total.fat * 10) / 10 };
+  return { estimate, defaults, unknown };
+}
+
+export function estimateFromFoodReference(text: string): NutritionEstimate | null {
+  return scanFood(text).estimate;
+}
+
+export function describeLocalEstimate(text: string) {
+  const { estimate, unknown, defaults } = scanFood(text);
+  const status = !estimate ? '未识别任何食物，请手填' : unknown.length ? '仅部分识别' : '全部识别';
+  return [status, ...unknown.map(value => `${value}未识别`), ...defaults].join(' · ');
 }
 
 export function parseNutritionEstimate(raw: string): NutritionEstimate {
