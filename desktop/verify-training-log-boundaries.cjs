@@ -15,3 +15,20 @@ test('do not borrow sets or RPE across a second movement', () => {
   assert.equal(entries[1].sets[0].rpe, 9);
   assert.equal(localTrainingLog('卧推60公斤三组，8、8、7，最后一组RPE 9')[0].sets[2].rpe, 9);
 });
+
+test('dates, rest intervals and last-set annotations do not introduce another exercise', () => {
+  const last = localTrainingLog('卧推60kg 3×8，最后RPE 9');
+  assert.equal(last[0].sets.length, 3);
+  assert.equal(last[0].sets[0].rpe, undefined);
+  assert.equal(last[0].sets[1].rpe, undefined);
+  assert.equal(last[0].sets[2].rpe, 9);
+  for (const raw of ['今天，卧推60kg 3×8', '卧推60kg 3×8，休息90秒', '卧推60kg 3×8，状态很好']) {
+    const entries = localTrainingLog(raw);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].exercise, '卧推');
+    assert.equal(entries[0].sets.length, 3);
+  }
+  for (const raw of ['卧推60kg，划船3×8', '卧推60kg 3×8，划船2×6', '卧推60kg，划船8、8、7', '卧推60kg 3×8，划船最后RPE9']) {
+    assert.throws(() => localTrainingLog(raw), /拆行/);
+  }
+});

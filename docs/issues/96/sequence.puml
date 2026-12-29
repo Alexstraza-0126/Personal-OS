@@ -6,7 +6,8 @@ participant "训练表单" as p1
 participant "本地解析器" as p2
 participant "组次校验器" as p3
 p0 -> p1: 填入多动作原文
-p1 -> p2: 按动作拆分
+p1 -> p2: 去掉日期前缀，按动作拆分
+p2 -> p2: 区分附注与可能串用的组次或强度
 p2 -> p3: 分别检查重量组次和 RPE
 p2 -> p1: 完整预览或保留原文提示
 @enduml

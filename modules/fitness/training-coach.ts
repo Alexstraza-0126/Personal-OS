@@ -105,7 +105,7 @@ export function parseTrainingLog(
   });
 }
 export function localTrainingLog(raw: string) {
-  const segments = raw.trim().split(/[，,；;。\n、]+(?=\s*[^\d，,；;。\n、]+?\s*\d+(?:\.\d+)?\s*(?:kg|公斤|千克))/i);
+  const segments = raw.trim().replace(/^今天\s*[，,]\s*/, '').split(/[，,；;。\n、]+(?=\s*[^\d，,；;。\n、]+?\s*\d+(?:\.\d+)?\s*(?:kg|公斤|千克))/i);
   if (segments.length > HEALTH_RULES.training.maxExercises) throw new Error('动作数量过多，请拆行核对');
   try {
     return segments.flatMap(parseSingleExercise);
@@ -124,8 +124,10 @@ function parseSingleExercise(raw: string) {
   if (!match) throw new Error('请手动填写动作和每组数据，原文已保留');
   // A second named activity without a mass must never supply sets or RPE.
   const tail = raw.slice(match[0].length);
-  const ambiguous = tail.replace(/最后一?组|都完成了|大概|RPE|每组|次数|完成|共|做了|次|组|一|二|三|四|五|六|七|八/gi, '');
-  if (/[\p{Script=Han}a-wyz]/iu.test(ambiguous)) throw new Error('请将多个动作拆行核对，原文已保留');
+  const details = tail.replace(/最后(?:一?组)?|末组|[一二三四五六七八]组|都完成了|大概|每组|次数|完成|共|做了|次|组/gi, '');
+  // Only unknown words before a set count, rep list or effort can redirect those measurements.
+  const otherMovement = /[\p{Script=Han}a-z](?:\s*[，,、:：]?\s*)(?=\d+\s*(?:[×x*]|[、,，/]\s*\d)|RPE\s*\d)/iu;
+  if (otherMovement.test(details)) throw new Error('请将多个动作拆行核对，原文已保留');
   const repeated = raw.match(/(\d+)\s*[×x*]\s*(\d+)/i);
   const listed = raw.match(/\d+(?:\s*[、,，/]\s*\d+)+/);
   const count = raw.match(/([一二三四五六七八1-8])\s*组/);
