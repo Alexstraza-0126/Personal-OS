@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "建议中心" as p1
+participant "建议服务" as p2
+participant "存储" as p3
+p0 -> p1: 查看容量及到期条数
+p1 -> p1: 说明清理前备份和不可撤销的范围
+p1 -> p0: 说明永久删除范围并请求确认
+p1 -> p2: 传入截止、版本与确认
+p2 -> p3: 事务内按相同规则复算并验证
+p3 -> p1: 返回最新占用
+@enduml

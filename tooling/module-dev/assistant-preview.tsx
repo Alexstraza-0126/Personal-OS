@@ -54,6 +54,7 @@ export function SuggestionsPreview() {
     return {
       getSnapshot: async () => ({ ok: true, snapshot: experience.getSnapshot() }),
       checkSuggestions: async options => ({ ok: true, ...await check.check(options) }),
+      archive: async (...args) => ({ ok: true, snapshot: experience.archive(...args) }),
       refresh: async options => ({ ok: true, snapshot: experience.refresh(options) }),
       updatePolicy: async (...args) => ({ ok: true, snapshot: experience.updatePolicy(...args) }),
       ignore: async (...args) => ({ ok: true, snapshot: experience.ignore(...args) }),

@@ -2,6 +2,8 @@
 import { canDeferInvitation } from './snooze-window';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { archivePreview } from './archive';
+import { MAX_SUGGESTIONS, MAX_SUGGESTION_LEDGER } from './suggestion-validation';
 import { ProactiveSettings } from './ProactiveSettings';
 import { createProactiveClient } from './experience/experience-client';
 import { displaySuggestionStatus, selectSuggestions, suggestionStatusLabels, suggestionTypeLabels, proactiveTime } from './experience/experience-presentation';
@@ -39,6 +41,9 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
     finally { lock.current = false; setBusy(false); }
   }
   const now = new Date().toISOString(), items = snapshot ? selectSuggestions(snapshot, history, now, paused) : [];
+  const preview = snapshot && archivePreview(snapshot, now);
+  const expired = snapshot && preview ? snapshot.suggestions.length - preview.suggestions.length : 0;
+  const reclaimable = snapshot && preview ? snapshot.ledger.length - preview.ledger.length : 0;
   return <section className="suggestion-center" aria-label={settingsOnly ? '主动辅助管理' : '主动建议中心'} aria-busy={busy}>
     <header><div><h2>{settingsOnly ? '主动辅助授权' : '主动建议'}</h2><p>{settingsOnly ? '所有开关由你控制。' : '查看值得关注的事项，由你决定是否开始规划。'}</p></div>
       <div className="proactive-actions">{!settingsOnly && <Button variant="outline" size="sm" disabled={!client || busy || !snapshot} onClick={() => client && void run(async () => {
@@ -56,6 +61,14 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
       if (client) void run(() => client.updatePolicy(patch, options(snapshot)), disabling ? '主动辅助已关闭，记录已保留。' : '授权设置已保存。');
     }} /> : <>
       {!snapshot.policy.enabled && <p className="proactive-empty">主动辅助已关闭。可在设置中分别开启总开关与所需场景，已有记录仍可查看。</p>}
+      <details><summary>容量 · 正文 {snapshot.suggestions.length}/{MAX_SUGGESTIONS} · 去重记录 {snapshot.ledger.length}/{MAX_SUGGESTION_LEDGER}</summary>
+        <p>可清理到期正文 {expired} 条，已结束且冷却满 30 天的标准去重记录 {reclaimable} 条。其余去重记录保留。暂无空间时请稍后重新载入。</p>
+        {client?.archive && <Button variant="outline" size="sm" disabled={busy || !(expired || reclaimable)} onClick={() => {
+          if (window.confirm(`永久清理 ${expired} 条到期正文和 ${reclaimable} 条去重记录？清理前请先完成本地备份。清理后无法撤销，退回旧版也不能恢复已删除的记录。`)) {
+            void run(() => client.archive!(now, options(snapshot)), '清理完成，可重新检查最新建议。');
+          }
+        }}>清理到期记录</Button>}
+      </details>
       {!canStart && <p className="proactive-muted">请先处理输入框中的草稿或已有方案；数据保存完成后，才能开始处理建议。</p>}
       <div className="proactive-tabs" aria-label="建议筛选"><button type="button" aria-pressed={!history} onClick={() => { setHistory(false); setDetail(null); }}>待处理</button><button type="button" aria-pressed={history} onClick={() => { setHistory(true); setDetail(null); }}>已处理与保留记录</button></div>
       {!items.length && <p className="proactive-empty">{history ? '暂无已处理或保留记录。' : '暂无待处理建议。这里不会自动生成或推送建议。'}</p>}

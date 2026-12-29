@@ -99,6 +99,7 @@ function handleProactive(name, command) {
 }
 handleProactive('snapshot', service => service.getSnapshot());
 handleProactive('check', (_service, options) => proactiveCheck.check(options));
+handleProactive('archive', (service, cutoff, options) => service.archive(cutoff, options));
 handleProactive('refresh', (service, options) => service.refresh(options));
 handleProactive('policy', (service, input, options) => service.updatePolicy(input, options));
 handleProactive('ignore', (service, id, options) => service.ignore(id, options));

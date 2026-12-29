@@ -2,7 +2,7 @@
 
 [运行时模型](README.md) · [桥接源码](../../../desktop/preload.cjs) · [主进程装配](../../../desktop/main.cjs)
 
-按 preload 中声明的方向统计，共 124 个 invoke 和 4 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
+按 preload 中声明的方向统计，共 125 个 invoke 和 4 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
 
 ## 从渲染器发起的调用
 
@@ -30,6 +30,7 @@
 | qishi:knowledge | analyze-file, document-profile, analyzer-info, knowledge-courses, set-profile-override, set-profile-overrides, clear-profile-override, analyze-unanalyzed | 资料画像与课程匹配 |
 | qishi:knowledge | detect-assignment-sections, redetect-assignment-sections, assignment-page-candidates, assignment-sections, validate-section, review-assignment-section, assignment-citation, open-assignment-section | 作业区域与复核 |
 | qishi:proactive | snapshot, check, refresh, policy, ignore, snooze, prepare | [主动建议](../suggestions/README.md) |
+| qishi:proactive | archive | 用户先按截止时间预览可清理的过期记录和去重项，确认后主进程核对版本与截止时间再原子清理，保留仍处冷却期或周期不明的去重项。 |
 | qishi:memory | snapshot, create, update, delete, disable, enabled | [偏好记忆](../preferences/README.md) |
 | qishi:agent:memory | context | 规划使用的偏好投影 |
 | qishi:ai-config | save, clear | 模型配置 |

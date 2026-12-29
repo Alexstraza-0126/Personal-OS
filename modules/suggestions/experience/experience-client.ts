@@ -7,6 +7,9 @@ async function response(result: Promise<ProactiveResponse>) {
 }
 export function createProactiveClient(api: ProactiveDesktopApi) {
   return Object.freeze({
+    archive: api.archive
+      ? (...args: Parameters<NonNullable<ProactiveDesktopApi['archive']>>) => response(api.archive!(...args))
+      : undefined,
     getSnapshot: () => response(api.getSnapshot()), refresh: (...args: Parameters<ProactiveDesktopApi['refresh']>) => response(api.refresh(...args)),
     checkSuggestions: (...args: Parameters<ProactiveDesktopApi['checkSuggestions']>) => response(api.checkSuggestions(...args)),
     updatePolicy: (...args: Parameters<ProactiveDesktopApi['updatePolicy']>) => response(api.updatePolicy(...args)),

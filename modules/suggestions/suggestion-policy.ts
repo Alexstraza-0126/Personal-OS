@@ -1,3 +1,4 @@
+import { closedCycle } from './archive';
 import type { SuggestionKey, SuggestionPolicy, SuggestionPolicyDecision, SuggestionSnapshot } from './types';
 import { suggestionKeyToken, validateSuggestionKey, validateSuggestionPolicy, validateSuggestionSnapshot,
   validateSuggestionTimestamp } from './suggestion-validation';
@@ -27,6 +28,6 @@ export function evaluateSuggestionPolicy(value: SuggestionSnapshot, key: Suggest
   if (!enabled.allowed) return enabled;
   const clock = validateSuggestionTimestamp(now);
   if (snapshot.lastMutationAt !== null && clock < snapshot.lastMutationAt) return Object.freeze({ allowed: false, reason: 'clock_rollback' });
-  if (snapshot.ledger.some(entry => suggestionKeyToken(entry) === suggestionKeyToken(target))) return Object.freeze({ allowed: false, reason: 'duplicate' });
+  if (closedCycle(target, clock) || snapshot.ledger.some(entry => suggestionKeyToken(entry) === suggestionKeyToken(target))) return Object.freeze({ allowed: false, reason: 'duplicate' });
   return checkTopicCooldown(snapshot, target, clock);
 }

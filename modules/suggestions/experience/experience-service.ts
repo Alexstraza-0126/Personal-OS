@@ -63,6 +63,7 @@ export function createProactiveExperience(service: SuggestionService, readFacts:
         throw new SuggestionError('COOLDOWN_ACTIVE', '邀请到期前没有可用的恢复时间，请直接处理或忽略。');
       service.updateSuggestionStatus(id, { status: 'snoozed', snoozedUntil: until }, options); return service.getSnapshot();
     },
+    archive: service.archive,
     refresh: (options: SuggestionUserWriteOptions) => {
       let snapshot = current(options); const clock = validateSuggestionTimestamp(now());
       service.expireSuggestions({ expectedVersion: version(snapshot) }); snapshot = service.getSnapshot();

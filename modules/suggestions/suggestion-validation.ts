@@ -5,6 +5,7 @@ import type { CreateSuggestionInput, DailyPlanningSuggestionDetails, Suggestion,
 
 export const MAX_SUGGESTIONS = 200;
 export const MAX_SUGGESTION_LEDGER = 1000;
+export const MAX_COOLDOWN_MINUTES = 43200;
 export const DEFAULT_COOLDOWN_MINUTES = 1440;
 const types: readonly SuggestionType[] = ['task_risk', 'daily_planning', 'goal_review'];
 const statuses: readonly SuggestionStatus[] = ['new', 'dismissed', 'snoozed', 'accepted', 'expired'];
@@ -66,7 +67,7 @@ export function defaultSuggestionPolicy(): SuggestionPolicy {
     cooldownMinutes: DEFAULT_COOLDOWN_MINUTES });
 }
 function cooldown(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 43200) invalid('冷却时间必须是 0–43200 的整数分钟');
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > MAX_COOLDOWN_MINUTES) invalid('冷却时间必须是 0–43200 的整数分钟');
   return value;
 }
 export function validateSuggestionPolicy(value: unknown): SuggestionPolicy {
