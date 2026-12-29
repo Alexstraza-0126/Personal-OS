@@ -1,6 +1,7 @@
 'use client';
 import { useFolderScan } from './useFolderScan';
 
+import { folderLabel } from './folder-label';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { KnowledgeDesktopApi, KnowledgeFilePage, KnowledgeFolder } from '../contracts/knowledge-types';
@@ -105,7 +106,7 @@ function KnowledgeAdvancedSettings({ api, taskActions }: { api?: KnowledgeDeskto
         const result = await api.analyzeUnanalyzed({ limit: 20 }); return `本批加入 ${result.queued} 个文件，尚有 ${result.remaining} 个未分析资料。${result.errors.join('；')}`;
       })}>分析未分析资料（最多20）</Button>
       <label htmlFor={`${searchId}-analysis-folder`}>分析目录</label><select id={`${searchId}-analysis-folder`} value={analysisFolderId} onChange={event => setAnalysisFolderId(event.target.value)}>
-        <option value="">请选择目录</option>{folders.filter(folder => folder.enabled).map(folder => <option key={folder.id} value={folder.id}>{folderName(folder.path)}</option>)}
+        <option value="">请选择目录</option>{folders.filter(folder => folder.enabled).map(folder => <option key={folder.id} value={folder.id}>{folderLabel(folder, folders)}</option>)}
       </select>
       <Button size="sm" variant="outline" disabled={busy || !analyzer.configured || !analysisFolderId} onClick={() => void run(async () => {
         const result = await api.analyzeUnanalyzed({ folderId: analysisFolderId, limit: 20 }); return `当前目录本批加入 ${result.queued} 个文件，尚有 ${result.remaining} 个未分析资料。${result.errors.join('；')}`;

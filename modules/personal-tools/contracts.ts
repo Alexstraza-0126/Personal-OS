@@ -50,7 +50,7 @@ export type ToolsModel = {
 };
 export type CountdownTask = Readonly<{ id: string; title: string; status: string; dueAt?: string | null; priority?: string; courseName?: string; project?: string; scheduledEventId?: string; knowledgeSource?: Readonly<{ courseName: string | null }> }>;
 export type CountdownEvent = Readonly<{ id: string; title: string; date?: string; startTime?: string; week?: number; day?: number; completed?: boolean; taskId?: string; important?: boolean }>;
-export type CountdownItem = Readonly<{ key: string; id: string; kind: 'task' | 'event' | 'milestone'; title: string; date: string; days: number; source: string; high: boolean }>;
+export type CountdownItem = Readonly<{ key: string; id: string; kind: 'task' | 'event' | 'milestone'; title: string; date: string; time?: string; days: number; source: string; high: boolean }>;
 
 export type ImportantDatesSnapshot = Readonly<{
   tasks: readonly CountdownTask[];

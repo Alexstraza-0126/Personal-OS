@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "正文检索" as p1
+participant "查询线程" as p2
+participant "SQLite" as p3
+p0 -> p1: 输入多个词
+p1 -> p2: 执行同页交集
+p2 -> p3: 读取未覆盖词的窗口
+p2 -> p1: 返回分段位置及引用
+p0 -> p1: 展开并核对各段
+@enduml

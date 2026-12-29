@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "偏好表单" as p1
+participant "编辑基线" as p2
+participant "偏好端口" as p3
+p0 -> p1: 修改时段并请求载入
+p1 -> p2: 比较填写值
+p1 -> p0: 确认是否放弃修改
+p0 -> p1: 确认
+p1 -> p3: 读取新快照
+p3 -> p1: 成功替换或失败保留
+@enduml
