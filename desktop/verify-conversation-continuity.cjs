@@ -257,10 +257,14 @@ test('F: later and alternative candidates exclude old placement while retaining 
   assert.equal(alternate.dialogue.dueAt, first.dialogue.dueAt);
 });
 
+const focusPreference = minutes => minutes === null ? null : {
+  minutes, basis: { generation: 'memory_gen', revision: 3, preferenceId: 'focus_id' },
+};
+
 test('after an infeasible window only an unchanged focus choice can be reused', async () => {
   let focus = 45, workload = null, reads = 0;
   const opts = options({ askForMissingDuration: true,
-    readFocusMinutes: async () => { reads++; return focus; },
+    readFocusPreference: async () => { reads++; return focusPreference(focus); },
     readContext: async () => data({ tasks: { tasks: [{ ...task, estimatedMinutes: workload, remainingMinutes: workload }] } }) });
   const first = await runPlanningAgent('帮我安排明天09:00-09:30光电子作业', opts);
   assert.equal(first.status, 'clarification', first.reply);
@@ -293,7 +297,7 @@ test('after an infeasible window only an unchanged focus choice can be reused', 
 
 test('focus duration is opt-in, checked again and never displaces a workload', async () => {
   let minutes = 45;
-  const opts = options({ askForMissingDuration: true, readFocusMinutes: async () => minutes,
+  const opts = options({ askForMissingDuration: true, readFocusPreference: async () => focusPreference(minutes),
     readContext: async () => data({ tasks: { tasks: [{ ...task, estimatedMinutes: null, remainingMinutes: null }] } }) });
   const first = await runPlanningAgent('帮我安排明天光电子作业', opts);
   assert.equal(first.status, 'clarification');

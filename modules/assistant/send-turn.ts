@@ -10,7 +10,7 @@ import { queryHomeworkTasks, taskDuplicates, resolveTaskReference, queryTasks, r
 import { normalizeTaskDraft } from '../tasks/domain.mjs';
 import { assertCurrentPlanningResponse } from './planning-response-guard';
 import { taskOperations, refersToCurrentTask } from './planning/task-intent';
-import { type PlanningServiceResult } from './planning/service/types';
+import { type PlanningServiceResult, type PlanningServiceOptions } from './planning/service/types';
 import { invalidatePlanningDraft } from './planning/service/planning-dialogue';
 import { runPlanningAgent } from './planning';
 import { ConversationResponseError } from '../../shared/ai-provider/conversation-response';
@@ -89,7 +89,7 @@ export type TurnPorts = {
   showNotice: (message: string) => void;
   getAgentContext: (now: () => string) => AgentContextReader | null;
   requestJson: (prompt: string, system: string, signal: AbortSignal) => Promise<string>;
-  readFocusMinutes?: () => Promise<number | null>;
+  readFocusPreference?: PlanningServiceOptions['readFocusPreference'];
   readDetail: () => Promise<'concise' | 'standard' | 'detailed'>;
   refreshAgenda: (revision: number | null, generation: number) => Promise<void>;
   desktop?: Pick<NonNullable<Window['qishiDesktop']>, 'getPlanningMemoryContext' | 'rejectPlanProposal'>;
@@ -129,7 +129,7 @@ export async function sendAssistantTurn({
   proposalLock, draftQueue, pendingProposalId, setBatchActions, setPendingProposalId,
   setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
   showNotice,
-  getAgentContext, requestJson, desktop, readFocusMinutes, readDetail, refreshAgenda,
+  getAgentContext, requestJson, desktop, readFocusPreference, readDetail, refreshAgenda,
 }: TurnPorts, preset?: string) {
 
     const edit = knowledgeTurn?.edit;
@@ -392,7 +392,7 @@ export async function sendAssistantTurn({
         now: agentClock, selectedTaskIds: capturedTaskId.current && refersToCurrentTask(text) ? [capturedTaskId.current] : aiSchedulingTaskId ? [aiSchedulingTaskId] : [],
         dialogue: capturedTaskId.current && refersToCurrentTask(text) ? null : planningDialogue.current,
         hasPendingProposal: batchActions.length > 0,
-        responseDetail, readFocusMinutes,
+        responseDetail, readFocusPreference,
         readMemoryContext: desktop?.getPlanningMemoryContext,
         readContext: async (query: Parameters<NonNullable<typeof readAgentContext>>[0]) => {
           await saveQueue.current;

@@ -29,7 +29,7 @@ export type PlanningServiceOptions = Readonly<{
   selectedTaskIds?: readonly string[];
   hasPendingProposal?: boolean;
   askForMissingDuration?: boolean;
-  readFocusMinutes?: () => Promise<number | null>;
+  readFocusPreference?: () => Promise<import('./planning-dialogue').FocusPreference | null>;
   /** Present only for conversational UI callers; strict one-shot callers retain their contract. */
   dialogue?: PlanningDialogue | null;
   responseDetail?: ResponseDetail;

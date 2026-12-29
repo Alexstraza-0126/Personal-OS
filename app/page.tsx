@@ -2,10 +2,11 @@
 'use client';
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type SubmitEvent } from 'react';
-import { compareMaterialNames, matchesMaterialName, sortMaterials, type MaterialSort } from '@/modules/knowledge';
+import { compareMaterialNames, matchesMaterialName, sortMaterials, visibleMaterials, type MaterialSort } from '@/modules/knowledge';
 import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
 import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
+import { resolveSearchShortcutAction } from './shortcut-guard';
 import { registeredPlanningFacts } from '@/application/module-registry';
 import { sendAssistantTurn } from '@/modules/assistant';
 import { ButlerPanel, useButler, handleComposerKey, ChatLog, KnowledgeControls, KnowledgeQuestion, AnswerSources, type KnowledgeSession } from '@/modules/assistant/renderer';
@@ -181,7 +182,7 @@ declare global {
       previewCourseMetadata: (rules: CourseMetadataRules) => Promise<CourseMetadataResult<CourseMetadataPreview>>;
       updateCourseMetadata: (request: CourseMetadataPreview) => Promise<CourseMetadataResult<{ courses: Course[]; calendarRevision: number }>>;
       createPlanProposal: (actions: AiScheduleAction[], taskId?: string | null, expectedRevision?: number, basis?: AgentProposalBasis, newTask?:TaskDraft|null) => Promise<PlanProposalRecord>;
-      listPlanProposals: () => Promise<PlanProposalRecord[]>;
+      listPlanProposals: () => Promise<Array<PlanProposalRecord & { memoryReplanRequired?: boolean }>>;
       updatePlanProposal: (id: string, actions: AiScheduleAction[]) => Promise<PlanProposalRecord>;
       rejectPlanProposal: (id: string) => Promise<{ ok: boolean }>;
       previewPlanProposal: (id: string, indices?: number[]) => Promise<ProposalOverlapPreview>;
@@ -439,7 +440,7 @@ export default function Home() {
   const activeMaterialCourse = sortedMaterialCollections.find((collection) => collection.id === activeMaterialCourseKey) ?? sortedMaterialCollections[0];
   const folderKey = `${activeMaterialCourse?.id || ''}:`;
   const currentFolder = materialFolder.startsWith(folderKey) ? materialFolder.slice(folderKey.length) : '';
-  const activeCourseMaterials = sortMaterials(activeMaterialCourse ? courseMaterials.filter((material) => material.courseId === activeMaterialCourse.id && (material.folder || '') === currentFolder && (matchesMaterialName(activeMaterialCourse.name, materialSearch) || matchesMaterialName(material.name, materialSearch))) : [], materialSort, materialGrouped);
+  const activeCourseMaterials = sortMaterials(activeMaterialCourse ? visibleMaterials(courseMaterials, activeMaterialCourse, currentFolder, materialSearch) : [], materialSort, materialGrouped);
   const visibleCustom = useMemo(() => dailySegments(customEvents, dateForWeekDay(weekNumber, 1), 7), [customEvents, weekNumber]);
   const weekDates = useMemo(() => dayNames.map((label, index) => {
     const date = new Date(`${dateForWeekDay(weekNumber, index + 1)}T00:00:00Z`);
@@ -591,6 +592,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           const pendingPlans = await window.qishiDesktop.listPlanProposals();
           if (active && pendingPlans[0]?.actions.length) {
             setBatchActions(pendingPlans[0].actions);
+            if (pendingPlans[0].memoryReplanRequired) setProposalError('偏好草案依据已变化或无法核验，请放弃该草案后重新规划。');
             setPendingProposalId(pendingPlans[0].id);
             setAiSchedulingTaskId(pendingPlans[0].taskId);
             setProposalTaskDraft(pendingPlans[0].newTask??null);
@@ -771,17 +773,6 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     saveQueue.current = pending.catch(() => {});
     await pending;
   };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setModal('search');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   useEffect(() => {
     const context = (document as unknown as {
@@ -1579,11 +1570,13 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
       showNotice,
       desktop: desktop && { getPlanningMemoryContext: desktop.getPlanningMemoryContext, rejectPlanProposal: desktop.rejectPlanProposal },
-      readFocusMinutes: async () => {
+      readFocusPreference: async () => {
         const memory = await desktop?.memory?.getSnapshot().catch(() => null);
         if (!memory?.ok || !memory.snapshot.enabled) return null;
         const item = memory.snapshot.memories.find(record => record.enabled && record.key === 'preferred_focus_minutes');
-        return item?.category === 'task_preference' ? item.value : null;
+        const { generation, revision } = memory.snapshot;
+        return item?.category === 'task_preference' && generation
+          ? { minutes: item.value, basis: { generation, revision, preferenceId: item.id } } : null;
       },
       readDetail: async () => {
         const memory = await desktop?.memory?.getSnapshot().catch(() => null);
@@ -1953,6 +1946,24 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     chatDraft: chatInput,
     queues: [saveQueue.current, draftQueue.current],
   }));
+
+  const onSearchShortcutKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+      const action = resolveSearchShortcutAction({
+        modal,
+        locked: devRestart.locked || courseImportLock.current || courseMetadataLock.current || importBusy || backupImportLock.current,
+      });
+      if (action === 'ignore') return;
+      event.preventDefault();
+      if (!event.repeat) setModal(action === 'open' ? 'search' : null);
+    }
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onSearchShortcutKeyDown(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div className={`desktop-frame ${devRestart.enabled ? 'with-dev-tools' : ''}`}>

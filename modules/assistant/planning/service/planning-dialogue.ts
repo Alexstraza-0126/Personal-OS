@@ -8,12 +8,14 @@ import {
   parseQuickDuration,
   DEFAULT_EVENT_DURATION_MINUTES,
 } from '../../../../lib/quick-parse';
+import type { PlanningMemoryBasis } from '../memory/types';
 import type { DateRange } from '../context-types';
 import type { PlanAction } from '../../../../lib/personal-os-model';
 import type { PlanningRequestOptions } from '../request-types';
 import type { TaskDraft } from '../../../tasks/domain.mjs';
 
 /** Session-local requirements and draft references. Never stores confirmation authority or business snapshots. */
+export type FocusPreference = Readonly<{ minutes: number; basis: PlanningMemoryBasis }>;
 export type PlanningDialogue = {
   goal: string;
   selectedTaskIds: string[];
@@ -29,9 +31,9 @@ export type PlanningDialogue = {
   draft: { status: 'candidate' | 'pending' | 'invalid'; proposalId?: string; startAt: string; endAt: string; durationMinutes: number } | null;
   recovery: 'adjust_constraints' | 'refresh_facts' | 'regenerate' | null;
   afterCourse: { id: string | null; title: string | null } | null;
-  offeredFocusMinutes?: number;
+  offeredFocus?: FocusPreference;
   /** A confirmed preference remains conditional on current task facts and settings. */
-  selectedFocusMinutes?: number;
+  selectedFocus?: FocusPreference;
   notBefore: string | null;
   excludedSlots: { startAt: string; endAt: string }[];
 };

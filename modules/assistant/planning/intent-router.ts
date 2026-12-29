@@ -21,7 +21,7 @@ export function routeConversationIntent(input: string, dialogue: PlanningDialogu
       && !/(?:安排|排期|排程|生成.*草案)/.test(text)) return 'query';
   if (/(?:累|压力|焦虑|烦|挫败|不知所措|事情太多|做不完|犹豫|有点忙|最近很忙)/.test(text)
       && !/(?:帮我|请|给我|就|开始).*(?:安排|排期|排程)|(?:安排|排期|排程).*(?:吧|一下)/.test(text)) return 'support';
-  if (dialogue?.offeredFocusMinutes && text === '采用专注时长') return 'revise';
+  if (dialogue?.offeredFocus && text === '采用专注时长') return 'revise';
   if (dialogue && resolveDialogueChoice(text, dialogue)) return 'revise';
   if (dialogue?.pendingQuestion?.options?.some(option => text === option.label || text.replace(/[。！!\s]/g, '') === option.label)
       || dialogue?.pendingQuestion?.options?.length && /^(?:第)?[一二三四五六七八九十\d]+(?:个|项|门)?[。！!\s]*$/.test(text)) return 'revise';
