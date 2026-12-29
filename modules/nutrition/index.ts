@@ -31,7 +31,8 @@ export function estimateFromFoodReference(text: string): NutritionEstimate | nul
   const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
   let matches = 0;
   const hits = Array.from(normalized.matchAll(new RegExp(foodNames.join('|'), 'g')));
-  for (const [index, hit] of hits.entries()) {
+  for (let index = 0; index < hits.length; index++) {
+    const hit = hits[index];
     const name = hit[0];
     const food = foodsByName.get(name)!;
     const tail = normalized.slice(hit.index + name.length, hits[index + 1]?.index);
