@@ -25,3 +25,13 @@ export function sortMaterials<T extends FileEntry>(files: T[], sort: MaterialSor
   });
 }
 export function compareMaterialNames(a: string, b: string) { return collator.compare(a, b); }
+
+export function visibleMaterials<T extends { courseId: string; folder?: string; name: string }>(
+  files: readonly T[], collection: { id: string; name: string }, folder: string, query: string,
+) {
+  const searching = Boolean(query.trim());
+  const byCollection = searching && matchesMaterialName(collection.name, query);
+  return files.filter(file => file.courseId === collection.id && (searching
+    ? byCollection || matchesMaterialName(file.name, query)
+    : (file.folder || '') === folder));
+}

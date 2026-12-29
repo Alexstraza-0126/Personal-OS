@@ -36,19 +36,19 @@ function SearchHit({ hit, api, folderId }: { hit: KnowledgeSearchHit; api: Knowl
     {hit.additional?.map(part => <details key={part.fragment.fragmentId}>
       <summary>展开本页另一处命中 · {part.term}</summary>
       <PageSnippet hit={part} />
-      <KnowledgeCitationSourceButton api={api} source={part.source} />
+      <KnowledgeCitationSourceButton api={api} location={hit.location} source={part.source} />
     </details>)}
     <p className="knowledge-path">上次索引位置：{source?.path ?? hit.path}</p>
     <div className="knowledge-actions"><span>{hit.locationCount} 个已索引位置</span>
       <Button size="sm" variant="outline" disabled={checking} onClick={() => {
         const current = generation.current; setChecking(true); setError('');
-        void api.checkDocumentSource(hit.fileHash, folderId).then(info => { if (current === generation.current) setSource(info); })
+        void api.checkDocumentSource(hit.fileHash, folderId, hit.location).then(info => { if (current === generation.current) setSource(info); })
           .catch(cause => { if (current === generation.current) setError(message(cause)); })
           .finally(() => { if (current === generation.current) setChecking(false); });
       }}>{checking ? '正在检查…' : '检查来源'}</Button>
       {source && <span className={source.status === 'available' ? 'knowledge-source-available' : 'knowledge-parse-error'}>{sourceLabels[source.status]}</span>}
     </div>
-    <KnowledgeCitationSourceButton key={hit.fragment.fragmentId} api={api} source={hit.source} />
+    <KnowledgeCitationSourceButton key={hit.fragment.fragmentId} api={api} location={hit.location} source={hit.source} />
     {error && <p className="knowledge-error" role="alert">{error}</p>}
   </li>;
 }
@@ -56,20 +56,42 @@ export function KnowledgeSearch({ api, folders, revision }: { api: KnowledgeDesk
   const id = useId();
   const [query, setQuery] = useState(''), [category, setCategory] = useState<SearchCategory>('all'), [folderId, setFolderId] = useState('');
   const [request, setRequest] = useState<KnowledgeSearchQuery | null>(null);
-  const [result, setResult] = useState<KnowledgeSearchResult | null>(null), [info, setInfo] = useState<KnowledgeSearchIndexInfo | null>(null);
+  const [answer, setAnswer] = useState<{ request: KnowledgeSearchQuery; result?: KnowledgeSearchResult; error?: string } | null>(null);
+  const [info, setInfo] = useState<KnowledgeSearchIndexInfo | null>(null);
+  const [infoError, setInfoError] = useState('');
+  const [infoBusy, setInfoBusy] = useState(false);
+  const [infoRefresh, setInfoRefresh] = useState(0);
   const [loading, setLoading] = useState(false), [rebuilding, setRebuilding] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [refresh, setRefresh] = useState(0);
+  const result = answer?.request === request ? answer?.result : undefined;
+  const queryError = answer?.request === request ? answer?.error : undefined;
+
   useEffect(() => {
+    if (rebuilding) return;
     let active = true;
+    setInfoBusy(true);
+    setInfoError('');
+    void api.getSearchIndexInfo().then(next => {
+      if (active) setInfo(next);
+    }).catch(cause => {
+      if (active) setInfoError(message(cause));
+    }).finally(() => { if (active) setInfoBusy(false); });
+    return () => { active = false; };
+  }, [api, revision, infoRefresh, rebuilding]);
+
+  useEffect(() => {
+    if (!request) return;
+    let active = true;
+    setLoading(true);
     const timer = setTimeout(() => {
-      setLoading(true); setError('');
-      void Promise.all([api.getSearchIndexInfo(), request ? api.searchDocuments(request) : Promise.resolve(null)])
-        .then(([nextInfo, nextResult]) => {
-          if (!active) return;
-          setInfo(nextInfo); setResult(nextResult);
-          if (request?.offset && nextResult && request.offset >= nextResult.totalPages) setRequest({ ...request, offset: 0 });
-        }).catch(cause => { if (active) { setError(message(cause)); setResult(null); } })
-        .finally(() => { if (active) setLoading(false); });
+      void api.searchDocuments(request).then(next => {
+        if (!active) return;
+        if (request.offset && request.offset >= next.totalPages) {
+          setRequest({ ...request, offset: 0 });
+        } else setAnswer({ request, result: next });
+      }).catch(cause => {
+        if (active) setAnswer({ request, error: message(cause) });
+      }).finally(() => { if (active) setLoading(false); });
     }, 150);
     return () => { active = false; clearTimeout(timer); };
   }, [api, request, revision, refresh]);
@@ -87,16 +109,23 @@ export function KnowledgeSearch({ api, folders, revision }: { api: KnowledgeDesk
       <label htmlFor={`${id}-folder`}>来源目录</label><select id={`${id}-folder`} value={folderId} onChange={event => setFolderId(event.target.value)}>
         <option value="">全部目录</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folderLabel(folder, folders)}{!folder.enabled && '（已暂停）'}</option>)}
       </select>
-      <Button type="submit" size="sm" disabled={loading || rebuilding || (!query.trim() && category === 'all' && !folderId)}>搜索正文</Button>
+      <Button type="submit" size="sm" disabled={rebuilding || (!query.trim() && category === 'all' && !folderId)}>搜索正文</Button>
     </form>
-    <div className="knowledge-actions"><span>{info ? `可检索：${info.parsedFiles} 个文件 · ${info.indexedPages} 页` : '正在读取检索索引…'}</span>
-      <Button size="sm" variant="outline" disabled={loading || rebuilding} onClick={() => setRefresh(value => value + 1)}>刷新检索</Button>
+    <div className="knowledge-actions"><span>{infoBusy ? '正在读取检索索引…' : infoError ? '暂无最新统计' : info ? `可检索：${info.parsedFiles} 个文件 · ${info.indexedPages} 页` : '正在读取检索索引…'}</span>
+      <Button size="sm" variant="outline" disabled={rebuilding} onClick={() => {
+        setInfoRefresh(value => value + 1); setRefresh(value => value + 1);
+      }}>刷新检索</Button>
       <Button size="sm" variant="outline" disabled={loading || rebuilding} onClick={() => {
         setRebuilding(true); setError(''); setNotice('');
         void api.rebuildSearchIndex().then(next => { setInfo(next); setNotice('检索索引已重建，原文件与解析结果保留。'); setRefresh(value => value + 1); })
           .catch(cause => setError(message(cause))).finally(() => setRebuilding(false));
       }}>{rebuilding ? '正在重建…' : '重建检索索引'}</Button>
     </div>
+    {infoError && <p className="knowledge-error" role="alert">索引概览读取失败：{infoError}
+      <Button size="sm" onClick={() => setInfoRefresh(value => value + 1)}>重试概览</Button></p>}
+    {queryError && !loading && <p className="knowledge-error" role="alert">正文查询失败：{queryError}
+      <Button size="sm" onClick={() => setRefresh(value => value + 1)}>重试查询</Button></p>}
+    {loading && !result && <output>正在检索…</output>}
     {notice && <output className="knowledge-notice">{notice}</output>}
     {error && <p className="knowledge-error" role="alert">{error}</p>}
     {result && <><p className="knowledge-search-count">{loading ? '正在检索…' : `找到 ${result.totalPages} 个命中页，来自 ${result.totalFiles} 个文件`}

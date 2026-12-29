@@ -2,7 +2,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type SubmitEvent } from 'react';
-import { compareMaterialNames, matchesMaterialName, sortMaterials, type MaterialSort } from '@/modules/knowledge';
+import { compareMaterialNames, matchesMaterialName, sortMaterials, visibleMaterials, type MaterialSort } from '@/modules/knowledge';
 import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
 import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
@@ -440,7 +440,7 @@ export default function Home() {
   const activeMaterialCourse = sortedMaterialCollections.find((collection) => collection.id === activeMaterialCourseKey) ?? sortedMaterialCollections[0];
   const folderKey = `${activeMaterialCourse?.id || ''}:`;
   const currentFolder = materialFolder.startsWith(folderKey) ? materialFolder.slice(folderKey.length) : '';
-  const activeCourseMaterials = sortMaterials(activeMaterialCourse ? courseMaterials.filter((material) => material.courseId === activeMaterialCourse.id && (material.folder || '') === currentFolder && (matchesMaterialName(activeMaterialCourse.name, materialSearch) || matchesMaterialName(material.name, materialSearch))) : [], materialSort, materialGrouped);
+  const activeCourseMaterials = sortMaterials(activeMaterialCourse ? visibleMaterials(courseMaterials, activeMaterialCourse, currentFolder, materialSearch) : [], materialSort, materialGrouped);
   const visibleCustom = useMemo(() => dailySegments(customEvents, dateForWeekDay(weekNumber, 1), 7), [customEvents, weekNumber]);
   const weekDates = useMemo(() => dayNames.map((label, index) => {
     const date = new Date(`${dateForWeekDay(weekNumber, index + 1)}T00:00:00Z`);
