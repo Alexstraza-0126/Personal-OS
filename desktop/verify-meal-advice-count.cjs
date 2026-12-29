@@ -10,6 +10,7 @@ function dialogMock(options) {
   let cursor = 0;
   const slots = [];
   const hooks = {
+    useLayoutEffect(sync) { sync(); },
     useRef(value) { const key = cursor++; return slots[key] ??= { current: value }; },
     useState(value) {
       const key = cursor++;
