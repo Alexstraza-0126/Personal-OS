@@ -135,16 +135,14 @@ function parseSingleExercise(raw: string) {
   );
   if (!match) throw new Error('请手动填写动作和每组数据，原文已保留');
   // A second named activity without a mass must never supply sets or RPE.
-  const tail = raw.slice(match[0].length);
-  const details = tail.replace(/最后(?:一?组)?|末组|[一二三四五六七八]组|都完成了|大概|每组|次数|完成|共|做了|次|组/gi, '');
-  // Only unknown words before a set count, rep list or effort can redirect those measurements.
-  const otherMovement = /[\p{Script=Han}a-z](?:\s*[，,、:：]?\s*)(?=\d+\s*(?:[×x*]|[、,，/]\s*\d)|RPE\s*\d)/iu;
-  // Qualifiers can hide a second name, e.g. 俯卧撑（自重）3×8 or 划船（RPE9）.
-  const unwrapped = details.replace(/[（(][^()（）]*[)）]/g, item => /RPE\s*\d/i.test(item) ? item.slice(1, -1) : '');
-  if (otherMovement.test(details) || otherMovement.test(unwrapped)) throw new Error('请将多个动作拆行核对，原文已保留');
-  const repeated = raw.match(/(\d+)\s*[×x*]\s*(\d+)/i);
-  const listed = raw.match(/\d+(?:\s*[、,，/]\s*\d+)+/);
-  const count = raw.match(/([一二三四五六七八1-8])\s*组/);
+  // Inspect and consume the same measurements, including those inside parentheses.
+  const measurements = raw.slice(match[0].length).replace(/[（()）]/g, ' ');
+  const details = measurements.replace(/最后(?:一?组)?|末组|[一二三四五六七八]组|都完成了|大概|每组|次数|完成|共|做了|次|组/gi, ' ');
+  const otherMovement = /[\p{Script=Han}a-z]\s*[，,、:：]?\s*(?=\d+\s*(?:[×x*]|[、,，/]\s*\d)|RPE\s*\d)/iu;
+  if (otherMovement.test(details)) throw new Error('请将多个动作拆行核对，原文已保留');
+  const repeated = measurements.match(/(\d+)\s*[×x*]\s*(\d+)/i);
+  const listed = measurements.match(/\d+(?:\s*[、,，/]\s*\d+)+/);
+  const count = measurements.match(/([一二三四五六七八1-8])\s*组/);
   if (
     repeated &&
     (Number(repeated[1]) < 1 ||
@@ -165,7 +163,7 @@ function parseSingleExercise(raw: string) {
           : Number(count[1])))
   )
     throw new Error('次数不完整，请手动填写，原文已保留');
-  const rpe = raw.match(/RPE\s*(\d+(?:\.\d+)?)/i);
+  const rpe = measurements.match(/RPE\s*(\d+(?:\.\d+)?)/i);
   return parseTrainingLog(
     JSON.stringify({
       exercise: match[1].trim(),

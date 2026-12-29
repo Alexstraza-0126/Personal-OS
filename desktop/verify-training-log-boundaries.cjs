@@ -119,3 +119,31 @@ void test('two segments for one action remain in order in preview, confirmation 
     assert.throws(() => localTrainingLog(raw), /拆行/);
   }
 });
+
+void test('parenthesized sets and rep lists stay with their own exercise', async t => {
+  const { db, reopen } = await withTrainingStore(t);
+  for (const detail of ['（3×8）', '(8、8、7)', '（自重）(3×8)']) {
+    const rawLog = '卧推60kg，俯卧撑' + detail;
+    assert.throws(() => localTrainingLog(rawLog), /拆行/);
+    const invalid = { id: 'bad', title: '练习', date: '2026-12-22', startTime: '10:00', duration: 45,
+      status: 'planned', completed: false, exerciseEntries: [], rawLog };
+    const { render } = panelFixture(invalid, { onSave: item => { db.savePatch({ workouts: [item] }); return true; } });
+    render().button('解析记录').onClick();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(render().button('确认应用到训练'), undefined);
+    const [saved] = await reopen();
+    assert.equal(saved.rawLog, rawLog);
+    assert.equal(saved.exerciseEntries.length, 0);
+  }
+  const rawLog = '卧推60kg（2×6），划船40kg(8、8、7)';
+  const plan = { id: 'both', title: '练习', date: '2026-12-22', startTime: '10:00', duration: 45,
+    status: 'planned', completed: false, exerciseEntries: [], rawLog };
+  const inspect = entries => Array.from(entries, row => [row.exercise ?? row.name, Array.from(row.sets, set => [set.weight, set.reps])]);
+  const expected = [['卧推', [[60, 6], [60, 6]]], ['划船', [[40, 8], [40, 8], [40, 7]]]];
+  assert.deepEqual(inspect(localTrainingLog(rawLog)), expected);
+  const { render } = panelFixture(plan, { onSave: item => { db.savePatch({ workouts: [item] }); return true; } });
+  render().button('解析记录').onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  await render().button('确认应用到训练').onClick();
+  assert.deepEqual(inspect((await reopen())[0].exerciseEntries), expected);
+});
