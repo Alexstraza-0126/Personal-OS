@@ -50,7 +50,7 @@ export function DailyReviewPanel({ today, desktop, ai }: { today: string; deskto
   };
 
   return <section className="daily-review-panel" aria-label="每日复盘">
-    <div className="daily-review-heading"><div><small>Personal OS · 执行事实</small><h2>每日复盘</h2><p>统计来自已保存的任务、日程和专注记录。缺少执行记录的安排会单独标明。</p></div><label>复盘日期 <input aria-label="复盘日期" type="date" value={date} max={today} disabled={busy} onChange={(event) => {
+    <div className="daily-review-heading"><div><small>persona · 执行事实</small><h2>每日复盘</h2><p>统计来自已保存的任务、日程和专注记录。缺少执行记录的安排会单独标明。</p></div><label>复盘日期 <input aria-label="复盘日期" type="date" value={date} max={today} disabled={busy} onChange={(event) => {
       setDate(event.target.value);
       setFacts(null);
       setMessage('');

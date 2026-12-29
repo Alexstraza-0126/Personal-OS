@@ -1,20 +1,10 @@
-<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100" fill="none">
   <defs>
-    <linearGradient id="bg" x1="70" y1="54" x2="444" y2="466" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#FF8A70"/>
-      <stop offset="1" stop-color="#D94E42"/>
-    </linearGradient>
-    <filter id="shadow" x="80" y="91" width="352" height="346" filterUnits="userSpaceOnUse">
-      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#84291F" flood-opacity="0.3"/>
-    </filter>
+    <linearGradient id="ink" x1=".3" y1="0" x2=".75" y2="1"><stop stop-color="#133c46"/><stop offset="1" stop-color="#051b29"/></linearGradient>
+    <linearGradient id="silk" x1=".3" y1=".9" x2=".69" y2=".1"><stop stop-color="#30ccb9"/><stop offset=".5" stop-color="#71f5dc"/><stop offset="1" stop-color="#e0fff6"/></linearGradient>
+    <linearGradient id="fold" x1=".05" y1=".4" x2="1" y2=".45"><stop stop-color="#077b8b"/><stop offset=".55" stop-color="#2ad8bd"/><stop offset="1" stop-color="#a2fcdf"/></linearGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <g filter="url(#shadow)">
-    <rect x="112" y="111" width="288" height="282" rx="55" fill="white"/>
-    <rect x="112" y="111" width="288" height="86" rx="55" fill="#1E2A2D"/>
-    <rect x="112" y="166" width="288" height="31" fill="#1E2A2D"/>
-    <rect x="176" y="82" width="26" height="70" rx="13" fill="white"/>
-    <rect x="310" y="82" width="26" height="70" rx="13" fill="white"/>
-    <path d="M180 267L230 315L337 220" stroke="#ED6B55" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
-  </g>
+  <rect width="100" height="100" rx="25" fill="url(#ink)"/>
+  <path d="M66 18C84 25 85 51 69 62C61 68 54 68 39 68L42 50H53C66 50 70 36 64 30Z" fill="url(#fold)"/>
+  <path d="M18 85L27 38C30 22 42 15 55 15C68 15 78 22 80 35Q71 25 55 33C49 36 46 41 45 48L42 63C40 76 31 83 18 85Z" fill="url(#silk)"/>
 </svg>

@@ -35,7 +35,7 @@ function board(rows, base, holds) {
   const items = queue(rows.map(row => ({ ...row, files: paths(base, row.headRefOid) })), holds);
   const authors = new Map();
   for (const item of items) if (!item.isDraft) authors.set(item.author, (authors.get(item.author) || 0) + 1);
-  const lines = ['# Personal OS 复审队列', '',
+  const lines = ['# persona 复审队列', '',
     '基线 ' + base + ' · ' + items.length + ' 个开放 PR。重叠为同路径文件数，不代表内容冲突。未知状态须重新核实。','',
     '非草稿数量（含待作者） ' + [...authors].map(([name,n]) => name + ' ' + n).join('、'), '',
     '|队列|PR|提交|作者|风险|影响模块|原因|GitHub 合并状态|重叠 PR（文件数）|',

@@ -6,7 +6,7 @@ const path = require('node:path');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
 
 (async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-personal-os-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-store-'));
   const oldPath = path.join(root, 'qishi-state.json');
   const dbPath = path.join(root, 'qishi-personal-os.sqlite');
   let store;

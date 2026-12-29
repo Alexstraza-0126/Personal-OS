@@ -9,7 +9,7 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 (async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-ui-fixture-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-ui-fixture-'));
   const courses = [
     { id: 'synthetic-slot-36', name: '示例课程28', day: 1, row: 1, span: 1, time: '08:30–10:05', activeWeeks: [6], tone: 'violet', location: '教室A', teacher: '教师', weeks: '第6周', code: 'fixture-1' },
     { id: 'synthetic-slot-37', name: '电介质', day: 1, row: 2, span: 1, time: '10:20–11:55', activeWeeks: [6], tone: 'orange', location: '教室B', teacher: '教师', weeks: '第6周', code: 'fixture-2' },

@@ -10,7 +10,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 async function verify() {
   const output = path.resolve(__dirname, '../work/homework-round/portable');
   fs.mkdirSync(output, { recursive: true });
-  const exe = path.resolve(process.env.QISHI_PORTABLE_EXE || path.join(__dirname, '../release/personal-os-round-20261102/Xike-1.25.0-round-20261102-portable.exe'));
+  const exe = path.resolve(process.env.QISHI_PORTABLE_EXE || path.join(__dirname, `../release/persona-${require('./package.json').version}-portable.exe`));
   assert.ok(fs.existsSync(exe));
   const profile = fs.mkdtempSync(path.join(output, 'fixture-'));
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
@@ -44,6 +44,8 @@ async function verify() {
     const homework = page.getByRole('region', { name: '作业与截止提醒', exact: true });
     await important.getByText('便携验收重要日', { exact: true }).waitFor();
     await homework.getByText(/暂无逾期或未来 7 天内/).waitFor();
+    assert.equal(await page.title(), 'persona');
+    assert.equal(await page.locator('.brand-name').textContent(), 'persona');
     const identity = await page.evaluate(() => ({ url: location.href, diagnostics: !!window.qishiDesktop.devDiagnostics }));
     assert.ok(identity.url.includes('/resources/app.asar/desktop-dist/index.html'));
     assert.ok(!identity.url.includes('win-unpacked')); assert.equal(identity.diagnostics, false);

@@ -27,7 +27,7 @@ export type CharacterPaneProps = Readonly<{
 
 /** The surrounding button relays interaction intent. The sprite consumes snapshots only. */
 export function CharacterPane({ source, ambientEnabled, onEnter, onLeave, onInteract }: CharacterPaneProps) {
-  return <button type="button" className="ai-character-pane character-interaction" aria-label="和汐刻互动"
+  return <button type="button" className="ai-character-pane character-interaction" aria-label="和 persona 互动"
     onPointerEnter={onEnter} onPointerLeave={onLeave} onClick={onInteract}>
     {source && <CharacterPortrait source={source} ambientEnabled={ambientEnabled} />}
   </button>;

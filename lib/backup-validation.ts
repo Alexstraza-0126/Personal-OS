@@ -9,7 +9,7 @@ const integer = (value: unknown, min: number, max: number) => typeof value === '
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 export function validateBackupEntities(value: unknown): asserts value is Row {
-  if (!object(value) || value.schema !== 'qishi.schedule') throw new Error('不是有效的汐刻日程数据');
+  if (!object(value) || value.schema !== 'qishi.schedule') throw new Error('不是有效的 persona 日程数据');
   if (value.version !== undefined && value.version !== 1) throw new Error('不支持该备份版本，请使用兼容版本导出');
   const check = (ok: boolean, at: string) => { if (!ok) throw new Error(`导入未执行：${at} 格式无效，原数据未修改`); };
   const text = (row: Row, key: string, at: string, required = false) => {

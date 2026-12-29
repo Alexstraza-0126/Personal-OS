@@ -118,7 +118,7 @@ require('node:fs').writeFileSync(${JSON.stringify(pidFile)},String(process.pid))
     await page.getByRole('button', { name: '导出诊断摘要', exact: true }).click();
     await page.getByText('诊断摘要已保存到你选择的位置。', { exact: true }).waitFor();
     const exported = fs.readFileSync(exportFile, 'utf8');
-    assert.match(exported, /# Personal OS/); assert.match(exported, /Runtime version: 1.24.0/);
+    assert.match(exported, /# persona/); assert.match(exported, /Runtime version: 1.24.0/);
     assert.ok(exported.includes(`Electron: ${initial.runtime.version}`)); assert.ok(exported.includes(`Renderer Vite session: ${rendererSession}`));
     for (const secret of [fixture, data, 'R.3 保留日程', 'r3-calendar', 'R.3 HMR 保留草稿']) assert.equal(exported.includes(secret), false);
     fs.copyFileSync(exportFile, path.join(output, 'diagnostic-summary.md'));

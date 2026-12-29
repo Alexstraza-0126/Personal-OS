@@ -5,8 +5,8 @@ const main = fs.readFileSync(require.resolve('./main.cjs'), 'utf8');
 const page = fs.readFileSync(require.resolve('../app/page.tsx'), 'utf8');
 const { shanghaiClock } = require('../shared/time/clock.ts');
 const labels = [
-  ...main.matchAll(/`汐刻(?:日程-|\-Personal-OS-)\$\{[^}]+\}\.(?:json|sqlite)`/g),
-  ...page.matchAll(/`汐刻(?:日程|导入前备份)-\$\{[^}]+\}\.json`/g),
+  ...main.matchAll(/`persona-(?:日程|数据库)-\$\{[^}]+\}\.(?:json|sqlite)`/g),
+  ...page.matchAll(/`persona-(?:日程|导入前备份)-\$\{[^}]+\}\.json`/g),
 ];
 assert.equal(labels.length, 4);
 for (const time of ['00:30', '07:59', '08:00', '23:59']) {

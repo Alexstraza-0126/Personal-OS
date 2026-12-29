@@ -1,4 +1,8 @@
-# Personal OS 协作开发版
+# persona
+
+课程、日程、任务与专注记录，在同一处安排。鲸鱼助理可以帮你查找空闲时间、整理资料和拟定计划。
+
+## 协作开发版
 
 Windows x64。支持 Node.js `>=24.21.0 <25`，推荐与 Windows CI 一致的 Node.js 24.21.0 和 pnpm 12.11.2。首次安装需要访问 npm、锁文件指定的 SheetJS 来源和 Electron 发行包。
 
@@ -20,6 +24,12 @@ pnpm desktop:dev
 - `pnpm desktop:renderer` 构建桌面运行资源。之后运行 `node desktop/e2e-course-import.cjs` 生成合成课表并验证导入和重启。运行 `node desktop/e2e-module-preview.cjs` 验证全部预览。模块预览验收占用 5187，请顺序运行。
 - `pnpm desktop:build` 生成 Windows portable 到 release。打包依赖可能需要下载额外工具。开发版标识与发行版分开。
 - [项目现状模型](docs/models/README.md)按 11 个业务模块和宿主组织 Mermaid 与 UML 图，附跨模块提交、IPC 与数据存储说明。
+
+## 品牌与旧数据
+
+产品名统一写作 **persona**。侧栏和应用图标采用深海蓝底色，薄荷绿缎带折成小写 p。修改 [图标源文件](desktop/icon.svg) 后，在安装了 Edge 的 Windows 开发环境运行 `./desktop/create-icon.ps1`，同步生成 Windows PNG 和网页 favicon。打包文件名为 `persona-<版本>-portable.exe`。
+
+已有档案沿用原目录、数据库文件名、浏览器存储键、IPC 及 `qishi.schedule` 兼容格式。新建的兼容备份放在当前档案的 `documents/persona 备份` 下。旧备份留在原目录，可从“导入、导出与备份”中选择原 JSON 文件。仓库地址与应用标识保持不变。
 
 ## 协作
 

@@ -11,7 +11,7 @@ async function verify() {
   const output = path.resolve(__dirname, '../work/semantic-dialogue');
   fs.mkdirSync(output, { recursive: true });
   const profile = fs.mkdtempSync(
-    path.join(live ? require('node:os').tmpdir() : output, 'xike-dialogue-'),
+    path.join(live ? require('node:os').tmpdir() : output, 'persona-dialogue-'),
   );
   if (live && !process.env.QISHI_TEST_MODEL_KEY)
     throw Error('Live dialogue needs a dedicated QISHI_TEST_MODEL_KEY');

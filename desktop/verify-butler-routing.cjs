@@ -178,7 +178,7 @@ void test('denied calls return to the butler with filtered candidates and no arg
   };
   const result = await transfer(input, async (messages, tools) => {
     assert.equal(tools.length, 0);
-    assert.match(messages[0].content, /汐刻管家/);
+    assert.match(messages[0].content, /persona 管家/);
     assert.doesNotMatch(messages[1].content, /不可见/);
     const payload = JSON.parse(messages[1].content);
     assert.equal(payload.type, 'PERMISSION_DENIED');

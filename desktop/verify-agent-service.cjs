@@ -118,7 +118,7 @@ test('Task-only desktop reader never calls loadState or fabricates empty Task ar
 });
 
 async function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xike-agent-service-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-agent-service-'));
   const stores = [], handlers = new Map();
   class TrackedStore extends PersonalOsStore { constructor(...args) { super(...args); stores.push(this); } }
   const electron = { app: { getPath: () => root, requestSingleInstanceLock: () => false, quit() {} },

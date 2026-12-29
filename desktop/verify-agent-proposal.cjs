@@ -256,7 +256,7 @@ test('adapter input renders as confirmable in the unchanged PlanProposalCards', 
 
 test('isolated store creates pending draft only; existing explicit confirmation saves and links the Task', async (t) => {
   const { PersonalOsStore } = require('./personal-os-store.cjs');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xike-agent-proposal-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-agent-proposal-'));
   const store = new PersonalOsStore(path.join(root, 'test.sqlite'));
   t.after(() => {
     store.close();

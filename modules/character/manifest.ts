@@ -3,7 +3,7 @@ import type { CharacterPaneProps } from './renderer';
 
 const assistantPane = {
   id: 'character.assistant-pane',
-  title: '汐刻角色',
+  title: 'persona 角色',
   load: async () => ({ default: (await import('./renderer')).CharacterPane }),
 } satisfies RendererContribution<CharacterPaneProps>;
 

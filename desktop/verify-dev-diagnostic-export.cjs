@@ -49,7 +49,7 @@ async function verify() {
 
   const destination = path.join(fixture, 'summary.md'); let dialogCalls = 0, paused = false, fail = false, cancel = false;
   const exporter = createDiagnosticExporter({ getSnapshot: () => snapshot, paused: () => paused, run: callback => callback(),
-    showSaveDialog: async (owner, options) => { assert.equal(owner, 'owned-window'); assert.equal(options.defaultPath, 'Personal-OS-diagnostics.md'); dialogCalls++; return { canceled: cancel, filePath: destination }; },
+    showSaveDialog: async (owner, options) => { assert.equal(owner, 'owned-window'); assert.equal(options.defaultPath, 'persona-diagnostics.md'); dialogCalls++; return { canceled: cancel, filePath: destination }; },
     writeFile: async (...args) => { if (fail) throw new Error(privatePath); await fs.promises.writeFile(...args); },
   });
   assert.deepEqual(await exporter('owned-window', input), { status: 'saved' });

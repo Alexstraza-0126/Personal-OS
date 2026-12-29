@@ -12,7 +12,7 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
 async function verify() {
   const output = path.resolve(__dirname, '../work/conversation-continuity');
   await fs.mkdir(output, { recursive: true });
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-continuity-ui-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-continuity-ui-'));
   const stores = [], handlers = new Map(), errors = [], counts = {}, checks = [];
   let browser, server, memoryEnabled = true, detail = 'detailed', providerMode = 'normal', failSave = false, lastMessages;
   const at = '2030-01-01T10:00:00+08:00';

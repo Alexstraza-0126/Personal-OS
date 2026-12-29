@@ -42,7 +42,7 @@ export function bridgeCharacterEvent(event: PersonalOsCharacterEvent): Character
     case 'AiScheduleSaved': return { type: 'business_completed' };
     default: {
       const unexpected: never = event;
-      throw new TypeError(`Unknown Personal OS character event: ${String(unexpected)}`);
+      throw new TypeError(`Unknown persona character event: ${String(unexpected)}`);
     }
   }
 }

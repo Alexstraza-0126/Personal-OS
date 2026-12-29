@@ -1,5 +1,5 @@
 @startuml
-title Personal OS 协作版 · 桌面部署
+title persona 协作版 · 桌面部署
 skinparam componentStyle rectangle
 node "桌面工作区" {
   node "Electron 窗口" {

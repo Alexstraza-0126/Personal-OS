@@ -1,4 +1,4 @@
-# Personal OS 现状模型
+# persona 现状模型
 
 以 [main · 7b807e2](https://github.com/Alexstraza-0126/Personal-OS/tree/7b807e257333ad41195b988accc89b93cb01bd84) 的协作开发版为基线。覆盖 [注册表](../../application/module-registry.ts) 中的全部 11 个业务模块、Dashboard 宿主、进程边界、跨域写入和持久化。不包含未合并的规划或功能提案。
 

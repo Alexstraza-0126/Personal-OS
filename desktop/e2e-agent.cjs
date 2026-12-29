@@ -9,7 +9,7 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 (async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-agent-ui-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-agent-ui-'));
   const stores = [], handlers = new Map(), errors = [], counts = {};
   let holdModels, releaseModels;
   let holdChat, releaseChat;
@@ -81,7 +81,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       await page.locator('.character-sprite--idle').waitFor();
     };
 
-    const character = page.getByRole('button', { name: '和汐刻互动', exact: true });
+    const character = page.getByRole('button', { name: '和 persona 互动', exact: true });
     const stage = page.locator('.character-motion-stage');
     const motion = page.locator('.character-motion-layer--current .character-motion');
     const settleMotion = async () => {
