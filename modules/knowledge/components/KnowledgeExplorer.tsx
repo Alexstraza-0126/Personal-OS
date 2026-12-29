@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type {
   KnowledgeDesktopApi,
@@ -51,7 +51,6 @@ export function KnowledgeExplorer({
   taskActions?: AssignmentTaskActions;
 }) {
   const [folders, setFolders] = useState<KnowledgeFolder[]>([]),
-    [directories, setDirectories] = useState<ExplorerNode[]>([]),
     [courses, setCourses] = useState<KnowledgeCourse[]>([]);
   const [folderId, setFolderId] = useState(''),
     [directoryKey, setDirectoryKey] = useState('');
@@ -66,7 +65,16 @@ export function KnowledgeExplorer({
   const [sort, setSort] = useState<ExplorerQuery['sort']>('name'),
     [direction, setDirection] = useState<'asc' | 'desc'>('asc'),
     [offset, setOffset] = useState(0);
-  const [storedResult, setResult] = useState<ExplorerResult | null>(null),
+  const request = useMemo(() => ({
+    folderId: virtual ? '' : folderId, directoryKey, query, category, course,
+    sourceKey, sort, direction, limit: 25, offset,
+  }), [api, folderId, virtual, directoryKey, query, category, course, sourceKey, sort, direction, offset]);
+  const [browseError, setBrowseError] = useState('');
+  const [snapshot, setSnapshot] = useState<{
+    request: typeof request; directories: ExplorerNode[]; result: ExplorerResult;
+  } | null>(null);
+  const directories = snapshot?.request === request ? snapshot.directories : [];
+  const
     [selected, setSelected] = useState<KnowledgeFile | null>(null),
     [selectedKey, setSelectedKey] = useState('');
   const [detailRequest, setDetailRequest] = useState(0),
@@ -87,7 +95,7 @@ export function KnowledgeExplorer({
       ? (directories.find((node) => node.key === directoryKey) ??
         directories.find((node) => node.parentKey === ''))
       : undefined;
-  const result = folderId ? storedResult : null;
+  const result = folderId && snapshot?.request === request ? snapshot.result : null;
   const selectedEntry = result?.entries.find(
     (entry) => entry.key === selectedKey && entry.folderId === selectedFolderId,
   );
@@ -117,51 +125,27 @@ export function KnowledgeExplorer({
   useEffect(() => {
     if (!api || !folderId) return;
     let active = true;
+    setLoading(true);
+    setBrowseError('');
     const timer = setTimeout(() => {
-      setLoading(true);
       void Promise.all([
         api.listExplorerDirectories(folderId),
-        api.browseExplorer({
-          folderId: virtual ? '' : folderId,
-          directoryKey,
-          query,
-          category,
-          course,
-          sourceKey,
-          sort,
-          direction,
-          limit: 25,
-          offset,
-        }),
-      ])
-        .then(([nodes, next]) => {
-          if (active) {
-            setDirectories(nodes);
-            setResult(next);
-            if (offset && offset >= next.total) setOffset(0);
-          }
-        })
-        .catch((cause) => active && setError(errorText(cause)))
-        .finally(() => active && setLoading(false));
+        api.browseExplorer(request),
+      ]).then(([nodes, next]) => {
+        if (!active) return;
+        setSnapshot({ request, directories: nodes, result: next });
+        if (offset && offset >= next.total) setOffset(0);
+      }).catch(cause => {
+        if (!active) return;
+        setSnapshot(null);
+        setBrowseError(errorText(cause));
+      }).finally(() => active && setLoading(false));
     }, 150);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [
-    api,
-    folderId,
-    directoryKey,
-    query,
-    category,
-    course,
-    sourceKey,
-    virtual,
-    sort,
-    direction,
-    offset,
-    revision,
-  ]);
+  }, [api, folderId, offset, request, revision]);
   useEffect(() => {
     if (!api || !folderId || !selectedKey) return;
     let active = true;
@@ -321,6 +305,10 @@ export function KnowledgeExplorer({
         <span>扫描全部子文件夹 · 识别在本机完成 · 不自动调用 AI</span>
       </div>
       {notice && <output className="knowledge-notice">{notice}</output>}
+      {browseError && folderId && <div role="alert" className="knowledge-error">
+        目录加载失败：{browseError}
+        <Button size="sm" onClick={() => setRevision(value => value + 1)}>重试加载目录</Button>
+      </div>}
       {error && (
         <p ref={errorRef} role="alert" className="knowledge-error">
           {error}

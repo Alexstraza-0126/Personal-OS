@@ -1,0 +1,31 @@
+sequenceDiagram
+    actor U as 用户
+    participant D as 饮食对话框
+    participant E as 估算函数和请求端口
+    participant H as 宿主
+    participant A as Agenda 与个人库
+    U->>D: 填写日期、餐次和食物
+    opt 点击估算
+        alt 有模型端口
+            D->>E: 请求估算并解析 JSON
+            opt 请求或解析失败
+                E->>E: 查本地食物表
+            end
+        else 无端口
+            D->>E: 查本地食物表
+        end
+        E-->>D: 估算值或未识别
+        D-->>U: 预填数值并标记来源，允许手改
+    end
+    U->>D: 确认记录
+    D->>D: 补算缺省热量并构造新 ID
+    D->>H: commit 传入完整 meals
+    H->>A: nutrition 命令与基线
+    alt 明确拒绝
+        A-->>H: 冲突或格式错误
+        H-->>D: 保留表单并显示原因
+    else 提交成功
+        A-->>H: 新指纹和版本
+        H->>H: setMeals，重算今日摄入
+        H-->>D: 确认后清空本餐输入
+    end

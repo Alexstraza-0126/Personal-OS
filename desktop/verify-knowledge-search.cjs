@@ -44,6 +44,20 @@ async function fixture(run, extra = {}) {
   finally { await manager.close(); assert.equal(path.dirname(path.resolve(root)), workspace); fs.rmSync(root, { recursive: true, force: true }); }
 }
 
+void test('distant terms retain independent Unicode offsets and citations', () => fixture(async ctx => {
+  const page = '起始词' + '星🌙'.repeat(200) + '\n' + '结尾词 相邻词';
+  await ctx.add(page);
+  const result = await ctx.search('起始词 结尾词 相邻词');
+  assert.equal(result.totalPages, 1);
+  const [hit] = result.hits;
+  assert.equal(hit.additional.length, 1);
+  const [extra] = hit.additional;
+  assert.equal(extra.highlights.length, 2);
+  assert.notEqual(extra.fragment.fragmentId, hit.fragment.fragmentId);
+  assert.equal(extra.snippet, Array.from(page).slice(344).join(''));
+  assert.equal((await ctx.search('相邻词 结尾词')).hits[0].additional, undefined);
+}));
+
 void test('Chinese trigrams, two-character fallback, English substrings and same-page AND preserve page provenance', () => fixture(async ctx => {
   const file = await ctx.add('半导体材料的能带理论。 Semiconductor physics.\f半导体器件与模拟电路。');
   const full = await ctx.search('半导体'); assert.equal(full.totalPages, 2); assert.equal(full.totalFiles, 1);
@@ -75,6 +89,45 @@ void test('manual category overrides latest completed AI suggestion; unknown dif
   await ctx.manager.setFileCategory(file.hash, 'unknown'); assert.equal((await ctx.search('', { category: 'unknown' })).totalFiles, 1);
   await ctx.manager.clearFileCategory(file.hash); assert.equal((await ctx.search('半导体')).hits[0].category, 'notes');
 }));
+
+void test('course-scoped duplicate hits, checks and citations stay on the matching copy', () => fixture(async ctx => {
+  await ctx.manager.listKnowledgeCourses();
+  const file = await ctx.add('同一份实验讲义', '化学.txt');
+  const expected = path.join(ctx.source, '光学.txt');
+  fs.writeFileSync(expected, '同一份实验讲义');
+  const root = await ctx.manager.addFolder(ctx.source);
+  await ctx.manager.scanFolder(root.id);
+  const other = path.join(ctx.root, 'other');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, '化学.txt'), '同一份实验讲义');
+  const second = await ctx.manager.addFolder(other);
+  await ctx.manager.scanFolder(second.id);
+  for (const query of ['实验讲义', '实验', '']) {
+    const result = await ctx.search(query, { courseName: '光学', folderId: root.id });
+    assert.equal(result.totalPages, 1);
+    assert.equal(result.hits[0].path, expected);
+    assert.equal(result.hits[0].filename, '光学.txt');
+    assert.equal(result.hits[0].locationCount, 1);
+  }
+  assert.equal((await ctx.search('实验', { courseName: '光学', folderId: second.id })).totalPages, 0);
+  const chemistry = await ctx.search('实验', { courseName: '化学' });
+  assert.equal(chemistry.totalPages, 1);
+  assert.equal(chemistry.hits[0].locationCount, 2);
+  const [hit] = (await ctx.search('实验', { courseName: '光学' })).hits;
+  assert.equal(hit.path, expected);
+  assert.equal((await ctx.manager.checkDocumentSource(file.hash, '', hit.location)).path, expected);
+  const citation = await ctx.manager.createCitation(hit.source);
+  assert.equal((await ctx.manager.resolveCitation(citation, hit.location)).file.path, expected);
+  assert.equal((await ctx.manager.resolveCitation(citation, { ...hit.location, key: 'unknown' })).valid, false);
+  fs.unlinkSync(expected);
+  assert.equal((await ctx.manager.resolveCitation(citation, hit.location)).valid, false);
+  assert.equal((await ctx.manager.checkDocumentSource(file.hash, '', hit.location)).status, 'missing');
+  assert.equal((await ctx.manager.resolveCitation(citation)).valid, true);
+  await ctx.manager.scanFolder(root.id);
+  await ctx.manager.setProfileOverride(file.hash, { category: 'note', courseName: '光子学专题' });
+  assert(ctx.manager.browseExplorer({ folderId: '', limit: 1 }).groups.some(group => group.course === '光子学专题'));
+  assert.equal((await ctx.search('实验', { courseName: '光子学专题' })).totalFiles, 1);
+}, { getCourses: async () => [{ name: '化学', id: 'chemistry' }, { name: '光学', id: 'optics' }] }));
 
 void test('course restrictions apply before totals and pagination and reflect corrections', () => fixture(async ctx => {
   await ctx.manager.listKnowledgeCourses();

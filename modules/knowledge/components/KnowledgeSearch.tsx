@@ -1,5 +1,6 @@
 'use client';
 
+import { folderLabel } from './folder-label';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { KnowledgeCitationSourceButton } from './KnowledgeCitationSource';
@@ -13,7 +14,7 @@ const sourceLabels = { available: '原文件可用（已核对大小和修改时
   missing: '原文件缺失或已移动，请重新扫描', unavailable: '暂时无法访问原文件', redirected: '原路径已重定向，请重新添加目录', not_indexed: '资料已移出索引，请刷新结果' };
 function message(error: unknown) { return error instanceof Error ? error.message : '正文检索失败，请重试'; }
 const categoryLabels = { ...CATEGORY_LABELS, ...DOCUMENT_CATEGORY_LABELS };
-function PageSnippet({ hit }: { hit: KnowledgeSearchHit }) {
+function PageSnippet({ hit }: { hit: Pick<KnowledgeSearchHit, 'snippet' | 'highlights' | 'before' | 'after'> }) {
   const content = hit.highlights.map((range, index) => {
     const text = hit.snippet.slice(index ? hit.highlights[index - 1].end : 0, range.start);
     return <Fragment key={index}>{text}<mark>{hit.snippet.slice(range.start, range.end)}</mark></Fragment>;
@@ -32,17 +33,22 @@ function SearchHit({ hit, api, folderId }: { hit: KnowledgeSearchHit; api: Knowl
     </div>
     {hit.title !== hit.filename && <p className="knowledge-help">{hit.title}</p>}
     <PageSnippet hit={hit} />
+    {hit.additional?.map(part => <details key={part.fragment.fragmentId}>
+      <summary>展开本页另一处命中 · {part.term}</summary>
+      <PageSnippet hit={part} />
+      <KnowledgeCitationSourceButton api={api} location={hit.location} source={part.source} />
+    </details>)}
     <p className="knowledge-path">上次索引位置：{source?.path ?? hit.path}</p>
     <div className="knowledge-actions"><span>{hit.locationCount} 个已索引位置</span>
       <Button size="sm" variant="outline" disabled={checking} onClick={() => {
         const current = generation.current; setChecking(true); setError('');
-        void api.checkDocumentSource(hit.fileHash, folderId).then(info => { if (current === generation.current) setSource(info); })
+        void api.checkDocumentSource(hit.fileHash, folderId, hit.location).then(info => { if (current === generation.current) setSource(info); })
           .catch(cause => { if (current === generation.current) setError(message(cause)); })
           .finally(() => { if (current === generation.current) setChecking(false); });
       }}>{checking ? '正在检查…' : '检查来源'}</Button>
       {source && <span className={source.status === 'available' ? 'knowledge-source-available' : 'knowledge-parse-error'}>{sourceLabels[source.status]}</span>}
     </div>
-    <KnowledgeCitationSourceButton key={hit.fragment.fragmentId} api={api} source={hit.source} />
+    <KnowledgeCitationSourceButton key={hit.fragment.fragmentId} api={api} location={hit.location} source={hit.source} />
     {error && <p className="knowledge-error" role="alert">{error}</p>}
   </li>;
 }
@@ -50,10 +56,19 @@ export function KnowledgeSearch({ api, folders, revision, courses }: { courses: 
   const id = useId();
   const [query, setQuery] = useState(''), [category, setCategory] = useState<SearchCategory>('all'), [folderId, setFolderId] = useState('');
   const [scope, setScope] = useState('');
+  const [registered, setRegistered] = useState<string[]>([]);
   const [request, setRequest] = useState<KnowledgeSearchQuery | null>(null);
   const [result, setResult] = useState<KnowledgeSearchResult | null>(null), [info, setInfo] = useState<KnowledgeSearchIndexInfo | null>(null);
   const [loading, setLoading] = useState(false), [rebuilding, setRebuilding] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void api.browseExplorer({ folderId: '', limit: 1 }).then(page => {
+      if (active) setRegistered(page.groups.map(group => group.course).filter(name => name && name !== '待确认'));
+    }).catch(() => { if (active) setRegistered([]); });
+    return () => { active = false; };
+  }, [api, revision, refresh, courses]);
+  const courseOptions = [...new Set([...courses.map(item => item.name), ...registered])];
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
@@ -78,14 +93,15 @@ export function KnowledgeSearch({ api, folders, revision, courses }: { courses: 
       <label htmlFor={`${id}-course`}>所属课程</label>
       <select id={`${id}-course`} value={scope} onChange={event => setScope(event.target.value)}>
         <option value="">全部课程</option><option value="-">未关联资料</option>
-        {[...new Set(courses.map(item => item.name))].map(name => <option key={name} value={'+' + name}>{name}</option>)}
+        {scope.startsWith('+') && !courseOptions.includes(scope.slice(1)) && <option value={scope}>{scope.slice(1)}（当前无归属）</option>}
+        {courseOptions.map(name => <option key={name} value={'+' + name}>{name}</option>)}
       </select>
       <label htmlFor={`${id}-category`}>资料类别</label><select id={`${id}-category`} value={category} onChange={event => setCategory(event.target.value as SearchCategory)}>
         <option value="all">全部类别</option>{DOCUMENT_CATEGORIES.map(value => <option key={value} value={value}>{DOCUMENT_CATEGORY_LABELS[value]}</option>)}
         <option value="unclassified">未分类</option>
       </select>
       <label htmlFor={`${id}-folder`}>来源目录</label><select id={`${id}-folder`} value={folderId} onChange={event => setFolderId(event.target.value)}>
-        <option value="">全部目录</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.path.split(/[\\/]/).pop()}{!folder.enabled && '（已暂停）'}</option>)}
+        <option value="">全部目录</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folderLabel(folder, folders)}{!folder.enabled && '（已暂停）'}</option>)}
       </select>
       <Button type="submit" size="sm" disabled={loading || rebuilding || (!query.trim() && category === 'all' && !folderId && !scope)}>搜索正文</Button>
     </form>

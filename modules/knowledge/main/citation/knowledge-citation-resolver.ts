@@ -1,4 +1,6 @@
 import type { KnowledgeFile, KnowledgeFolder } from '../../contracts/knowledge-types';
+import type { SearchLocation } from '../../contracts/search/search-types';
+import { pathKey } from '../knowledge-indexer';
 import type { CitationStore } from './citation-store';
 import type { CitationResolution, CitationValidation, KnowledgeCitation, KnowledgeCitationSource } from '../../contracts/citation/citation-types';
 import { verifyCitationSource, type VerifiedSource } from './citation-source';
@@ -11,7 +13,7 @@ export class KnowledgeCitationResolver {
     return (await this.resolveSources([source]))[0];
   }
 
-  async resolveSources(sources: KnowledgeCitationSource[]): Promise<CitationResolution[]> {
+  async resolveSources(sources: KnowledgeCitationSource[], target?: SearchLocation): Promise<CitationResolution[]> {
     if (!sources.length) return [];
     // Share disk verification only within this batch. Every anchor gets its own fragment check.
     const folders = this.getFolders().filter(folder => folder.enabled && folder.lastScanTime);
@@ -25,7 +27,8 @@ export class KnowledgeCitationResolver {
       const file = this.getFile(source.fileHash);
       if (!file?.locations.length) return Promise.resolve(null);
       // Filter before the bounded location check, even for files duplicated across roots.
-      const locations = file.locations.filter(location => enabled.has(location.sourceFolderId));
+      const locations = file.locations.filter(location => enabled.has(location.sourceFolderId)
+        && (target === undefined || (location.sourceFolderId === target?.folderId && pathKey(location.path) === target.key)));
       const check = verifyCitationSource({ ...file, locations }, folders);
       checks.set(source.fileHash, check);
       return check;
@@ -48,11 +51,11 @@ export class KnowledgeCitationResolver {
     if (!checked.valid) throw new Error(`无法创建引用：${checked.reason}`);
     return this.store.create(source);
   }
-  async resolveCitation(input: KnowledgeCitation): Promise<CitationResolution> {
+  async resolveCitation(input: KnowledgeCitation, target?: SearchLocation): Promise<CitationResolution> {
     const saved = this.store.canonical(input);
     if (!saved) return { valid: false, status: 'invalid_location', reason: '引用不存在或元数据与已保存记录不符',
       citation: null, file: null, pageNumber: null, fragment: null, sourceType: null };
-    return { ...await this.resolveSource(saved), citation: saved };
+    return { ...(await this.resolveSources([saved], target))[0], citation: saved };
   }
   async validateCitation(input: KnowledgeCitation): Promise<CitationValidation> {
     const { status, valid, reason } = await this.resolveCitation(input); return { status, valid, reason };

@@ -1,3 +1,4 @@
+import { setLabel } from './set-label';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,7 +28,10 @@ export function WorkoutHistory({ input, today, onEdit, onDelete, onMeal }: { inp
     {records.map(item => <section className="health-section" key={item.id} aria-label={`训练记录：${item.title}`}>
       <div className="health-heading"><h3>{item.title}</h3><div className="health-actions"><Button variant="outline" onClick={() => onEdit(item)}>编辑记录</Button><Button variant="ghost" onClick={() => { setConfirmId(item.id); setMessage(''); }}>删除记录</Button></div></div>
       <p>{item.date} {item.startTime} · {item.workoutType || '未分类'} · {item.actualDuration ?? item.duration} 分钟{item.distanceKm !== undefined ? ` · ${item.distanceKm} 公里` : ''}{item.fatigue ? ` · 主观疲劳 ${item.fatigue}/5` : ''}</p>
-      <p>{item.exercises}</p>{item.exerciseEntries?.filter(entry => entry.sets.length).map(entry => <p key={entry.id}>{entry.name}：{entry.sets.map(set => `${set.reps} 次 × ${set.weight} kg`).join(' / ')}</p>)}
+      <p>{item.exercises}</p>{item.exerciseEntries?.filter(entry => entry.sets.length).map(entry => <div className="history-sets" key={entry.id}>
+        <strong>{entry.name}</strong>
+        {entry.sets.map((set, index) => <span key={index}>第 {index + 1} 组 · {setLabel(set)}</span>)}
+      </div>)}
       {item.notes && <p>感受：{item.notes}</p>}
       {item.plannedSession && <small>原计划：{item.plannedSession.date} {item.plannedSession.startTime} · {item.plannedSession.title} · {item.plannedSession.duration} 分钟<br /></small>}
       <small>录入时间：{item.createdAt ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' }).format(new Date(item.createdAt)) : '旧记录未保存录入时间'}</small>
