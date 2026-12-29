@@ -59,7 +59,11 @@ export function MaterialReview({ port }: { port: MaterialReviewPort }) {
   }
 
   const findings = rows?.filter(row => row.kind !== 'registered' || row.group);
-  return <Dialog onOpenChange={open => { if (open) void inspect(); }}>
+  return <Dialog onOpenChange={open => {
+    port.onOpenChange?.(open);
+    if (open) void inspect();
+    else attempt.current++;
+  }}>
     <DialogTrigger render={<Button variant="outline" />}>只读核对</DialogTrigger>
     <DialogContent className="max-h-[85vh] overflow-y-auto break-all sm:max-w-xl">
       <DialogHeader>

@@ -213,10 +213,13 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     if (event?.sender && !isDeepStrictEqual(input.expectedCollections, state.materialCollections ?? [])) {
       throw new Error('VERSION_CONFLICT：资料分类已变化，请重新打开后核对');
     }
+    const automatic = input?.automatic === true;
+    const reviewFirst = '登记记录与目录不一致，自动同步已暂停。请先打开“只读核对”，备份并确认后再手动同步文件夹。';
     const proposed = input?.collections ?? input;
     let collections = Array.isArray(proposed) ? proposed.slice(0, 500).map(item => ({ ...item })) : state.materialCollections || [];
     const managedRoot = await checkedRoot(true);
     const directories = await fs.readdir(managedRoot, { withFileTypes: true });
+    if (automatic && directories.some(entry => /^\.qishi-(copy|import)-/.test(entry.name))) throw new Error(reviewFirst);
     collections = collections.filter((collection) => !collection.directoryReady || directories.some((entry) => entry.isDirectory() && entry.name === path.basename(collectionDirectory(collection.id))));
     for (const entry of directories.filter((item) => item.isDirectory())) {
       if (!collections.some((item) => path.basename(collectionDirectory(item.id)) === entry.name)) {
@@ -229,6 +232,7 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     async function scan(directory, collection) {
       for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
         if (entry.isSymbolicLink()) continue;
+        if (automatic && /^\.qishi-(copy|import)-/.test(entry.name)) throw new Error(reviewFirst);
         if (entry.name.startsWith('.qishi-import-')) {
           if (entry.isFile() && /^\.qishi-import-[0-9a-f-]{36}$/i.test(entry.name)) stagedCollections.add(collection.id);
           continue;
@@ -251,6 +255,14 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
       // unregistered. Neither path is safe to adopt or delete on behalf of the user.
       if (stagedCollections.has(collection.id) && unknownCollections.has(collection.id)) {
         throw new Error(`分类「${collection.name}」有未完成的暂存和未登记副本。同步未写入，请先备份，再核对登记路径、文件大小和内容。`);
+      }
+    }
+    // Check the very snapshot about to be committed. Explicit sync remains the
+    // user's choice after reviewing additions and removals against the old list.
+    if (automatic) {
+      const seen = new Set(materials.map(item => item.storedPath));
+      if (unknownCollections.size || (state.materials ?? []).some(item => !seen.has(item.storedPath))) {
+        throw new Error(reviewFirst);
       }
     }
     await persistState({ materials, materialCollections: collections });

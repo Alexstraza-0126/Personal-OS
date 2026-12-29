@@ -12,6 +12,7 @@ export type MaterialCheck = {
 
 export type MaterialReviewPort = {
   inspect: () => Promise<MaterialCheck[]>;
+  onOpenChange?: (open: boolean) => void;
   sources: { id: string; title: string }[];
   resolve?: (taskId: string) => Promise<{ valid: boolean; reason?: string }>;
 };

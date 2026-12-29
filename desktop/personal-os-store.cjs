@@ -414,8 +414,14 @@ class PersonalOsStore {
       hasBlock: id => Boolean(db.prepare('SELECT id FROM calendar_blocks WHERE id=?').get(id)),
       blocks: date => db.prepare('SELECT payload FROM calendar_blocks ORDER BY rowid').all()
         .map(row => normalizedBlock(JSON.parse(row.payload))).filter(block => eventOnDate(block, date)),
-      completedTasks: date => db.prepare('SELECT payload FROM tasks').all().map(row => JSON.parse(row.payload))
-        .filter(task => task.status === 'done' && task.completedAt?.slice(0, 10) === date).length,
+      completedTasks: date => {
+        const start = Date.parse(`${date}T00:00:00+08:00`);
+        const end = start + 86400000;
+        return db.prepare("SELECT payload FROM tasks WHERE status='done'").all().filter(row => {
+          const completed = Date.parse(JSON.parse(row.payload).completedAt);
+          return completed >= start && completed < end;
+        }).length;
+      },
     }, transaction, validDate);
   }
 

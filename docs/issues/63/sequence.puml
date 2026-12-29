@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "回答" as p1
+participant "左侧面板" as p2
+participant "右侧面板" as p3
+participant "资料端口" as p4
+p0 -> p1: 固定首条引用
+p1 -> p2: 保留已核验摘录
+p0 -> p1: 选择第二条
+p3 -> p4: 获取并核验引用
+p4 -> p3: 返回原文或失效提示
+p0 -> p3: 打开前重新核验
+@enduml

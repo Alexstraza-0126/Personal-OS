@@ -20,7 +20,7 @@
 | qishi:personal:assignment-task | prepare, create, resolve, open | [作业来源](../tasks/README.md) |
 | qishi:personal:review | preview, generate, list | [日复盘](../focus-review/README.md) |
 | qishi:personal:plan | capture | 当日计划快照 |
-| qishi:material | drop, mkdir, move, root, choose-root, sync, folder, remove-folder, add, open, remove | [托管文件操作](../../../modules/knowledge/main/managed-materials.cjs) |
+| qishi:material | drop, mkdir, move, root, choose-root, sync, folder, remove-folder, add, open, remove | [托管文件操作](../../../modules/knowledge/main/managed-materials.cjs)。sync 的可选 automatic 标记用于进入和复焦，有登记差异或暂存时暂停提交。 |
 | qishi:material | review | 渲染器请求只读核对，不传文件路径。主进程只遍历已配置的托管根目录，跳过链接，返回相对路径、登记情况和同内容分组，不移动或删除文件。 |
 | qishi:knowledge | add-folder, remove-folder, set-enabled, scan-folder, list-folders, list-files, search-files | [资料目录与文件](../../../modules/knowledge/main/bridge.cjs) |
 | qishi:knowledge | explorer-directories, browse-explorer, explorer-file, open-explorer-file | 浏览与打开 |

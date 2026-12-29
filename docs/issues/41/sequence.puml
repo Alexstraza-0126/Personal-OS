@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "周预览" as p1
+participant "日期规则" as p2
+participant "冲突表" as p3
+p0 -> p1: 选择教学周
+p1 -> p2: 计算课程对应日期
+p1 -> p3: 核对课程编号与日期
+p1 -> p0: 展示本周与其他周状态
+@enduml
