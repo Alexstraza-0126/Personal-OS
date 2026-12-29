@@ -94,6 +94,9 @@ async function verify() {
   console.log('PASS: PersonalTools validation, legacy shape, both write scopes, atomic import, receipts, conflicts, fake storage failure and unsubscribe');
 
   await verifyPickerTitleLock(core);
+
+  await verifyMilestoneManagerBasis();
+  console.log('PASS: MilestoneManager edit basis reconciliation on self-delete, edited-item delete, and external concurrent conflict');
 }
 
 function createPickerManagerHarness() {
@@ -578,6 +581,402 @@ async function verifyPickerTitleLock(core) {
   assert.equal(draftHelper.resolveEditingTitle(null, undefined), '');
 
   console.log('PASS: PickerManager stale title reconciliation, NOT_FOUND unblock, transient retry and discard');
+}
+
+
+function loadMilestoneManager(reactHooks) {
+  const jsx = (type, props) => ({ type, props: props ?? {} });
+  const cache = new Map();
+  const externals = {
+    react: reactHooks,
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    'lucide-react': { Cake: 'Cake', Pencil: 'Pencil', Plus: 'Plus', Trash2: 'Trash2' },
+    '@/components/ui/button': { Button: 'Button' },
+    '@/components/ui/dialog': {
+      DialogContent: 'DialogContent', DialogDescription: 'DialogDescription',
+      DialogFooter: 'DialogFooter', DialogHeader: 'DialogHeader', DialogTitle: 'DialogTitle',
+    },
+    '@/components/ui/input': { Input: 'Input' },
+    '@/components/ui/switch': { Switch: 'Switch' },
+    './important-dates': {
+      calendarDays: () => 1,
+      countdownLabel: () => '明天',
+      occurrence: item => item.date,
+    },
+  };
+  function requireLocal(spec) {
+    if (Object.hasOwn(externals, spec)) return externals[spec];
+    const name = spec.replace(/^\.\//, '');
+    if (cache.has(name)) return cache.get(name);
+    const tsxPath = path.join(__dirname, '../modules/personal-tools', name + '.tsx');
+    const tsPath = path.join(__dirname, '../modules/personal-tools', name + '.ts');
+    const file = fs.existsSync(tsxPath) ? tsxPath : tsPath;
+    const source = fs.readFileSync(file, 'utf8');
+    const code = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    const exports = {};
+    cache.set(name, exports);
+    vm.runInThisContext(`(function(exports,require){${code}\n})`, { filename: file })(exports, requireLocal);
+    return exports;
+  }
+  return {
+    MilestoneManager: requireLocal('./milestone-manager').MilestoneManager,
+    client: requireLocal('./client'),
+  };
+}
+
+function findNode(node, predicate) {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findNode(child, predicate);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (predicate(node)) return node;
+  return findNode(node.props?.children, predicate);
+}
+
+function textOf(node) {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  return textOf(node.props?.children);
+}
+
+async function mountMilestoneManager(initialMilestones) {
+  const { createLocalToolsPort } = load('local-port');
+  const states = [];
+  const refs = [];
+  const effects = [];
+  let stateIndex = 0;
+  let refIndex = 0;
+  let effectIndex = 0;
+  let idIndex = 0;
+  const reactHooks = {
+    useState(initial) {
+      const index = stateIndex++;
+      if (index >= states.length) {
+        states.push(typeof initial === 'function' ? initial() : initial);
+      }
+      const setState = next => {
+        states[index] = typeof next === 'function' ? next(states[index]) : next;
+      };
+      return [states[index], setState];
+    },
+    useRef(initial) {
+      const index = refIndex++;
+      if (index >= refs.length) refs.push({ current: initial });
+      return refs[index];
+    },
+    useId() { return `:milestone-id-${idIndex++}:`; },
+    useEffect(fn, deps) {
+      const index = effectIndex++;
+      const prev = effects[index];
+      const changed = !prev || !deps || !prev.deps || deps.length !== prev.deps.length ||
+        deps.some((value, i) => !Object.is(value, prev.deps[i]));
+      if (changed) {
+        prev?.cleanup?.();
+        const cleanup = fn();
+        effects[index] = { deps, cleanup: typeof cleanup === 'function' ? cleanup : undefined };
+      }
+    },
+    useCallback(fn) { return fn; },
+  };
+  const { MilestoneManager, client } = loadMilestoneManager(reactHooks);
+  const port = createLocalToolsPort({ milestones: initialMilestones }, async () => {});
+  let snapshot = await port.read();
+  let pending = Promise.resolve();
+  let dirty = false;
+  const notices = [];
+
+  function track(promise) {
+    pending = pending.then(() => promise.catch(() => {}));
+    return promise;
+  }
+
+  async function refresh() {
+    return track((async () => {
+      snapshot = await port.read();
+      return snapshot;
+    })());
+  }
+
+  async function send(command, basis) {
+    return track((async () => {
+      const current = basis ?? snapshot;
+      const result = await port.execute(client.makeToolRequest(command, current));
+      if (!result.ok && result.error.retryAction !== 'edit') {
+        snapshot = await port.read();
+      }
+      const next = client.requireToolResult(result);
+      snapshot = next;
+      return next;
+    })());
+  }
+
+  function render() {
+    stateIndex = 0;
+    refIndex = 0;
+    effectIndex = 0;
+    idIndex = 0;
+    const model = {
+      values: snapshot.values,
+      ready: true,
+      snapshot,
+      send,
+      refresh,
+    };
+    return MilestoneManager({
+      model,
+      today: '2026-11-28',
+      onClose: () => {},
+      onNotice: message => notices.push(message),
+      onDirty: value => { dirty = value; },
+    });
+  }
+
+  async function settle() {
+    for (let step = 0; step < 20; step++) {
+      const before = pending;
+      await before;
+      await new Promise(resolve => setImmediate(resolve));
+      if (pending === before) break;
+    }
+    return render();
+  }
+
+  return {
+    port,
+    client,
+    render,
+    settle,
+    refresh,
+    getSnapshot: () => snapshot,
+    getDirty: () => dirty,
+    notices,
+    async externalSave(id, draftPatch) {
+      const current = await port.read();
+      const target = current.values.milestones.find(item => item.id === id);
+      assert.ok(target, `missing milestone ${id}`);
+      const res = await port.execute(client.makeToolRequest({
+        type: 'saveMilestone', id, draft: { title: target.title, date: target.date, note: target.note, annual: target.annual, ...draftPatch },
+      }, current));
+      assert.equal(res.ok, true);
+      return res.snapshot;
+    },
+  };
+}
+
+async function verifyMilestoneManagerBasis() {
+  const seed = [
+    { id: 'ms_a', title: '期末考试', date: '2026-12-20', note: '主科', annual: false },
+    { id: 'ms_b', title: '体测', date: '2026-12-10', note: '', annual: false },
+    { id: 'ms_c', title: '答辩', date: '2026-12-28', note: '', annual: false },
+  ];
+
+  // (a) Deleting unrelated milestones B and C while editing A advances edit basis so saving A succeeds without VERSION_CONFLICT.
+  {
+    const ui = await mountMilestoneManager(seed);
+    let tree = ui.render();
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '编辑期末考试').props.onClick();
+    tree = ui.render();
+    findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.onChange({ target: { value: '期末考试（修订）' } });
+    tree = ui.render();
+    assert.equal(ui.getDirty(), true);
+
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '删除体测').props.onClick();
+    tree = await ui.settle();
+    assert.equal(findNode(tree, n => n.type === 'p' && n.props.role === 'alert'), null);
+    assert.equal(findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.value, '期末考试（修订）');
+    assert.equal(ui.getDirty(), true);
+
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '删除答辩').props.onClick();
+    tree = await ui.settle();
+    assert.equal(findNode(tree, n => n.type === 'p' && n.props.role === 'alert'), null);
+
+    findNode(tree, n => n.type === 'form' && n.props.className === 'milestone-form').props.onSubmit({ preventDefault() {} });
+    tree = await ui.settle();
+    const alert = findNode(tree, n => n.type === 'p' && n.props.role === 'alert');
+    assert.equal(alert ? textOf(alert) : '', '', 'saving edited milestone A after deleting unrelated milestones must not fail with VERSION_CONFLICT');
+    const stored = (await ui.port.read()).values.milestones;
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].id, 'ms_a');
+    assert.equal(stored[0].title, '期末考试（修订）');
+    assert.equal(ui.getDirty(), false);
+  }
+
+  // (b) Deleting the currently edited milestone A exits edit mode cleanly and clears the form.
+  {
+    const ui = await mountMilestoneManager(seed.slice(0, 2));
+    let tree = ui.render();
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '编辑期末考试').props.onClick();
+    tree = ui.render();
+    findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.onChange({ target: { value: '即将被删除的草稿' } });
+    tree = ui.render();
+    assert.equal(ui.getDirty(), true);
+
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '删除期末考试').props.onClick();
+    tree = await ui.settle();
+    assert.equal(findNode(tree, n => n.type === 'p' && n.props.role === 'alert'), null);
+    assert.equal(findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.value, '');
+    assert.equal(findNode(tree, n => n.type === 'Button' && textOf(n) === '取消编辑'), null);
+    assert.equal(textOf(findNode(tree, n => n.type === 'Button' && n.props.type === 'submit')), '添加');
+    assert.equal(ui.getDirty(), false);
+
+    // Submitting a fresh milestone afterwards creates a new record instead of updating deleted ms_a (NOT_FOUND).
+    findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.onChange({ target: { value: '新重要日' } });
+    findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日日期').props.onChange({ target: { value: '2026-12-31' } });
+    tree = ui.render();
+    findNode(tree, n => n.type === 'form' && n.props.className === 'milestone-form').props.onSubmit({ preventDefault() {} });
+    tree = await ui.settle();
+    assert.equal(findNode(tree, n => n.type === 'p' && n.props.role === 'alert'), null);
+    const stored = (await ui.port.read()).values.milestones;
+    assert.equal(stored.some(item => item.title === '新重要日'), true);
+    assert.equal(stored.some(item => item.id === 'ms_a'), false);
+  }
+
+  // (c1) External concurrent modification of A (refreshed into model) followed by deleting unrelated B
+  // MUST keep old basis for A so saving A still triggers VERSION_CONFLICT and protects user edits.
+  {
+    const ui = await mountMilestoneManager(seed.slice(0, 2));
+    let tree = ui.render();
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '编辑期末考试').props.onClick();
+    tree = ui.render();
+    findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.onChange({ target: { value: '本地未提交修改' } });
+    tree = ui.render();
+
+    await ui.externalSave('ms_a', { note: '另一窗口已修改' });
+    await ui.refresh();
+    tree = ui.render();
+
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '删除体测').props.onClick();
+    tree = await ui.settle();
+    assert.equal(findNode(tree, n => n.type === 'p' && n.props.role === 'alert'), null);
+
+    findNode(tree, n => n.type === 'form' && n.props.className === 'milestone-form').props.onSubmit({ preventDefault() {} });
+    tree = await ui.settle();
+    const alert = findNode(tree, n => n.type === 'p' && n.props.role === 'alert');
+    assert.match(alert ? textOf(alert) : '', /草稿已保留/, 'external edit to A must still raise VERSION_CONFLICT after deleting B');
+    assert.equal(findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.value, '本地未提交修改');
+    const storedA = (await ui.port.read()).values.milestones.find(item => item.id === 'ms_a');
+    assert.equal(storedA.note, '另一窗口已修改');
+  }
+
+  // (c2) External concurrent modification of A BEFORE local model refreshes, followed by deleting B
+  // (which hits VERSION_CONFLICT on delete), MUST NOT overwrite A's edit basis during delete conflict handling.
+  {
+    const ui = await mountMilestoneManager(seed.slice(0, 2));
+    let tree = ui.render();
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '编辑期末考试').props.onClick();
+    tree = ui.render();
+    findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.onChange({ target: { value: '本地草稿不应覆盖远端' } });
+    tree = ui.render();
+
+    await ui.externalSave('ms_a', { note: '远端并发写入' });
+    // Intentionally do NOT call ui.refresh() first so deleteMilestone hits VERSION_CONFLICT.
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '删除体测').props.onClick();
+    tree = await ui.settle();
+    assert.match(textOf(findNode(tree, n => n.type === 'p' && n.props.role === 'alert')), /草稿已保留/);
+
+    // Now clicking Save on A must STILL trigger VERSION_CONFLICT instead of silently overwriting remote edit.
+    findNode(tree, n => n.type === 'form' && n.props.className === 'milestone-form').props.onSubmit({ preventDefault() {} });
+    tree = await ui.settle();
+    const alert = findNode(tree, n => n.type === 'p' && n.props.role === 'alert');
+    assert.match(alert ? textOf(alert) : '', /草稿已保留/, 'delete conflict must not advance active edit basis for A');
+    const storedA = (await ui.port.read()).values.milestones.find(item => item.id === 'ms_a');
+    assert.equal(storedA.note, '远端并发写入');
+
+    // After the explicit save conflict refreshes basis, a deliberate second Save succeeds.
+    findNode(tree, n => n.type === 'form' && n.props.className === 'milestone-form').props.onSubmit({ preventDefault() {} });
+    tree = await ui.settle();
+    assert.equal(findNode(tree, n => n.type === 'p' && n.props.role === 'alert'), null);
+    assert.equal((await ui.port.read()).values.milestones.find(item => item.id === 'ms_a').title, '本地草稿不应覆盖远端');
+  }
+
+  // (d) Deleting a milestone while composing a brand-new milestone keeps the new draft intact.
+  {
+    const ui = await mountMilestoneManager(seed.slice(0, 2));
+    let tree = ui.render();
+    findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.onChange({ target: { value: '新建草稿' } });
+    findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日日期').props.onChange({ target: { value: '2026-12-25' } });
+    tree = ui.render();
+    findNode(tree, n => n.type === 'button' && n.props['aria-label'] === '删除体测').props.onClick();
+    tree = await ui.settle();
+    assert.equal(findNode(tree, n => n.type === 'Input' && n.props['aria-label'] === '重要日名称').props.value, '新建草稿');
+    findNode(tree, n => n.type === 'form' && n.props.className === 'milestone-form').props.onSubmit({ preventDefault() {} });
+    tree = await ui.settle();
+    assert.equal(findNode(tree, n => n.type === 'p' && n.props.role === 'alert'), null);
+    assert.equal((await ui.port.read()).values.milestones.some(item => item.title === '新建草稿'), true);
+  }
+
+  verifyMilestoneEditStateHelpers();
+}
+
+function verifyMilestoneEditStateHelpers() {
+  const {
+    blankMilestoneDraft,
+    createMilestoneEditState,
+    reconcileEditAfterConflict,
+    reconcileEditAfterDelete,
+  } = load('milestone-edit-state');
+  const itemA = { id: 'a', title: 'A', date: '2026-12-01', note: 'n1', annual: false };
+  const itemB = { id: 'b', title: 'B', date: '2026-12-02', note: '', annual: false };
+  const snap = (seq, rev, milestones, generation = 'gen-1') => ({
+    generation,
+    seq,
+    ownedKeys: ['milestones', 'picker'],
+    revisions: { milestones: String(rev), picker: '0' },
+    values: { milestones, picker: [] },
+  });
+
+  const basis3 = snap(3, 3, [itemA, itemB]);
+  const editingA = {
+    ...createMilestoneEditState(itemA, basis3),
+    draft: { title: 'A-edited', date: '2026-12-01', note: 'n1', annual: false },
+  };
+
+  // Unrelated delete with unchanged A advances basis and preserves draft.
+  const next4 = snap(4, 4, [itemA]);
+  const advanced = reconcileEditAfterDelete(editingA, 'b', next4);
+  assert.equal(advanced.editing, itemA);
+  assert.deepEqual(advanced.draft, editingA.draft);
+  assert.equal(advanced.basis, next4);
+
+  // Deleting edited item A exits edit mode cleanly.
+  const nextSelf = snap(4, 4, [itemB]);
+  const cleared = reconcileEditAfterDelete(editingA, 'a', nextSelf);
+  assert.equal(cleared.editing, undefined);
+  assert.deepEqual(cleared.draft, blankMilestoneDraft);
+  assert.equal(cleared.basis, nextSelf);
+
+  // External changes to any persisted field of A (title, date, note, annual) block basis advancement.
+  for (const patch of [{ title: 'A-ext' }, { date: '2026-12-09' }, { note: 'ext' }, { annual: true }]) {
+    const mutated = snap(5, 5, [{ ...itemA, ...patch }]);
+    const kept = reconcileEditAfterDelete(editingA, 'b', mutated);
+    assert.equal(kept.basis, basis3);
+    assert.deepEqual(kept.draft, editingA.draft);
+  }
+
+  // External deletion of A (missing from next list), generation mismatch, stale seq, or null basis all preserve old basis.
+  assert.equal(reconcileEditAfterDelete(editingA, 'b', snap(5, 5, [])).basis, basis3);
+  assert.equal(reconcileEditAfterDelete(editingA, 'b', snap(5, 5, [itemA], 'gen-2')).basis, basis3);
+  assert.equal(reconcileEditAfterDelete(editingA, 'b', snap(2, 4, [itemA])).basis, basis3);
+  assert.equal(reconcileEditAfterDelete({ ...editingA, basis: null }, 'b', next4).basis, null);
+
+  // New-milestone draft (editing === undefined) is preserved across deletes.
+  const composing = { editing: undefined, draft: { title: 'New', date: '2026-12-15', note: '', annual: true }, basis: basis3 };
+  const afterDeleteWhileNew = reconcileEditAfterDelete(composing, 'b', next4);
+  assert.equal(afterDeleteWhileNew.editing, undefined);
+  assert.deepEqual(afterDeleteWhileNew.draft, composing.draft);
+  assert.equal(afterDeleteWhileNew.basis, next4);
+
+  // Conflict reconciliation refreshes basis on saveMilestone or idle state, but never overwrites active edit basis on deleteMilestone.
+  assert.equal(reconcileEditAfterConflict(editingA, 'deleteMilestone', next4).basis, basis3);
+  assert.equal(reconcileEditAfterConflict(editingA, 'saveMilestone', next4).basis, next4);
+  assert.equal(reconcileEditAfterConflict(composing, 'deleteMilestone', next4).basis, next4);
 }
 
 void verify().catch(error => { console.error(error); process.exitCode = 1; });
