@@ -38,8 +38,20 @@ function scanFood(text: string) {
     collect(text.slice(cursor, hit.index));
     const name = hit[0];
     const food = foodsByName.get(name)!;
-    const tail = normalized.slice(hit.index + name.length, hits[index + 1]?.index);
-    const amountMatch = tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:大?约|为|共)?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml|个|杯|盒|碗|份)?(?:\s*[)）])?/);
+    let end = hit.index + name.length;
+    // Only a bare parenthesized synonym describes this food. A quantity or
+    // separator inside the parentheses starts a separate contribution.
+    const alias = hits[index + 1];
+    if (alias && foodsByName.get(alias[0]) === food && /^\s*[（(]\s*$/.test(normalized.slice(end, alias.index))) {
+      const aliasEnd = alias.index + alias[0].length;
+      const closing = normalized.slice(aliasEnd).match(/^\s*[）)]/);
+      if (closing) {
+        end = aliasEnd + closing[0].length;
+        index++;
+      }
+    }
+    const tail = normalized.slice(end, hits[index + 1]?.index);
+    const amountMatch = tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:(?:净含量|净重|熟重|生重|重量|总重|共计?)\s*)?(?:大?约\s*)?为?\s*(?:[：:]\s*)?(\d+(?:\.\d+)?)\s*(克|g|毫升|ml|个|杯|盒|碗|份)?(?:\s*[)）])?/);
     const amount = amountMatch ? Number(amountMatch[1]) : food.defaultAmount;
     const unit = amountMatch?.[2]?.toLowerCase();
     const massUnit = ['克', 'g', '毫升', 'ml'].includes(unit ?? '');
@@ -49,7 +61,7 @@ function scanFood(text: string) {
     total.carbs += food.value.carbs * scale;
     total.fat += food.value.fat * scale;
     if (!amountMatch) defaults.push(`${name}默认 ${food.defaultAmount}${food.countUnits ? '份' : '克'}`);
-    cursor = hit.index + name.length + (amountMatch?.[0].length ?? 0);
+    cursor = end + (amountMatch?.[0].length ?? 0);
   }
   collect(text.slice(cursor));
   const estimate = !hits.length ? null : { calories: Math.round(total.calories), protein: Math.round(total.protein * 10) / 10, carbs: Math.round(total.carbs * 10) / 10, fat: Math.round(total.fat * 10) / 10 };
