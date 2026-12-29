@@ -36,3 +36,31 @@ test('a free-text workout cannot silently become an empty plan or copy past meas
   assert.equal(next.rawLog, undefined);
   assert.equal(next.scheduleEventId, undefined);
 });
+
+async function withTrainingStore(t) {
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'training-roundtrip-'));
+  const { PersonalOsStore } = require('./personal-os-store.cjs');
+  const db = new PersonalOsStore(path.join(dir, 'training.sqlite'));
+  t.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const open = () => db.open(path.join(dir, 'missing.json'), { workouts: [], events: [] });
+  await open();
+  return { db, reopen: async () => { db.close(); await open(); return db.readState().workouts; } };
+}
+
+void test('a legacy observation keeps its text across host reconciliation and a new plan never gets inferred goals', async t => {
+  const { reconcileWorkouts } = load(path.resolve(__dirname, '../modules/fitness/health.ts'));
+  const { workoutHistory } = load(path.resolve(__dirname, '../modules/fitness/workout-records.ts'));
+  const { db, reopen } = await withTrainingStore(t);
+  const row = { id: 'old', title: '记录', completed: true, startTime: '09:00', duration: 45,
+    date: '2026-12-20', exercises: '深蹲60kg、膝盖不适' };
+  db.savePatch({ workouts: [row] });
+  const history = workoutHistory(reconcileWorkouts(await reopen(), []), '2026-12-20');
+  assert.equal(history.records[0].exercises, row.exercises);
+  assert.equal(repeatTraining(history.records[0], '2026-12-21', 'new'), null);
+  assert.equal((await reopen()).length, 1);
+  const [structured] = reconcileWorkouts([{ ...row, exerciseEntries: [exercise('深蹲')] }], []);
+  const plan = repeatTraining(structured, '2026-12-21', 'new');
+  db.savePatch({ workouts: [row, plan] });
+  assert.equal((await reopen())[1].exercises, '深蹲');
+});

@@ -27,7 +27,6 @@ import {
   normalizeWorkout,
   progression,
   recoveryLabel,
-  shiftDate,
   statusLabel,
   workoutStatus,
   type CoachPreferences,
@@ -45,6 +44,7 @@ import {
 import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
+import { slotPrefill, trainingWindows } from './slot-prefill';
 import { WorkoutHistory } from './workout-history';
 import { repeatTraining } from './repeat-training';
 import { isActualWorkout } from './workout-records';
@@ -260,6 +260,7 @@ export function HealthPanel({
   const create = (
     plan?: TrainingRecommendation,
     variant: TrainingMode = mode,
+    slot?: ReturnType<typeof availableWindows>[number],
   ) => {
     const duration = plan
       ? variant === 'full'
@@ -288,6 +289,11 @@ export function HealthPanel({
         ? { duration: plan.duration, exercises: plan.exercises }
         : undefined,
     };
+    if (slot) {
+      if (draft && JSON.stringify(draft) !== savedDraft.current &&
+          !window.confirm('当前训练有未保存修改，确定放弃并使用所选时间新建计划吗？')) return;
+      Object.assign(next, slotPrefill(slot, input.health.preferences.duration));
+    }
     open(next);
   };
   const save = async (place: boolean, start = false) => {
@@ -380,15 +386,7 @@ export function HealthPanel({
       setBusy(false);
     }
   };
-  const windows = Array.from({ length: 7 }, (_, day) =>
-    availableWindows(
-      shiftDate(today, day),
-      input.blocks,
-      input.now,
-      HEALTH_RULES.training.minimum,
-      draft?.scheduleEventId,
-    ),
-  ).flat();
+  const windows = trainingWindows(today, input.blocks, input.now);
 
   return (
     <div className="health-page" ref={panel}>
@@ -521,9 +519,10 @@ export function HealthPanel({
             <p>已避开课程和已有事项，并预留前后10分钟；不会覆盖原日程。</p>
             <div className="health-windows">
               {windows.slice(0, 8).map((slot) => (
-                <span key={`${slot.date}-${slot.startTime}`}>
-                  {slot.date} · {slot.startTime}–{slot.endTime}
-                </span>
+                <Button key={`${slot.date}-${slot.startTime}`} variant="outline" disabled={busy}
+                  onClick={() => create(undefined, 'full', slot)}>
+                  {slot.date} · {slot.startTime}–{slot.endTime} · 新建计划
+                </Button>
               ))}
               {!windows.length && <p>近期没有足够连续时间，保留原日程。</p>}
             </div>
@@ -637,7 +636,7 @@ export function HealthPanel({
                   <Button
                     variant="outline"
                     onClick={() => {
-                      const slot = windows.find(
+                      const slot = trainingWindows(today, input.blocks, input.now, draft.scheduleEventId).find(
                         (item) => item.minutes >= draft.duration,
                       );
                       if (slot) {

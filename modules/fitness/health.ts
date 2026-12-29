@@ -174,7 +174,9 @@ export function normalizeWorkout(workout: WorkoutSession): WorkoutSession {
     intensity: workout.intensity || 'moderate',
     exerciseEntries:
       workout.exerciseEntries ||
-      (workout.exercises || '')
+      // A historical text field may mix performed weights, names and sensitive notes.
+      (workout.recordKind === 'actual' || ['completed', 'partial'].includes(workoutStatus(workout))
+        ? '' : (workout.exercises || ''))
         .split(/[、，,\n]/)
         .filter(Boolean)
         .map((name, order) => exercise(name.trim(), order)),
@@ -520,6 +522,14 @@ export function availableWindows(
   }
   return windows;
 }
+function nextTraining(workouts: WorkoutSession[], now: Date) {
+  const clock = shanghaiClock(now);
+  const minute = toMinutes(clock.time);
+  return workouts.filter(item => workoutStatus(item) === 'planned' &&
+      (item.date > clock.date || (item.date === clock.date && toMinutes(item.startTime) + item.duration > minute)))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))[0];
+}
+
 export function trainingDaySummary(workouts: WorkoutSession[], preferences: Pick<CoachPreferences, 'dynamicNutrition'>, now = new Date()): TrainingDay {
   const trained = workouts.some(
     (item) =>
@@ -532,11 +542,9 @@ export function trainingDaySummary(workouts: WorkoutSession[], preferences: Pick
         HEALTH_RULES.nutrition.minimumMinutes &&
       item.intensity === 'high',
   );
-  const next = workouts
-    .filter((item) => workoutStatus(item) === 'planned')
-    .sort((a, b) => a.startTime.localeCompare(b.startTime))[0];
+  const next = nextTraining(workouts, now);
   const gap = next
-    ? toMinutes(next.startTime) - toMinutes(shanghaiClock(now).time)
+    ? Math.max(0, Math.ceil((Date.parse(`${next.date}T${next.startTime}:00+08:00`) - now.getTime()) / 60000))
     : undefined;
   return { qualifyingHighIntensity: trained, dynamicNutrition: preferences.dynamicNutrition,
     completed: workouts.filter(item => ['completed', 'partial'].includes(workoutStatus(item))).length,
@@ -558,9 +566,7 @@ export function dailyHealth(
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
   const monday = shiftDate(date, 1 - weekday);
   const summary = nutritionForDay(date, base, meals, profile, trainingDaySummary(today, health.preferences, now));
-  const next = today
-    .filter((item) => workoutStatus(item) === 'planned')
-    .sort((a, b) => a.startTime.localeCompare(b.startTime))[0];
+  const next = nextTraining(today, now);
   return {
     date,
     base,

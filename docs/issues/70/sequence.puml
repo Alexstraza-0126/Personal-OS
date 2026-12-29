@@ -1,0 +1,17 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "建议中心" as p1
+participant "恢复策略" as p2
+participant "建议服务" as p3
+p0 -> p1: 查看每日规划邀请
+p1 -> p2: 比较冷却终点和到期时间
+p2 -> p0: 无窗口时提示并禁用
+p0 -> p3: 存在窗口时请求稍后处理
+p3 -> p2: 按最新时刻二次校验
+note over p1, p2
+用事务时刻和最新策略复验
+无法在到期前恢复则拒绝，版本与账本保持不变
+end note
+@enduml
