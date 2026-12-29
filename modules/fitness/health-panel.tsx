@@ -44,6 +44,7 @@ import {
 import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
+import { persistedBaseline, hasWorkoutChanges, openingCurrentPlan, saveBeforeSwitch } from './draft-switch';
 import { slotPrefill, trainingWindows } from './slot-prefill';
 import { WorkoutHistory } from './workout-history';
 import { isActualWorkout } from './workout-records';
@@ -163,6 +164,7 @@ export function HealthPanel({
   }
   const generation = useRef(0);
   const savedDraft = useRef(draftStart.baseline);
+  const persistedDraft = useRef(draftStart.baseline);
   const panel = useRef<HTMLDivElement>(null);
   const latest = useRef({ input, draft });
   useLayoutEffect(() => {
@@ -179,30 +181,44 @@ export function HealthPanel({
   );
   useEffect(() => {
     if (!draft) { clearWorkoutDraft(); return; }
-    writeWorkoutDraft(draft, savedDraft.current);
+    writeWorkoutDraft(draft, persistedDraft.current);
   }, [draft]);
   useEffect(() => {
     const preserve = () => {
       const current = latest.current.draft;
-      if (!current || JSON.stringify(current) === savedDraft.current) return;
-      writeWorkoutDraft(current, savedDraft.current);
+      if (!current || JSON.stringify(current) === persistedDraft.current) return;
+      writeWorkoutDraft(current, persistedDraft.current);
     };
     window.addEventListener('beforeunload', preserve);
     return () => window.removeEventListener('beforeunload', preserve);
   }, []);
   const acceptSavedDraft = (value: WorkoutSession) => {
     savedDraft.current = JSON.stringify(value);
+    persistedDraft.current = savedDraft.current;
     clearWorkoutDraft();
     setDraft(value);
   };
-  const open = (workout: WorkoutSession) => {
+  const [pendingWorkout, setPendingWorkout] = useState<WorkoutSession | null>(null);
+  const switching = useRef(false);
+  const open = (workout: WorkoutSession, discard = false) => {
+    if (switching.current || busy) return;
+    if (!isActualWorkout(workout) && openingCurrentPlan(draft, workout)) {
+      setPendingWorkout(null);
+      setTab('training');
+      return;
+    }
+    if (!discard && hasWorkoutChanges(draft, savedDraft.current)) {
+      setPendingWorkout(workout);
+      return;
+    }
+    setPendingWorkout(null);
     if (isActualWorkout(workout)) { setRecordEditor({ initial: workout }); setTab('history'); return; }
     generation.current++;
     setBusy(false);
     const normalized = normalizeWorkout(workout);
-    const persisted = input.workouts.some((item) => item.id === normalized.id);
-    savedDraft.current = persisted ? JSON.stringify(normalized) : '';
-    clearWorkoutDraft();
+    savedDraft.current = JSON.stringify(normalized);
+    persistedDraft.current = persistedBaseline(normalized, input.workouts);
+    writeWorkoutDraft(normalized, persistedDraft.current);
     setDraft(normalized);
     setParsedLog(null);
     setTab('training');
@@ -256,6 +272,10 @@ export function HealthPanel({
       ].slice(-100),
     });
   };
+  const openNewPlan = (next: WorkoutSession, slot?: ReturnType<typeof availableWindows>[number]) => {
+    if (slot) Object.assign(next, slotPrefill(slot, input.health.preferences.duration));
+    open(next);
+  };
   const create = (
     plan?: TrainingRecommendation,
     variant: TrainingMode = mode,
@@ -288,12 +308,7 @@ export function HealthPanel({
         ? { duration: plan.duration, exercises: plan.exercises }
         : undefined,
     };
-    if (slot) {
-      if (draft && JSON.stringify(draft) !== savedDraft.current &&
-          !window.confirm('当前训练有未保存修改，确定放弃并使用所选时间新建计划吗？')) return;
-      Object.assign(next, slotPrefill(slot, input.health.preferences.duration));
-    }
-    open(next);
+    openNewPlan(next, slot);
   };
   const save = async (place: boolean, start = false) => {
     if (!draft) return;
@@ -423,6 +438,29 @@ export function HealthPanel({
           {message}
         </output>
       )}
+      {pendingWorkout && draft && <fieldset className="health-section" disabled={busy}>
+        <legend>当前训练「{draft.title}」有未保存修改</legend>
+        <p>切换到「{pendingWorkout.title}」前，请选择如何处理当前草稿。</p>
+        <Button variant="outline" onClick={() => { setPendingWorkout(null); setTab('training'); }}>继续编辑</Button>
+        <Button onClick={async () => {
+          if (switching.current) return;
+          switching.current = true;
+          setBusy(true);
+          let saved = false;
+          try {
+            saved = await saveBeforeSwitch(draft, () => latest.current.draft, onSave);
+          } catch (error) {
+            setMessage(error instanceof Error ? error.message : '保存失败，已保留草稿');
+            return;
+          } finally {
+            switching.current = false;
+            setBusy(false);
+          }
+          if (saved) open(pendingWorkout, true);
+          else setMessage('未切换训练，请核对当前草稿并重试');
+        }}>保存后切换</Button>
+        <Button variant="destructive" onClick={() => open(pendingWorkout, true)}>放弃修改并切换</Button>
+      </fieldset>}
       {tab === 'overview' && (
         <>
           <DailyHealthCard
