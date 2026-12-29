@@ -91,7 +91,8 @@ async function verify() {
   const itemId = (await fake.read()).values.milestones[0].id;
   assert.equal((await fake.execute(request(await fake.read(), { type: 'deleteMilestone', id: itemId }, 'fake-delete'))).ok, true);
   assert.equal(notifications, 1);
-  console.log('PASS: PersonalTools validation, legacy shape, both write scopes, atomic import, receipts, conflicts, fake storage failure and unsubscribe');
+  await verifyBrowserToolsSession(draft, request);
+  console.log('PASS: PersonalTools validation, legacy shape, both write scopes, atomic import, receipts, conflicts, fake storage failure, unsubscribe and browser session guards');
 
   await verifyPickerTitleLock(core);
 }
@@ -578,6 +579,242 @@ async function verifyPickerTitleLock(core) {
   assert.equal(draftHelper.resolveEditingTitle(null, undefined), '');
 
   console.log('PASS: PickerManager stale title reconciliation, NOT_FOUND unblock, transient retry and discard');
+}
+
+const sessionCache = new Map();
+function transpileTs(relativePath) {
+  if (sessionCache.has(relativePath)) return sessionCache.get(relativePath);
+  const file = path.join(__dirname, '..', relativePath);
+  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const entry = { file, code };
+  sessionCache.set(relativePath, entry);
+  return entry;
+}
+
+function loadBrowserToolsSession(configureGlobals) {
+  const sandbox = {};
+  if (configureGlobals) configureGlobals(sandbox);
+  const context = vm.createContext(sandbox);
+  const runInSandbox = (relativePath, resolver) => {
+    const { file, code } = transpileTs(relativePath);
+    const exports = {};
+    vm.runInContext(`(function(exports,require){${code}\n})`, context, { filename: file })(exports, resolver);
+    return exports;
+  };
+  const persistence = runInSandbox('lib/persistence.ts', spec => {
+    throw new Error(`Unexpected persistence import: ${spec}`);
+  });
+  const personalTools = { createLocalToolsPort: load('local-port').createLocalToolsPort };
+  return runInSandbox('application/composition/personal-tools-session.ts', spec => {
+    if (spec === '../../lib/persistence') return persistence;
+    if (spec === '../../modules/personal-tools') return personalTools;
+    throw new Error(`Unexpected session import: ${spec}`);
+  });
+}
+
+function createMemoryStorage(initial = {}, overrides = {}) {
+  const store = new Map(Object.entries(initial));
+  const storage = {
+    getItem(key) { return store.has(key) ? store.get(key) : null; },
+    setItem(key, value) { store.set(key, String(value)); },
+    removeItem(key) { store.delete(key); },
+    ...overrides,
+  };
+  return { store, storage };
+}
+
+async function verifyBrowserToolsSession(draft, request) {
+  // 1. Corrupt JSON in qishi-milestones: falls back safely, preserves raw corrupt string and valid picker.
+  {
+    const customPicker = [{ id: 'custom', title: '自选午饭', options: ['面', '饭'] }];
+    const { store, storage } = createMemoryStorage({
+      'qishi-milestones': '{corrupt',
+      'qishi-picker': JSON.stringify(customPicker),
+    });
+    const { browserToolsPort } = loadBrowserToolsSession(globals => { globals.localStorage = storage; });
+    const port = browserToolsPort();
+    const initial = await port.read();
+    assert.deepEqual(initial.values.milestones, []);
+    assert.deepEqual(initial.values.picker, customPicker);
+    assert.equal(store.get('qishi-milestones'), '{corrupt');
+    const renamed = await port.execute(request(initial, { type: 'renamePicker', id: 'custom', title: '今日午饭' }, 'corrupt-m-keep'));
+    assert.equal(renamed.ok, true);
+    assert.equal(renamed.snapshot.values.picker[0].title, '今日午饭');
+    assert.equal(store.get('qishi-milestones'), '{corrupt');
+  }
+
+  // 2. Corrupt JSON in qishi-picker: falls back safely to defaults, preserves raw corrupt string and valid milestones.
+  {
+    const validMilestones = [{ id: 'm1', date: '2026-06-01', title: '期末', note: '', annual: false }];
+    const { store, storage } = createMemoryStorage({
+      'qishi-milestones': JSON.stringify(validMilestones),
+      'qishi-picker': '[corrupt',
+    });
+    const { browserToolsPort } = loadBrowserToolsSession(globals => { globals.localStorage = storage; });
+    const port = browserToolsPort();
+    const initial = await port.read();
+    assert.deepEqual(initial.values.milestones, validMilestones);
+    assert.equal(initial.values.picker[0].id, 'lunch');
+    assert.equal(store.get('qishi-picker'), '[corrupt');
+
+    // Mid-session corruption in qishi-milestones still reads safely and preserves raw string.
+    store.set('qishi-milestones', '{corrupt-later');
+    const reread = await port.read();
+    assert.deepEqual(reread.values.milestones, []);
+    assert.equal(store.get('qishi-milestones'), '{corrupt-later');
+    assert.equal(store.get('qishi-picker'), '[corrupt');
+  }
+
+  // 3. SecurityError-throwing localStorage methods and getter.
+  {
+    const securityError = () => new DOMException('Access denied', 'SecurityError');
+    const restrictedStorage = {
+      getItem() { throw securityError(); },
+      setItem() { throw securityError(); },
+      removeItem() { throw securityError(); },
+    };
+    const { browserToolsPort } = loadBrowserToolsSession(globals => { globals.localStorage = restrictedStorage; });
+    const port = browserToolsPort();
+    const snap = await port.read();
+    assert.deepEqual(snap.values.milestones, []);
+    assert.equal(snap.values.picker[0].id, 'lunch');
+    const write = await port.execute(request(snap, { type: 'saveMilestone', draft }, 'sec-method'));
+    assert.equal(write.ok, false);
+    assert.equal(write.error.code, 'STORAGE_ERROR');
+  }
+  {
+    const { browserToolsPort } = loadBrowserToolsSession(globals => {
+      Object.defineProperty(globals, 'localStorage', {
+        configurable: true,
+        get() { throw new DOMException('Access denied', 'SecurityError'); },
+      });
+    });
+    const port = browserToolsPort();
+    const snap = await port.read();
+    assert.deepEqual(snap.values.milestones, []);
+    assert.equal(snap.values.picker[0].id, 'lunch');
+    const write = await port.execute(request(snap, { type: 'saveMilestone', draft }, 'sec-getter'));
+    assert.equal(write.ok, false);
+    assert.equal(write.error.code, 'STORAGE_ERROR');
+  }
+
+  // 4. SSR / missing localStorage, window, and navigator.
+  {
+    const { browserToolsPort } = loadBrowserToolsSession();
+    const port = browserToolsPort();
+    const snap = await port.read();
+    assert.deepEqual(snap.values.milestones, []);
+    assert.equal(snap.values.picker[0].id, 'lunch');
+    const unsubscribe = port.subscribe(() => {});
+    unsubscribe();
+    const write = await port.execute(request(snap, { type: 'saveMilestone', draft }, 'ssr-write'));
+    assert.equal(write.ok, false);
+    assert.equal(write.error.code, 'STORAGE_ERROR');
+  }
+
+  // 5. Restricted navigator.locks (rejecting SecurityError or throwing getter) and restricted window.
+  {
+    const { store, storage } = createMemoryStorage();
+    let lockCalls = 0;
+    const { browserToolsPort } = loadBrowserToolsSession(globals => {
+      globals.localStorage = storage;
+      globals.navigator = {
+        locks: {
+          request() {
+            lockCalls++;
+            return Promise.reject(new DOMException('Locks denied', 'SecurityError'));
+          },
+        },
+      };
+      globals.window = {
+        addEventListener() { throw new DOMException('Restricted window', 'SecurityError'); },
+        removeEventListener() { throw new DOMException('Restricted window', 'SecurityError'); },
+      };
+    });
+    const port = browserToolsPort();
+    const unsubscribe = port.subscribe(() => {});
+    unsubscribe();
+    const snap = await port.read();
+    const saved = await port.execute(request(snap, { type: 'saveMilestone', draft }, 'locks-denied'));
+    assert.equal(lockCalls, 1);
+    assert.equal(saved.ok, true);
+    assert.equal(saved.snapshot.values.milestones.length, 1);
+    assert.equal(JSON.parse(store.get('qishi-milestones')).length, 1);
+  }
+  {
+    const { storage } = createMemoryStorage();
+    const { browserToolsPort } = loadBrowserToolsSession(globals => {
+      globals.localStorage = storage;
+      globals.navigator = {};
+      Object.defineProperty(globals.navigator, 'locks', {
+        configurable: true,
+        get() { throw new DOMException('Locks getter denied', 'SecurityError'); },
+      });
+    });
+    const port = browserToolsPort();
+    const snap = await port.read();
+    const saved = await port.execute(request(snap, { type: 'saveMilestone', draft }, 'locks-getter-denied'));
+    assert.equal(saved.ok, true);
+  }
+
+  // 6. Normal window storage watch, Web Locks delegation, and multi-key rollback preservation.
+  {
+    const listeners = new Set();
+    let lockName = null;
+    const { store, storage } = createMemoryStorage({ 'qishi-milestones': '{corrupt' });
+    let failPickerWrite = false;
+    const guardedStorage = {
+      getItem: key => storage.getItem(key),
+      removeItem: key => storage.removeItem(key),
+      setItem: (key, value) => {
+        if (failPickerWrite && key === 'qishi-picker') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        storage.setItem(key, value);
+      },
+    };
+    const { browserToolsPort } = loadBrowserToolsSession(globals => {
+      globals.localStorage = guardedStorage;
+      globals.navigator = {
+        locks: {
+          async request(name, callback) {
+            lockName = name;
+            return await callback();
+          },
+        },
+      };
+      globals.window = {
+        addEventListener(type, listener) { if (type === 'storage') listeners.add(listener); },
+        removeEventListener(type, listener) { if (type === 'storage') listeners.delete(listener); },
+      };
+    });
+    const port = browserToolsPort();
+    let watchHits = 0;
+    const unsubscribe = port.subscribe(() => watchHits++);
+    assert.equal(listeners.size, 1);
+    for (const fn of listeners) fn({ key: 'qishi-tasks' });
+    assert.equal(watchHits, 0);
+    for (const fn of listeners) fn({ key: 'qishi-milestones' });
+    for (const fn of listeners) fn({ key: null });
+    assert.equal(watchHits, 2);
+    unsubscribe();
+    assert.equal(listeners.size, 0);
+
+    failPickerWrite = true;
+    const snap = await port.read();
+    const failedImport = await port.execute(request(snap, {
+      type: 'importTools',
+      values: {
+        milestones: [{ id: 'm-imp', ...draft }],
+        picker: [{ id: 'p-imp', title: '导入', options: ['A', 'B'] }],
+      },
+    }, 'rollback-corrupt'));
+    assert.equal(lockName, 'qishi-personal-tools');
+    assert.equal(failedImport.ok, false);
+    assert.equal(failedImport.error.code, 'STORAGE_ERROR');
+    assert.equal(store.get('qishi-milestones'), '{corrupt');
+    assert.equal(store.has('qishi-picker'), false);
+  }
 }
 
 void verify().catch(error => { console.error(error); process.exitCode = 1; });
