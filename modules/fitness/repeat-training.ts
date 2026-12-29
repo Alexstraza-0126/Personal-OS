@@ -1,9 +1,29 @@
 import type { WorkoutSession } from './health';
 
-export function repeatTraining(record: WorkoutSession, today: string, id: string): WorkoutSession | null {
+function repeatSource(record: WorkoutSession) {
+  return record.plannedSession?.exerciseEntries?.length ? record.plannedSession : record;
+}
+
+// Older clients persisted inferred entries while saving unrelated plans. A genuine
+// exercise with the same shape stays selectable, never silently deleted.
+export function uncertainActions(record: WorkoutSession) {
+  const source = repeatSource(record);
+  const labels = (source.exercises || '').split(/[、，,\n]/).filter(Boolean);
+  const actions = source.exerciseEntries ?? [];
+  return labels.length === actions.length && actions.every((item, i) => labels[i]?.trim() === item.name) &&
+    actions.some((item, i) =>
+    item.id === `exercise-${i}-${item.name}` && !item.done && !item.sets.length &&
+    item.targetSets === 2 && item.minReps === 8 && item.maxReps === 10 &&
+    item.targetWeight === 0 && item.targetRPE === 7 && item.restSeconds === 90)
+    ? actions : null;
+}
+
+export function repeatTraining(record: WorkoutSession, today: string, id: string, selected?: string[]): WorkoutSession | null {
   const source = record.plannedSession ?? record;
-  // Normalizing legacy free text here could turn notes or recorded weights into action names.
-  const actions = source.exerciseEntries?.length ? source.exerciseEntries : record.exerciseEntries;
+  const candidates = uncertainActions(record);
+  const actions = candidates
+    ? candidates.filter(item => selected?.includes(item.id))
+    : repeatSource(record).exerciseEntries;
   if (!actions?.length || actions.some(item => !item.name.trim())) return null;
   const entries = actions
     .map((item, order) => ({

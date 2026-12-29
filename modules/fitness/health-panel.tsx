@@ -257,6 +257,12 @@ export function HealthPanel({
       ].slice(-100),
     });
   };
+  const openNewPlan = (next: WorkoutSession, slot?: ReturnType<typeof availableWindows>[number]) => {
+    if (draft && JSON.stringify(draft) !== savedDraft.current &&
+        !window.confirm(slot ? '当前训练有未保存修改，确定放弃并使用所选时间新建计划吗？' : '当前训练有未保存修改，确定放弃并复用历史训练吗？')) return;
+    if (slot) Object.assign(next, slotPrefill(slot, input.health.preferences.duration));
+    open(next);
+  };
   const create = (
     plan?: TrainingRecommendation,
     variant: TrainingMode = mode,
@@ -289,12 +295,8 @@ export function HealthPanel({
         ? { duration: plan.duration, exercises: plan.exercises }
         : undefined,
     };
-    if (slot) {
-      if (draft && JSON.stringify(draft) !== savedDraft.current &&
-          !window.confirm('当前训练有未保存修改，确定放弃并使用所选时间新建计划吗？')) return;
-      Object.assign(next, slotPrefill(slot, input.health.preferences.duration));
-    }
-    open(next);
+    if (slot) openNewPlan(next, slot);
+    else open(next);
   };
   const save = async (place: boolean, start = false) => {
     if (!draft) return;
@@ -1003,15 +1005,13 @@ export function HealthPanel({
           )}
         </>
       )}
-      {tab === 'history' && <WorkoutHistory input={input} today={today} onRepeat={item => {
-        const next = repeatTraining(item, today, `workout-${crypto.randomUUID()}`);
+      {tab === 'history' && <WorkoutHistory input={input} today={today} onRepeat={(item, selected) => {
+        const next = repeatTraining(item, today, `workout-${crypto.randomUUID()}`, selected);
         if (!next) {
           setMessage('这条记录没有可直接复用的动作明细，请在「训练执行」中手动新建计划。');
           return;
         }
-        if (draft && JSON.stringify(draft) !== savedDraft.current &&
-            !window.confirm('当前训练有未保存修改，确定放弃并复用历史训练吗？')) return;
-        open(next);
+        openNewPlan(next);
       }} onEdit={item => setRecordEditor({ initial: item })} onDelete={onRecordDelete} onMeal={onMeal} />}
       {tab === 'preferences' && (
         <>
