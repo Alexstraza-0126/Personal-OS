@@ -138,6 +138,24 @@ export function useNutritionDialog(params: Params) {
     cancelEstimate();
     updateMealForm(next);
   }
+  const seen = new Set<string>();
+  const selectedMeals = meals.filter(meal => {
+    if (meal.date !== mealForm.date || (meal.id && seen.has(meal.id))) return false;
+    if (meal.id) seen.add(meal.id);
+    return true;
+  });
+  // Migrated records can have only calories. Unknown is distinct from zero.
+  const total = (field: keyof NutritionGoals) => {
+    let sum = 0;
+    for (const meal of selectedMeals) {
+      if (!Number.isFinite(meal[field])) return null;
+      sum += meal[field];
+    }
+    return Number.isFinite(sum) ? sum : null;
+  };
+  const selectedTotal = {
+    calories: total('calories'), protein: total('protein'), carbs: total('carbs'), fat: total('fat'),
+  };
   const [macroSplitDraft, setMacroSplitDraft] = useState<MacroSplitDraft>({
     proteinPct: String(MACRO_SPLIT_PRESETS.balanced.proteinPct),
     carbsPct: String(MACRO_SPLIT_PRESETS.balanced.carbsPct),
@@ -243,6 +261,8 @@ export function useNutritionDialog(params: Params) {
 
   return {
     ...params,
+    selectedMeals,
+    selectedTotal,
     bodyProfile,
     nutritionGoals,
     setNutritionGoals,
@@ -276,7 +296,15 @@ export function useNutritionDialog(params: Params) {
     aiReady,
   };
 }
+function mealAmount(value: number | null, unit: 'g' | 'kcal', digits?: number) {
+  if (value === null || !Number.isFinite(value)) return '未知';
+  return (digits === undefined ? String(value) : value.toFixed(digits)) + (unit === 'g' ? 'g' : ' kcal');
+}
+
 export function NutritionDialog({
+  todayIso,
+  selectedMeals,
+  selectedTotal,
   todayMeals,
   dailyNutritionGoals,
   nutritionTotal,
@@ -388,8 +416,24 @@ export function NutritionDialog({
             <small>依据：<a href="https://pubmed.ncbi.nlm.nih.gov/2305711/" target="_blank" rel="noreferrer">Mifflin–St Jeor 原始研究</a>。默认比例为应用的可调起点，不是个体化处方。</small>
           </details>
           <DialogHeader><div className="detail-icon meal"><Utensils /></div><DialogTitle>饮食与营养</DialogTitle><DialogDescription>写下食物和大致份量，汐刻会优先调用已配置的 AI，并在离线时使用本地常见食物库估算。</DialogDescription></DialogHeader>
-          <section className="nutrition-overview"><div><span><Flame />今日热量</span><strong>{Math.round(nutritionTotal.calories)}<small> / {dailyNutritionGoals.calories} kcal</small></strong><i><b style={{ width: `${Math.min(100, nutritionTotal.calories / dailyNutritionGoals.calories * 100)}%` }} /></i></div><div className="macro-row">{([['蛋白质', 'protein'], ['碳水', 'carbs'], ['脂肪', 'fat']] as const).map(([label, key]) => <span key={key}><small>{label}</small><b>{Math.round(nutritionTotal[key])} / {dailyNutritionGoals[key]}g</b><i><em style={{ width: `${Math.min(100, nutritionTotal[key] / dailyNutritionGoals[key] * 100)}%` }} /></i></span>)}</div></section>
-          <div className="nutrition-advice"><Target /><p><strong>今日建议</strong><span>{nutritionAdvice}</span></p><button type="button" onClick={() => openAiWithPrompt(`根据我今天已记录的饮食给出简洁、非医疗性质的下一餐建议：${todayMeals.map((meal) => `${meal.meal}${meal.foods}，${meal.calories}千卡，蛋白质${meal.protein}克，碳水${meal.carbs}克，脂肪${meal.fat}克`).join('；') || '尚无记录'}。${trainingContext}我的每日目标是${dailyNutritionGoals.calories}千卡、蛋白质${dailyNutritionGoals.protein}克、碳水${dailyNutritionGoals.carbs}克、脂肪${dailyNutritionGoals.fat}克。`)}>问 AI</button></div>
+          <section className="nutrition-overview">
+            <div>
+              <span><Flame />今日热量</span>
+              <strong>{Number.isFinite(nutritionTotal.calories) ? Math.round(nutritionTotal.calories) : '未知'}
+                <small> / {dailyNutritionGoals.calories} kcal</small>
+              </strong>
+              {Number.isFinite(nutritionTotal.calories) && <i><b style={{ width: `${Math.min(100, nutritionTotal.calories / dailyNutritionGoals.calories * 100)}%` }} /></i>}
+            </div>
+            <div className="macro-row">
+              {([['蛋白质', 'protein'], ['碳水', 'carbs'], ['脂肪', 'fat']] as const).map(([label, key]) =>
+                <span key={key}>
+                  <small>{label}</small>
+                  <b>{Number.isFinite(nutritionTotal[key]) ? Math.round(nutritionTotal[key]) : '未知'} / {dailyNutritionGoals[key]}g</b>
+                  {Number.isFinite(nutritionTotal[key]) && <i><em style={{ width: `${Math.min(100, nutritionTotal[key] / dailyNutritionGoals[key] * 100)}%` }} /></i>}
+                </span>)}
+            </div>
+          </section>
+          <div className="nutrition-advice"><Target /><p><strong>今日建议 · {todayIso}</strong><span>{nutritionAdvice}</span></p><button type="button" onClick={() => openAiWithPrompt(`根据我今天已记录的饮食给出简洁、非医疗性质的下一餐建议：${todayMeals.map((meal) => `${meal.meal}${meal.foods}，${meal.calories}千卡，蛋白质${meal.protein}克，碳水${meal.carbs}克，脂肪${meal.fat}克`).join('；') || '尚无记录'}。${trainingContext}我的每日目标是${dailyNutritionGoals.calories}千卡、蛋白质${dailyNutritionGoals.protein}克、碳水${dailyNutritionGoals.carbs}克、脂肪${dailyNutritionGoals.fat}克。`)}>问 AI</button></div>
           <form className="meal-form" onSubmit={addMeal}><div className="form-row"><label>日期<Input type="date" value={mealForm.date} onChange={(e) => setMealForm({ ...mealForm, date: e.target.value })} /></label><label>餐次<Select value={mealForm.meal} onValueChange={(value) => setMealForm({ ...mealForm, meal: value as MealRecord['meal'] })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['早餐', '午餐', '晚餐', '加餐'].map((meal) => <SelectItem key={meal} value={meal}>{meal}</SelectItem>)}</SelectContent></Select></label></div><label>吃了什么<Input value={mealForm.foods} onChange={(e) => { setMealForm({ ...mealForm, foods: e.target.value }); setNutritionEstimateNote(''); }} placeholder="尽量写份量，例如：米饭150g、鸡蛋2个、牛奶250ml" /></label><div className="nutrition-auto"><Button type="button" variant="outline" onClick={() => void estimateMealNutrition()} disabled={nutritionBusy || !mealForm.foods.trim()}>{nutritionBusy ? <LoaderCircle className="spin" /> : <Calculator />}{nutritionBusy ? '正在估算' : aiReady ? 'AI 自动计算' : '本地食物库计算'}</Button><span>{nutritionEstimateNote || (aiReady ? `使用 ${model}，失败时自动切换本地食物库` : '当前使用离线食物库；配置 DeepSeek 后可识别更多菜品')}</span></div><div className="macro-inputs"><label>蛋白质 g<Input type="number" min="0" step="0.1" value={mealForm.protein} onChange={(e) => setMealForm({ ...mealForm, protein: e.target.value })} /></label><label>碳水 g<Input type="number" min="0" step="0.1" value={mealForm.carbs} onChange={(e) => setMealForm({ ...mealForm, carbs: e.target.value })} /></label><label>脂肪 g<Input type="number" min="0" step="0.1" value={mealForm.fat} onChange={(e) => setMealForm({ ...mealForm, fat: e.target.value })} /></label><label>热量 kcal<Input type="number" min="0" step="1" value={mealForm.calories} onChange={(e) => setMealForm({ ...mealForm, calories: e.target.value })} placeholder="自动" /></label></div><Button type="submit"><Plus />记录这一餐</Button></form>
           <p className="health-nutrition-note">{healthSummary.nutrition.reason}。{healthSummary.mealAdvice}</p>
           <details className="nutrition-goals"><summary>调整每日营养目标</summary><div className="macro-inputs">
@@ -500,7 +544,12 @@ export function NutritionDialog({
               )}
             </details>
           )}
-          <p>饮食明细 · {mealForm.date}</p><div className="meal-list">{meals.some(meal => meal.date === mealForm.date) ? meals.filter(meal => meal.date === mealForm.date).slice().reverse().map((meal) => <div key={meal.id}><span><b>{meal.meal}</b><small>{meal.date}</small></span><p><strong>{meal.foods}</strong><small>{meal.calories} kcal · 蛋白质 {meal.protein}g · 碳水 {meal.carbs}g · 脂肪 {meal.fat}g</small></p><button type="button" aria-label={`删除${meal.foods}`} onClick={() => void saveMeals(meals.filter(item => item.id !== meal.id))}><Trash2 /></button></div>) : <div className="mini-empty"><Utensils /><p>当天暂无饮食记录</p><small>可使用上方表单补记这一餐。</small></div>}</div>
+          <p>饮食明细 · {mealForm.date || '请选择日期'}</p>
+          {selectedMeals.length > 0 && <p aria-live="polite">
+            所选日合计 · {mealAmount(selectedTotal.calories, 'kcal', 0)} · 蛋白质 {mealAmount(selectedTotal.protein, 'g', 1)} ·
+            碳水 {mealAmount(selectedTotal.carbs, 'g', 1)} · 脂肪 {mealAmount(selectedTotal.fat, 'g', 1)}
+          </p>}
+          <div className="meal-list">{selectedMeals.length ? selectedMeals.slice().reverse().map((meal) => <div key={meal.id}><span><b>{meal.meal}</b><small>{meal.date}</small></span><p><strong>{meal.foods}</strong><small>{mealAmount(meal.calories, 'kcal')} · 蛋白质 {mealAmount(meal.protein, 'g')} · 碳水 {mealAmount(meal.carbs, 'g')} · 脂肪 {mealAmount(meal.fat, 'g')}</small></p><button type="button" aria-label={`删除${meal.foods}`} onClick={() => void saveMeals(meals.filter(item => item.id !== meal.id))}><Trash2 /></button></div>) : <div className="mini-empty"><Utensils /><p>当天暂无饮食记录</p><small>可使用上方表单补记这一餐。</small></div>}</div>
           <p className="nutrition-note">AI 与本地食物库给出的是近似值，烹饪方式和份量会造成差异；仅用于日常记录，不替代医生或营养师建议。</p>
         </DialogContent>);
 }

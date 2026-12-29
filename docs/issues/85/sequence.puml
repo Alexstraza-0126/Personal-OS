@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "饮食页" as p1
+participant "所选日逐项合计" as p2
+p0 -> p1: 选择补记日期
+p1 -> p2: 传入所选日期和现有餐次
+p2 -> p1: 返回当日消费合计
+p1 -> p0: 分开标注今日建议与所选日明细
+note over p1, p2
+旧餐只有 99 千卡时仅热量有值。与完整记录同日、缺失单项及有明确零值的记录混合验证。
+end note
+@enduml
