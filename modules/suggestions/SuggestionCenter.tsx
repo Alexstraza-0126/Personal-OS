@@ -1,4 +1,5 @@
 'use client';
+import { canDeferInvitation } from './snooze-window';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ProactiveSettings } from './ProactiveSettings';
@@ -36,7 +37,7 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
         setHistory(false);
         if (mounted.current && result.check.status !== 'error') onSuggestionFound?.();
       }
-      if (result.check?.status === 'error') setError(result.check.message); else setNotice(result.check?.message ?? success);
+      if (result.check?.status === 'error') setError(result.check.message); else setNotice(result.check?.explanation ? result.check.message + '。' + result.check.explanation : result.check?.message ?? success);
       if (result.draft && onPrepare) onPrepare(result.draft); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败，请重新载入。'); }
     finally { lock.current = false; setBusy(false); }
@@ -80,7 +81,9 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
         <small>创建于 <time dateTime={item.createdAt}>{proactiveTime(item.createdAt)}</time></small>
         <div className="proactive-actions"><Button variant="ghost" size="sm" disabled={busy} onClick={() => setDetail(detail === item.id ? null : item.id)}>{detail === item.id ? '收起' : '查看'}</Button>
           {(status === 'new' || status === 'snoozed') && <Button variant="outline" size="sm" disabled={busy || !client} onClick={() => client && void run(() => client.ignore(item.id, options(snapshot)), '已忽略，本周期不会重新生成。')}>忽略</Button>}
-          {status === 'new' && !history && <><Button variant="outline" size="sm" disabled={busy || !client} onClick={() => setSnooze({ item, until: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) })}>稍后提醒</Button>
+          {status === 'new' && !history && <>
+            {!canDeferInvitation(item, snapshot.policy, now) && <small>邀请到期前没有可用恢复时间，请直接处理或忽略。</small>}
+            <Button variant="outline" size="sm" disabled={busy || !client || !canDeferInvitation(item, snapshot.policy, now)} onClick={() => setSnooze({ item, until: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) })}>稍后提醒</Button>
             <Button variant="outline" size="sm" disabled={busy || !client || !canStart || !onPrepare || item.type === 'goal_review'} onClick={() => client && void run(async () => {
               await beforePrepare?.(); return client.preparePlanning(item.id, options(snapshot));
             }, '已核对事实并准备规划输入；请自行确认发送。')}>开始处理</Button></>}

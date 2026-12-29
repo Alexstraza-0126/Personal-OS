@@ -3,7 +3,7 @@ import type { Suggestion, SuggestionPolicyUpdate, SuggestionSnapshot, Suggestion
 export type LinkedScheduleWarning = Readonly<{
   taskId: string; title: string; deadline: string; reason: 'late' | 'incomplete';
 }>;
-export type SuggestionCheckSummary = Readonly<{ linkedWarnings?: readonly LinkedScheduleWarning[]; status: 'completed' | 'disabled' | 'error'; createdCount: number; invalidatedCount: number; message: string; errorCode?: string }>;
+export type SuggestionCheckSummary = Readonly<{ linkedWarnings?: readonly LinkedScheduleWarning[]; status: 'completed' | 'disabled' | 'error'; createdCount: number; invalidatedCount: number; message: string; explanation?: string; errorCode?: string }>;
 
 export type ProactivePlanningDraft = Readonly<{ prompt: string; taskId: string | null }>;
 export type ProactiveBusinessContext = Readonly<{ tasks: TaskContext | null; calendar: CalendarContext | null }>;
