@@ -163,6 +163,18 @@ test('E: pronoun follows the current unique task and fresh course occurrence', a
   assert.equal(result.dialogue.afterCourse.title, '示例课程28');
 });
 
+test('explicit spoken intervals do not become open-ended or default-duration windows', async () => {
+  for (const [text, expected] of [['早上九点到十点', '09:00–10:00'], ['下午三点到五点', '15:00–17:00'], ['九点以后', '09:00–']]) {
+    const result = await runPlanningAgent(`查看明天${text}的空闲时间`, options());
+    assert.equal(result.status, 'query', result.reply);
+    assert.ok(result.reply.includes(expected), result.reply);
+    if (text.endsWith('以后')) assert.ok(result.reply.includes('00:00'));
+  }
+  for (const text of ['十点到九点', '九点到几点', '九点到十点到十一点']) {
+    assert.equal((await runPlanningAgent(`查看明天${text}的空闲时间`, options())).status, 'clarification');
+  }
+});
+
 test('E: multiple targets ask one inline question; a numbered answer retains earlier date/duration', async () => {
   const readContext = async () => data({ calendar: { courses: [course()] }, tasks: { tasks: [task, other] } });
   const first = await runPlanningAgent('把它安排到课后吧', options({ readContext }));
@@ -432,4 +444,50 @@ test('card edits remain part of the same dialogue; duration follow-up uses the v
   const expired = { ...first.dialogue, recovery: 'refresh_facts', draft: { ...first.dialogue.draft, status: 'invalid' } };
   const editExpired = reflectPlanningDraft(expired, [{ ...first.input.actions[0], startTime: '' }]);
   assert.equal(reflectPlanningDraft(editExpired, first.input.actions).draft.status, 'invalid', 'card repair cannot revive expired evidence');
+});
+
+test('spoken windows distinguish an extra clock from a noun or a duration', async () => {
+  for (const range of ['九点到十一点', '九点-十一点']) {
+    const query = await runPlanningAgent(`查看明天${range}的空闲时段`, options());
+    assert.equal(query.status, 'query', query.reply);
+    assert.ok(query.reply.includes('09:00–11:00'), query.reply);
+    for (const [duration, endTime] of [['一小时', '10:00'], ['30分钟', '09:30']]) {
+      const plan = proposal(await runPlanningAgent(`帮我安排明天${range}复习${duration}`, options()));
+      assert.deepEqual(plan.dialogue.dailyWindow, { startTime: '09:00', endTime: '11:00' });
+      assert.equal(plan.input.actions[0].startTime, '09:00');
+      assert.equal(plan.input.actions[0].endTime, endTime);
+    }
+  }
+  const extra = await runPlanningAgent('查看明天九点到十一点到十二时的空闲时段', options());
+  assert.equal(extra.status, 'clarification', extra.reply);
+});
+
+void test('spoken midnight starts on the next date and keeps the end in the same dawn', async () => {
+  for (const [range, date] of [['今晚十二点到一点', tomorrow], ['明晚十二点到一点', '2026-10-22'], ['明天凌晨十二点到一点', tomorrow]]) {
+    const plan = proposal(await runPlanningAgent('帮我安排' + range + '复习30分钟', options()));
+    const action = plan.input.actions[0];
+    assert.deepEqual(plan.dialogue.dailyWindow, { startTime: '00:00', endTime: '01:00' });
+    assert.deepEqual([action.date, action.startTime, action.endTime], [date, '00:00', '00:30']);
+  }
+  const tooLong = await runPlanningAgent('帮我安排今晚十二点到一点复习两小时', options());
+  assert.equal(tooLong.status, 'no_solution', tooLong.reply);
+  for (const range of ['晚上十二点到一点', '今晚十二点半到十二点', '明天凌晨十二点半到十二点一刻']) {
+    const result = await runPlanningAgent('帮我安排' + range + '复习30分钟', options());
+    assert.equal(result.status, 'clarification', result.reply);
+  }
+});
+
+void test('a contradictory evening end cannot expand a spoken midnight window', async () => {
+  for (const range of ['今晚十二点到晚上一点', '明晚十二点到晚上两点']) {
+    for (const text of ['帮我安排' + range + '复习两小时', '查看' + range + '的空闲时间']) {
+      const result = await runPlanningAgent(text, options());
+      assert.equal(result.status, 'clarification', result.reply);
+      assert.equal('input' in result, false);
+    }
+  }
+  const result = proposal(await runPlanningAgent('帮我安排明天凌晨三点到六点复习两小时', options()));
+  assert.deepEqual(result.dialogue.dailyWindow, { startTime: '03:00', endTime: '06:00' });
+  const query = await runPlanningAgent('查看明天凌晨三点到六点的空闲时间', options());
+  assert.equal(query.status, 'query');
+  assert.match(query.reply, /03:00–06:00/);
 });
