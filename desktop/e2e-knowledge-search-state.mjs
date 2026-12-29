@@ -23,21 +23,24 @@ try {
     window.queries = [];
     window.infoReads = 0;
     const api = {
+      async browseExplorer() {
+        return { groups: [{ course: '手工课程' }, { course: '待确认' }] };
+      },
       async getSearchIndexInfo() {
         if (++window.infoReads === 1) throw Error('I'.repeat(160));
         return { parsedFiles: 3, indexedPages: 4 };
       },
-      searchDocuments({ query }) {
+      searchDocuments({ query, courseName }) {
         return new Promise((resolve, reject) => {
           window.queries.push({
-            query, fail: () => reject(Error('Q'.repeat(160))),
+            query, courseName, fail: () => reject(Error('Q'.repeat(160))),
             succeed: () => resolve({ query, totalFiles: 0, totalPages: 0, hits: [], limit: 20, offset: 0 }),
           });
         });
       },
     };
     createRoot(document.getElementById('root')).render(
-      <main className="knowledge-panel"><KnowledgeSearch api={api} folders={[]} revision={0} /></main>
+      <main className="knowledge-panel"><KnowledgeSearch api={api} folders={[]} courses={[{ name: '光学' }]} revision={0} /></main>
     );
   `);
   await build({
@@ -90,7 +93,19 @@ try {
   await count.filter({ hasText: '失败后重试' }).waitFor();
   assert.equal(await page.evaluate(() => window.infoReads), 2);
   assert.equal(await page.getByRole('alert').count(), 0);
-  console.log('PASS: 420px, 160-character errors, out-of-order queries and independent retries');
+  const course = page.getByLabel('所属课程');
+  assert.deepEqual(await course.locator('option').allTextContents(), ['全部课程', '未关联资料', '光学', '手工课程']);
+  await submit('延迟查询', 5);
+  await course.selectOption({ label: '光学' });
+  await submit('', 6);
+  assert.deepEqual(await page.evaluate(() => window.queries.map(({ query, courseName }) => [query, courseName]).at(-1)), ['', '光学']);
+  await page.evaluate(() => window.queries[5].succeed());
+  await count.filter({ hasText: '找到 0 个命中页' }).waitFor();
+  await page.evaluate(() => window.queries[4].succeed());
+  await page.waitForFunction(() => !document.querySelector('.knowledge-search-count').textContent.includes('正在检索'));
+  assert.doesNotMatch(await count.innerText(), /延迟查询/);
+  await fits();
+  console.log('PASS: 420px, 160-character errors, independent retries and course-only search during a pending query');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
