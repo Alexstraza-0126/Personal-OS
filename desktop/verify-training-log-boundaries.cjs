@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const path = require('node:path');
 const { load } = require('../tooling/module-dev/load-test-module.cjs');
 const { localTrainingLog } = load(path.resolve(__dirname, '../modules/fitness/training-coach.ts'));
-test('do not borrow sets or RPE across a second movement', () => {
+void test('do not borrow sets or RPE across a second movement', () => {
   for (const text of ['卧推 60kg，划船 40kg 3×8', '卧推60kg 3×8，划船 RPE 9', '卧推60kg 划船40kg 3×8']) {
     assert.throws(() => localTrainingLog(text), /拆行/);
   }
@@ -16,7 +16,7 @@ test('do not borrow sets or RPE across a second movement', () => {
   assert.equal(localTrainingLog('卧推60公斤三组，8、8、7，最后一组RPE 9')[0].sets[2].rpe, 9);
 });
 
-test('dates, rest intervals and last-set annotations do not introduce another exercise', () => {
+void test('dates, rest intervals and last-set annotations do not introduce another exercise', () => {
   const last = localTrainingLog('卧推60kg 3×8，最后RPE 9');
   assert.equal(last[0].sets.length, 3);
   assert.equal(last[0].sets[0].rpe, undefined);
