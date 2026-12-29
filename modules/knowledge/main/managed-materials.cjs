@@ -160,14 +160,21 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
       }
     }
     const materials = [], folders = [];
+    const stagedCollections = new Set();
+    const unknownCollections = new Set();
     async function scan(directory, collection) {
       for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
-        if (entry.isSymbolicLink() || entry.name.startsWith('.qishi-import-')) continue;
+        if (entry.isSymbolicLink()) continue;
+        if (entry.name.startsWith('.qishi-import-')) {
+          if (entry.isFile() && /^\.qishi-import-[0-9a-f-]{36}$/i.test(entry.name)) stagedCollections.add(collection.id);
+          continue;
+        }
         const storedPath = path.join(directory, entry.name);
         if (entry.isDirectory()) { folders.push({ courseId: collection.id, path: path.relative(collectionDirectory(collection.id), storedPath).split(path.sep).join('/') }); await scan(storedPath, collection); continue; }
         if (!entry.isFile()) continue;
         const stat = await fs.stat(storedPath);
         const prior = (state.materials || []).find((item) => item.storedPath === storedPath);
+        if (!prior) unknownCollections.add(collection.id);
         const displayName = entry.name.replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i, '');
         materials.push({ ...prior, id: prior?.id || crypto.randomUUID(), courseId: collection.id, name: displayName, folder: path.relative(collectionDirectory(collection.id), directory).split(path.sep).join('/'), storedPath, size: stat.size, extension: path.extname(entry.name).slice(1).toLowerCase(), addedAt: prior?.addedAt || stat.birthtime.toISOString() });
       }
@@ -176,12 +183,21 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
       const directory = await materialSubfolder(collection.id);
       collection.directoryReady = true;
       await scan(directory, collection);
+      // An interrupted publish can leave either the old file or a partial new one
+      // unregistered. Neither path is safe to adopt or delete on behalf of the user.
+      if (stagedCollections.has(collection.id) && unknownCollections.has(collection.id)) {
+        throw new Error(`分类「${collection.name}」有未完成的暂存和未登记副本。同步未写入，请先备份，再核对登记路径、文件大小和内容。`);
+      }
     }
     await persistState({ materials, materialCollections: collections });
     return { materials, collections, folders };
   });
   
-  async function importMaterialPaths(courseId, sources, folder = '') {
+  async function releaseStaging(stagedFiles) {
+    await Promise.all(stagedFiles.map(file => fs.unlink(file).catch(() => {})));
+  }
+
+  async function importMaterialPaths(courseId, sources, folder = '', stagedFiles) {
     if (typeof courseId !== 'string' || !courseId || courseId.length > 160 || courseId === '.' || courseId === '..' || /[\\/]/.test(courseId) || courseId.includes(String.fromCharCode(0))) throw new Error('资料分类无效');
     if (!Array.isArray(sources) || !sources.length || sources.length > 50 || sources.some((source) => typeof source !== 'string' || !path.isAbsolute(source))) throw new Error('请每次拖入 1–50 个本地文件');
     await loadStateFile();
@@ -193,7 +209,7 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
         const stat = await fs.lstat(source);
         if (!stat.isFile() || stat.isSymbolicLink()) { errors.push(`${path.basename(source)}：仅支持普通文件，不支持文件夹或链接`); continue; }
         const id = crypto.randomUUID(), name = path.basename(source);
-        let storedPath;
+        let storedPath, uncertainCopy = false;
         const staged = path.join(targetDirectory, '.qishi-import-' + id);
         try {
           await fs.copyFile(source, staged, 1);
@@ -207,9 +223,18 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
               } catch (error) {
                 // Removable volumes and restricted Windows profiles may not support hard links.
                 if (!['ENOTSUP', 'EPERM', 'ENOSYS', 'EXDEV', 'EINVAL'].includes(error.code)) throw error;
-                await fs.copyFile(staged, candidate, 1);
-                if (await sha256(candidate) !== await sha256(staged)) {
-                  throw new Error('托管资料发布校验失败');
+                try {
+                  await fs.copyFile(staged, candidate, 1);
+                  if (await sha256(candidate) !== await sha256(staged)) {
+                    throw new Error('托管资料发布校验失败');
+                  }
+                } catch (copyError) {
+                  if (copyError.code !== 'EEXIST') {
+                    // A failed copy can leave an incomplete destination. Keep
+                    // the known-good stage until a human can check both files.
+                    uncertainCopy = await fs.lstat(candidate).then(() => true, cause => cause.code !== 'ENOENT');
+                  }
+                  throw copyError;
                 }
               }
               storedPath = candidate;
@@ -219,7 +244,10 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
             }
           }
         } finally {
-          await fs.unlink(staged).catch(() => {});
+          // Leave the existing staging copy as evidence until the database write
+          // and any move cleanup are complete, even on volumes without links.
+          if (storedPath) stagedFiles.push(staged);
+          else if (!uncertainCopy) await fs.unlink(staged).catch(() => {});
         }
         if (!storedPath) throw new Error('同名文件过多');
         materials.push({ id, courseId, name: path.basename(storedPath), folder, storedPath, size: stat.size, extension: path.extname(name).slice(1).toLowerCase(), addedAt: new Date().toISOString() });
@@ -228,14 +256,22 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     return { ok: materials.length > 0, materials, errors };
   }
   async function addMaterials(courseId, sources, folder) {
-    const result = await importMaterialPaths(courseId, sources, folder);
+    const stagedFiles = [];
+    const result = await importMaterialPaths(courseId, sources, folder, stagedFiles);
     if (!result.ok) return result;
     try {
       const state = await loadStateFile();
       await persistState({ materials: [...(state.materials ?? []), ...result.materials] });
     } catch (error) {
-      for (const file of result.materials) await fs.unlink(file.storedPath).catch(() => {});
+      const current = await loadStateFile();
+      for (const file of result.materials) {
+        if (!current.materials?.some(entry => entry.storedPath === file.storedPath)) {
+          await fs.unlink(file.storedPath).catch(() => {});
+        }
+      }
       throw error;
+    } finally {
+      await releaseStaging(stagedFiles);
     }
     return result;
   }
@@ -247,7 +283,8 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     const source = await registeredPath(storedPath);
     const destination = await materialSubfolder(item.courseId, folder);
     if (path.dirname(source) === destination) return { ok: true };
-    const result = await importMaterialPaths(item.courseId, [source], folder);
+    const stagedFiles = [];
+    const result = await importMaterialPaths(item.courseId, [source], folder, stagedFiles);
     if (!result.ok) throw new Error(result.errors.join('；'));
     const updated = { ...item, ...result.materials[0], id: item.id, topic: item.topic };
     try {
@@ -261,6 +298,8 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
       // A failed compensation leaves the new file available for the committed record.
       if (!(await loadStateFile()).materials?.some(entry => entry.storedPath === updated.storedPath)) await fs.unlink(updated.storedPath).catch(() => {});
       throw error;
+    } finally {
+      await releaseStaging(stagedFiles);
     }
     return { ok: true };
   });

@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "快建" as p1
+participant "钟点提取" as p2
+participant "时长提取" as p3
+p0 -> p1: 输入9点30分钟复习
+p1 -> p2: 检查分钟后缀
+p2 -> p3: 留下30分钟
+p3 -> p1: 预填09:00至09:30
+@enduml

@@ -49,7 +49,7 @@ export interface ClassificationView {
 }
 export interface ClassificationProvider {
   getProfile(): Promise<ClassifierProfile>;
-  classify(input: ClassificationInput, profile: ClassifierProfile, signal: AbortSignal): Promise<{ result: unknown; model: string }>;
+  classify(input: ClassificationInput, profile: ClassifierProfile, signal: AbortSignal, beforeRequest?: () => void): Promise<{ result: unknown; model: string }>;
 }
 export interface ClassificationAiConfig { endpoint: string; model: string; apiKey: string }
 export class ClassificationError extends Error {

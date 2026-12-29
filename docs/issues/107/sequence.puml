@@ -1,0 +1,15 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "输入法" as p1
+participant "聊天输入框" as p2
+participant "键盘处理器" as p3
+participant "sendChat" as p4
+p0 -> p1: 按回车选词
+p1 -> p2: 派发组合事件
+p2 -> p3: 检查原生事件
+p3 -> p1: 保留组词回车
+p0 -> p2: 组词后按回车
+p2 -> p4: 发送已确认草稿
+@enduml
