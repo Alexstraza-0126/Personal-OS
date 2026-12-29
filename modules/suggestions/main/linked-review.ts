@@ -39,7 +39,7 @@ export function checkLateSchedules(db: DatabaseSync, read: () => SuggestionSnaps
   db.exec('BEGIN');
   try {
     const rows = readDueTaskFacts(db, true, undefined, []);
-    if (rows.length > TASK_RISK_MAX_TASKS) throw new SuggestionError('INVALID_INPUT', '待办超过检查范围，请手动核对。');
+    if (rows.length > TASK_RISK_MAX_TASKS) throw new SuggestionError('INVALID_INPUT', '未完成任务超过 100 条（含无截止时间的任务），待办超过检查范围，请手动核对。');
     for (const task of rows) {
       if (!task.dueAt) continue;
       const deadline = normalizeTaskRiskTimestamp(task.dueAt);
@@ -50,6 +50,6 @@ export function checkLateSchedules(db: DatabaseSync, read: () => SuggestionSnaps
     db.exec('COMMIT');
   } catch (error) { db.exec('ROLLBACK'); throw error; }
   const check: SuggestionCheckSummary = { status: 'completed', createdCount: 0, invalidatedCount: 0, linkedWarnings,
-    message: linkedWarnings.length ? '请核对下列任务，未修改日程。' : '未来 48 小时截止的任务中，未发现全部排期过晚的情况。' };
+    message: linkedWarnings.length ? '请核对以上任务，未修改日程。' : '未来 48 小时截止的任务中，未发现全部排期过晚的情况。' };
   return { snapshot, check };
 }

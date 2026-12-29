@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "资料问答" as p1
+participant "窗口偏好" as p2
+p0 -> p1: 手动选择 JSON
+p1 -> p2: 保存端点和模型对应模式
+p0 -> p1: 重新进入
+p1 -> p2: 读取当前连接偏好
+p1 -> p0: 新会话显示所选协议
+@enduml

@@ -159,7 +159,7 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
   recordActivity: (command) => ipcRenderer.invoke('qishi:personal:activity', command),
   previewDailyReview: (date) => ipcRenderer.invoke('qishi:personal:review:preview', date),
   captureDailyPlan: (date) => ipcRenderer.invoke('qishi:personal:plan:capture', date),
-  generateDailyReview: (date, narrative) => ipcRenderer.invoke('qishi:personal:review:generate', date, narrative),
+  generateDailyReview: (date, narrative, expectedFacts) => ipcRenderer.invoke('qishi:personal:review:generate', date, narrative, expectedFacts),
   listDailyReviews: () => ipcRenderer.invoke('qishi:personal:review:list'),
   backupPersonalOs: () => ipcRenderer.invoke('qishi:personal:backup'),
   saveAiConfig: (config) => ipcRenderer.invoke('qishi:ai-config:save', config),
