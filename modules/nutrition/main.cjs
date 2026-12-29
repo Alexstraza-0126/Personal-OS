@@ -1,7 +1,10 @@
-const validAmounts = item => item && ['calories', 'protein', 'carbs', 'fat'].every(key => Number.isFinite(item[key]) && item[key] >= 0);
+const nutrientKeys = ['calories', 'protein', 'carbs', 'fat'];
+const isRecord = item => Boolean(item && typeof item === 'object' && !Array.isArray(item));
+const validAmounts = item => isRecord(item) && nutrientKeys.every(key => Number.isFinite(item[key]) && item[key] >= 0);
+const validGoals = item => isRecord(item) && nutrientKeys.every(key => Number.isFinite(item[key]) && item[key] > 0);
 
 function assertNutritionWrite(patch, previous) {
-  if ('nutritionGoals' in patch && !validAmounts(patch.nutritionGoals)) throw new Error('营养目标无效');
+  if ('nutritionGoals' in patch && !validGoals(patch.nutritionGoals)) throw new Error('营养目标无效');
   if ('bodyProfile' in patch) {
     const body = patch.bodyProfile;
     if (!body || typeof body.eligible !== 'boolean' ||

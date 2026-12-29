@@ -151,3 +151,23 @@ void test('Nutrition checks exact clock boundaries before commit and replay', t 
   assert.throws(() => execute(request), /COMMAND_EXPIRED/);
   assert.deepEqual(store.readState().meals, request.patch.meals);
 }));
+
+void test('Nutrition rejects zero or negative nutritionGoals while allowing zero-calorie meals', () => fixture(({ command, execute, store }) => {
+  const validGoals = { calories: 2000, protein: 90, carbs: 250, fat: 65 };
+  assert.deepEqual(execute(command('nutrition', { nutritionGoals: validGoals })).state.nutritionGoals, validGoals);
+  for (const invalidGoals of [
+    { calories: 0, protein: 0, carbs: 0, fat: 0 },
+    { calories: 2000, protein: 0, carbs: 250, fat: 65 },
+    { calories: 2000, protein: 90, carbs: 0, fat: 65 },
+    { calories: 2000, protein: 90, carbs: 250, fat: 0 },
+    { calories: -100, protein: 90, carbs: 250, fat: 65 },
+    { calories: Number.NaN, protein: 90, carbs: 250, fat: 65 },
+    { calories: Number.POSITIVE_INFINITY, protein: 90, carbs: 250, fat: 65 },
+  ]) {
+    assert.throws(() => execute(command('nutrition', { nutritionGoals: invalidGoals })), /营养目标无效/);
+  }
+  assert.deepEqual(store.readState().nutritionGoals, validGoals);
+  const water = { id: 'zero-cal-drink', date: '2090-12-03', meal: '加餐', foods: '黑咖啡', calories: 0, protein: 0, carbs: 0, fat: 0 };
+  assert.deepEqual(execute(command('nutrition', { meals: [water] })).state.meals, [water]);
+}));
+

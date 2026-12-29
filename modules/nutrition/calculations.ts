@@ -6,15 +6,26 @@ export const nutritionRules = {
     minimumMinutes: 45,
     activityAlreadyIncludesTraining: 1.55,
   };
+const allowedSexes = new Set(['male', 'female']);
+const allowedGoals = new Set(['maintain', 'lose', 'gain']);
+const parseFiniteNumber = (value: unknown) => {
+  if (typeof value !== 'string') return Number.NaN;
+  const trimmed = value.trim();
+  return trimmed === '' ? Number.NaN : Number(trimmed);
+};
 export function nutritionSuggestion(base: Nutrients, profile: Pick<BodyProfile, 'eligible' | 'age' | 'activity'>, training?: TrainingDay) {
+  const age = parseFiniteNumber(profile.age);
   const eligible =
-    profile.eligible && Number(profile.age) >= 18 && Number(profile.age) <= 100;
-  const enabled =
+    profile.eligible && Number.isFinite(age) && age >= 18 && age <= 100;
+  const activity = parseFiniteNumber(profile.activity);
+  const validActivity = Number.isFinite(activity) && activity > 0;
+  const enabled = Boolean(
     training?.qualifyingHighIntensity &&
     training?.dynamicNutrition &&
     eligible &&
-    Number(profile.activity) <
-      nutritionRules.activityAlreadyIncludesTraining;
+    validActivity &&
+    activity < nutritionRules.activityAlreadyIncludesTraining,
+  );
   return {
     targets: {
       ...base,
@@ -28,10 +39,11 @@ export function nutritionSuggestion(base: Nutrients, profile: Pick<BodyProfile, 
         ? '动态调整已关闭，采用基础目标'
         : !eligible
           ? '未确认成人适用范围，保留基础目标'
-          : Number(profile.activity) >=
-              nutritionRules.activityAlreadyIncludesTraining
-            ? '基础活动系数已包含规律训练，不重复增加目标'
-            : '今日保留基础营养目标；跳过或低完成度训练不加量',
+          : !validActivity
+            ? '活动系数无效，保留基础目标'
+            : activity >= nutritionRules.activityAlreadyIncludesTraining
+              ? '基础活动系数已包含规律训练，不重复增加目标'
+              : '今日保留基础营养目标；跳过或低完成度训练不加量',
     adjusted: enabled,
   };
 }
@@ -146,8 +158,17 @@ export function validateMacroSplit(split: MacroSplit): MacroSplit {
 }
 
 export function estimateBodyTargets(bodyProfile: BodyProfile, macroSplit?: MacroSplit) {
-  const age = Number(bodyProfile.age), height = Number(bodyProfile.height), weight = Number(bodyProfile.weight), activity = Number(bodyProfile.activity);
-  if (!bodyProfile.eligible || !Number.isFinite(age + height + weight + activity) || age < 18 || age > 100 || height < 120 || height > 230 || weight < 35 || weight > 250) throw new Error('请填写有效的成人身体数据，并确认适用范围');
+  const age = parseFiniteNumber(bodyProfile.age), height = parseFiniteNumber(bodyProfile.height), weight = parseFiniteNumber(bodyProfile.weight), activity = parseFiniteNumber(bodyProfile.activity);
+  if (
+    !bodyProfile.eligible ||
+    ![age, height, weight, activity].every(Number.isFinite) ||
+    age < 18 || age > 100 ||
+    height < 120 || height > 230 ||
+    weight < 35 || weight > 250 ||
+    activity < 1 || activity > 2.5 ||
+    !allowedSexes.has(bodyProfile.sex) ||
+    !allowedGoals.has(bodyProfile.goal)
+  ) throw new Error('请填写有效的成人身体数据，并确认适用范围');
   const bmi = weight / (height / 100) ** 2;
   if (bodyProfile.goal === 'lose' && bmi < 18.5) throw new Error('当前体重偏低，不生成减脂目标，请咨询专业人员');
   const split = macroSplit === undefined ? DEFAULT_MACRO_SPLIT : validateMacroSplit(macroSplit);
