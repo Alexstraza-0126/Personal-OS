@@ -37,6 +37,7 @@ export type PlannerResult =
   | Readonly<{ status: 'invalid_input'; reason: 'request' | 'context' | 'clock'; message: string }>;
 export type PlannerOptions = Readonly<{
   now: string;
+  weekendWindow?: Readonly<{ startTime: string; endTime: string }>;
   deadlineAt?: string | null;
   notBefore?: string | null;
   excludedSlots?: readonly Readonly<{ startAt: string; endAt: string }>[];

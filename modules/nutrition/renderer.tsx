@@ -123,11 +123,21 @@ export function useNutritionDialog(params: Params) {
   }
   const aiReady = Boolean(request);
   const todayMeals = meals.filter(meal => meal.date === todayIso);
-  const [mealForm, setMealForm] = useState({ date: initialDate, meal: '午餐' as MealRecord['meal'], foods: '', protein: '', carbs: '', fat: '', calories: '' });
+  const [mealForm, updateMealForm] = useState({ date: initialDate, meal: '午餐' as MealRecord['meal'], foods: '', protein: '', carbs: '', fat: '', calories: '' });
   const [nutritionBusy, setNutritionBusy] = useState(false);
   const [nutritionEstimateNote, setNutritionEstimateNote] = useState('');
   const [nutritionEstimate, setNutritionEstimate] = useState<NutritionGoals | null>(null);
   const [nutritionBasis, setNutritionBasis] = useState('');
+  const estimateRevision = useRef(0);
+  function cancelEstimate() {
+    estimateRevision.current++;
+    setNutritionBusy(false);
+    setNutritionEstimateNote('');
+  }
+  function setMealForm(next: Parameters<typeof updateMealForm>[0]) {
+    cancelEstimate();
+    updateMealForm(next);
+  }
   const seen = new Set<string>();
   const selectedMeals = meals.filter(meal => {
     if (meal.date !== mealForm.date || (meal.id && seen.has(meal.id))) return false;
@@ -198,6 +208,7 @@ export function useNutritionDialog(params: Params) {
 
   const addMeal = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    cancelEstimate();
     if (!mealForm.date || !mealForm.foods.trim()) return;
     const protein = Math.max(0, Number(mealForm.protein) || 0);
     const carbs = Math.max(0, Number(mealForm.carbs) || 0);
@@ -213,6 +224,7 @@ export function useNutritionDialog(params: Params) {
   const estimateMealNutrition = async () => {
     const foods = mealForm.foods.trim();
     if (!foods || nutritionBusy) { if (!foods) showNotice('请先填写吃了什么和大致份量'); return; }
+    const revision = ++estimateRevision.current;
     setNutritionBusy(true);
     setNutritionEstimateNote('');
     try {
@@ -233,15 +245,17 @@ export function useNutritionDialog(params: Params) {
         estimate = estimateFromFoodReference(foods);
         if (estimate) source = '由本地常见食物库估算';
       }
+      if (revision !== estimateRevision.current) return;
       if (!estimate) throw new Error(aiFailure || '本地食物库暂未识别；可配置有效 AI，或手动填写包装营养表');
-      setMealForm((form) => ({ ...form, calories: String(estimate.calories), protein: String(estimate.protein), carbs: String(estimate.carbs), fat: String(estimate.fat) }));
+      updateMealForm((form) => ({ ...form, calories: String(estimate.calories), protein: String(estimate.protein), carbs: String(estimate.carbs), fat: String(estimate.fat) }));
       setNutritionEstimateNote(`${source} · 默认份量仅粗估，需核对包装或重量；咖啡按无糖无奶，红豆卷按普通单个、香肠按小条。保存前可手动调整`);
       showNotice('营养数据已自动填入');
     } catch (error) {
+      if (revision !== estimateRevision.current) return;
       setNutritionEstimateNote(error instanceof Error ? error.message : '营养估算失败');
       showNotice(error instanceof Error ? error.message : '营养估算失败');
     } finally {
-      setNutritionBusy(false);
+      if (revision === estimateRevision.current) setNutritionBusy(false);
     }
   };
 
