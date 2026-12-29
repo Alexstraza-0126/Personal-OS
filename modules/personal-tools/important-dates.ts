@@ -33,7 +33,7 @@ export function importantDates(tasks: ImportantDatesSnapshot['tasks'], events: I
     const date = pureDate ? task.dueAt : shanghaiClock(instant!).date;
     if (date < today) continue;
     representedTasks.add(task.id);
-    items.push({ key: `task:${task.id}`, id: task.id, kind: 'task', title: task.title, date, days: calendarDays(date, today), source: task.courseName || task.knowledgeSource?.courseName || task.project || '任务截止', high: task.priority === 'high' });
+    items.push({ key: `task:${task.id}`, id: task.id, kind: 'task', title: task.title, date, time: instant ? shanghaiClock(instant).time : undefined, days: calendarDays(date, today), source: task.courseName || task.knowledgeSource?.courseName || task.project || '任务截止', high: task.priority === 'high' });
   }
   for (const event of events) {
     if (tasks.some(task => task.scheduledEventId === event.id && (representedTasks.has(task.id) || ['done', 'cancelled'].includes(task.status)))) continue;
@@ -42,7 +42,7 @@ export function importantDates(tasks: ImportantDatesSnapshot['tasks'], events: I
     const date = event.date || (event.week && event.day ? dateForPosition(event.week, event.day) : '');
     if (!validDate(date) || date < today) continue;
     if (event.startTime && Date.parse(`${date}T${event.startTime}:00+08:00`) < now.getTime()) continue;
-    items.push({ key: `event:${event.id}`, id: event.id, kind: 'event', title: event.title, date, days: calendarDays(date, today), source: event.important ? '日历 · 已标记重要' : '日历 · 考试 / 截止', high: false });
+    items.push({ key: `event:${event.id}`, id: event.id, kind: 'event', title: event.title, date, time: event.startTime || undefined, days: calendarDays(date, today), source: event.important ? '日历 · 已标记重要' : '日历 · 考试 / 截止', high: false });
   }
   for (const milestone of milestones) {
     const date = occurrence(milestone, today);
@@ -51,5 +51,6 @@ export function importantDates(tasks: ImportantDatesSnapshot['tasks'], events: I
   }
   // Deduplicate source IDs; distinct unlinked items with identical titles remain distinct.
   return [...new Map(items.map(item => [item.key, item])).values()]
-    .sort((a, b) => a.days - b.days || Number(b.high) - Number(a.high) || a.key.localeCompare(b.key)).slice(0, 5);
+    .sort((a, b) => a.days - b.days || Number(b.high) - Number(a.high) ||
+      (a.time ?? '24:00').localeCompare(b.time ?? '24:00') || a.key.localeCompare(b.key)).slice(0, 5);
 }

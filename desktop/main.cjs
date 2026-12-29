@@ -4,8 +4,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const aiDefaults = require('./ai-defaults.json');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
-const { createPersonalToolsAuthority } = require('./personal-tools-bridge.cjs');
-const { chatBasis, wellnessBasis, assertAgendaBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
+const { createPersonalToolsAuthority, createBackupImportCheck } = require('./personal-tools-bridge.cjs');
+const { chatBasis, wellnessBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
 
 // Set paths before acquiring the instance lock or opening either database.
 const desktopDataDirectory = process.versions?.electron
@@ -504,13 +504,7 @@ handlePersonalTools('import-backup', (_sender, request, legacyPatch) => {
   if (Object.hasOwn(legacyPatch, 'materials') || Object.hasOwn(legacyPatch, 'materialsRoot')) {
     throw new Error('备份导入不能直接替换托管文件或资料路径');
   }
-  const result = executeToolCommand(request, patch, () => {
-    assertAgendaBasis(personalStore, legacyPatch, Object.keys(patch));
-    if (Object.hasOwn(patch, 'materialCollections') &&
-        !require('node:util').isDeepStrictEqual(legacyPatch.baseMaterialCollections, personalStore.readState().materialCollections ?? [])) {
-      throw new Error('资料分类已变化，请重新核对备份');
-    }
-  });
+  const result = executeToolCommand(request, patch, createBackupImportCheck(personalStore, legacyPatch, patch));
   return { result, calendarRevision: personalStore.getRevision(), wellness: wellnessBasis(personalStore.readState()) };
 });
 
@@ -631,10 +625,10 @@ handleApplicationIpc('qishi:personal:activity', async (_event, command) => {
   return personalStore.recordSession(command);
 });
 
-handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate, narrative) => {
+handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate, narrative, expectedFacts) => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.reviewDay(localDate, narrative);
+  return personalStore.reviewDay(localDate, narrative, expectedFacts);
 });
 
 handleApplicationIpc('qishi:personal:review:preview', async (_event, localDate) => {
@@ -681,7 +675,7 @@ async function generateDueDailyReviews(now = new Date()) {
     const facts = personalStore.factsForDay(date);
     if (!facts.scheduledBlocks && !facts.addedBlocks && !facts.focusSeconds) continue;
     const narrative = `计划时间块 ${facts.scheduledBlocks} 项，已标记完成 ${facts.completedBlocks} 项；已记录专注 ${Math.floor(facts.focusSeconds / 60)} 分钟。${facts.planSource === 'reconstructed' ? '当天缺少计划快照，计划数根据当前日程重建。' : ''}`;
-    personalStore.reviewDay(date, narrative);
+    personalStore.reviewDay(date, narrative, facts);
   }
 }
 

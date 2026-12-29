@@ -1,4 +1,5 @@
 'use client';
+import { canDeferInvitation } from './snooze-window';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { archivePreview } from './archive';
@@ -34,7 +35,7 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
         setHistory(false);
         if (mounted.current && result.check.status !== 'error') onSuggestionFound?.();
       }
-      if (result.check?.status === 'error') setError(result.check.message); else setNotice(result.check?.message ?? success);
+      if (result.check?.status === 'error') setError(result.check.message); else setNotice(result.check?.explanation ? result.check.message + '。' + result.check.explanation : result.check?.message ?? success);
       if (result.draft && onPrepare) onPrepare(result.draft); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败，请重新载入。'); }
     finally { lock.current = false; setBusy(false); }
@@ -63,7 +64,7 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
       <details><summary>容量 · 正文 {snapshot.suggestions.length}/{MAX_SUGGESTIONS} · 去重记录 {snapshot.ledger.length}/{MAX_SUGGESTION_LEDGER}</summary>
         <p>可清理到期正文 {expired} 条，已结束且冷却满 30 天的标准去重记录 {reclaimable} 条。其余去重记录保留。暂无空间时请稍后重新载入。</p>
         {client?.archive && <Button variant="outline" size="sm" disabled={busy || !(expired || reclaimable)} onClick={() => {
-          if (window.confirm(`永久清理 ${expired} 条到期正文和 ${reclaimable} 条去重记录？请先保留完整本地备份，清理后无法撤销。`)) {
+          if (window.confirm(`永久清理 ${expired} 条到期正文和 ${reclaimable} 条去重记录？清理前请先完成本地备份。清理后无法撤销，退回旧版也不能恢复已删除的记录。`)) {
             void run(() => client.archive!(now, options(snapshot)), '清理完成，可重新检查最新建议。');
           }
         }}>清理到期记录</Button>}
@@ -73,10 +74,15 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
       {!items.length && <p className="proactive-empty">{history ? '暂无已处理或保留记录。' : '暂无待处理建议。这里不会自动生成或推送建议。'}</p>}
       <div className="proactive-list">{items.map(item => { const status = displaySuggestionStatus(item, now); return <article className="suggestion-item" aria-label={item.title} key={item.id}>
         <div className="suggestion-heading"><span className="suggestion-type">{suggestionTypeLabels[item.type]}</span><span className="suggestion-status">{suggestionStatusLabels[status]}</span></div><h3>{item.title}</h3><p>{item.description}</p>
+        {history && <p>最后操作 · {item.lastAction ? suggestionStatusLabels[item.lastAction]
+          : ['accepted', 'dismissed', 'snoozed'].includes(item.status) ? suggestionStatusLabels[item.status] : '未知'}
+          {' · '}有效至 {proactiveTime(item.expiresAt)}（北京时间）</p>}
         <small>创建于 <time dateTime={item.createdAt}>{proactiveTime(item.createdAt)}</time></small>
         <div className="proactive-actions"><Button variant="ghost" size="sm" disabled={busy} onClick={() => setDetail(detail === item.id ? null : item.id)}>{detail === item.id ? '收起' : '查看'}</Button>
           {(status === 'new' || status === 'snoozed') && <Button variant="outline" size="sm" disabled={busy || !client} onClick={() => client && void run(() => client.ignore(item.id, options(snapshot)), '已忽略，本周期不会重新生成。')}>忽略</Button>}
-          {status === 'new' && !history && <><Button variant="outline" size="sm" disabled={busy || !client} onClick={() => setSnooze({ item, until: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) })}>稍后提醒</Button>
+          {status === 'new' && !history && <>
+            {!canDeferInvitation(item, snapshot.policy, now) && <small>邀请到期前没有可用恢复时间，请直接处理或忽略。</small>}
+            <Button variant="outline" size="sm" disabled={busy || !client || !canDeferInvitation(item, snapshot.policy, now)} onClick={() => setSnooze({ item, until: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) })}>稍后提醒</Button>
             <Button variant="outline" size="sm" disabled={busy || !client || !canStart || !onPrepare || item.type === 'goal_review'} onClick={() => client && void run(async () => {
               await beforePrepare?.(); return client.preparePlanning(item.id, options(snapshot));
             }, '已核对事实并准备规划输入；请自行确认发送。')}>开始处理</Button></>}

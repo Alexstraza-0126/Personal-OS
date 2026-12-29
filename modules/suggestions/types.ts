@@ -38,6 +38,7 @@ export type Suggestion = Readonly<SuggestionKey & {
   title: string;
   description: string;
   status: SuggestionStatus;
+  lastAction?: 'accepted' | 'dismissed' | 'snoozed';
   createdAt: string;
   updatedAt: string;
   expiresAt: string;

@@ -12,7 +12,12 @@ export class ClassificationQueue {
   private admissions = new Set<Promise<ClassificationRecord>>();
   private closed = false;
   constructor(private readonly store: ClassificationStore, private readonly documents: DocumentStore,
-    private readonly provider: ClassificationProvider, private readonly timeoutMs = 60000) { store.interrupt(); }
+    private readonly provider: ClassificationProvider, private readonly isActive: (hash: string) => boolean,
+    private readonly timeoutMs = 60000) { store.interrupt(); }
+
+  private requireActive(hash: string): void {
+    if (!this.isActive(hash)) throw new ClassificationError('NOT_INDEXED', '文件不在已启用的资料索引中');
+  }
 
   enqueue(hash: string): Promise<ClassificationRecord> {
     const request = this.admit(hash);
@@ -23,10 +28,12 @@ export class ClassificationQueue {
   private async admit(hash: string): Promise<ClassificationRecord> {
     if (this.closed) throw new ClassificationError('QUEUE_CLOSED', 'AI 分类服务已关闭');
     validateHash(hash);
-    // Validate before reading credentials; re-read after async configuration loading to handle removal.
+    // Validate before reading credentials; re-read after async configuration loading to handle pause/removal.
+    this.requireActive(hash);
     prepareClassificationInput(this.documents.getDocumentContent(hash));
     const profile = await this.provider.getProfile();
     if (this.closed) throw new ClassificationError('QUEUE_CLOSED', 'AI 分类服务已关闭');
+    this.requireActive(hash);
     const input = prepareClassificationInput(this.documents.getDocumentContent(hash));
     const existing = this.store.find(hash, profile);
     if ((!existing || existing.record.status === 'failed') && this.pending.length >= 32) throw new ClassificationError('QUEUE_FULL', 'AI 分类队列已满，请稍后重试');
@@ -48,6 +55,7 @@ export class ClassificationQueue {
       const controller = new AbortController(); this.controller = controller;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
+        this.requireActive(job.record.fileHash);
         const input = prepareClassificationInput(this.documents.getDocumentContent(job.record.fileHash));
         if (classificationInputHash(input) !== job.inputHash) throw new ClassificationError('INPUT_CHANGED', '文档解析内容已改变，请重新分类');
         const aborted = new Promise<never>((_, reject) => {
@@ -55,9 +63,17 @@ export class ClassificationQueue {
             this.closed ? 'INTERRUPTED' : 'TIMEOUT', this.closed ? '分类已中断，请手动重试' : 'AI 分类超时，请稍后重试')), { once: true });
         });
         timer = setTimeout(() => controller.abort(), this.timeoutMs);
-        const response = await Promise.race([this.provider.classify(input, job.profile, controller.signal), aborted]);
+        const response = await Promise.race([this.provider.classify(input, job.profile, controller.signal, () => {
+          if (this.closed || controller.signal.aborted) {
+            throw new ClassificationError(this.closed ? 'INTERRUPTED' : 'TIMEOUT',
+              this.closed ? '分类已中断，请手动重试' : 'AI 分类超时，请稍后重试');
+          }
+          this.requireActive(job.record.fileHash);
+        }), aborted]);
+        if (this.closed) continue;
+        this.requireActive(job.record.fileHash);
         const result = validateClassificationResult(response.result, input);
-        if (!this.closed) this.store.complete(job, result, response.model);
+        this.store.complete(job, result, response.model);
       } catch (error) {
         this.store.fail(job, error instanceof ClassificationError ? error.code : 'CLASSIFICATION_FAILED',
           error instanceof ClassificationError ? error.message : 'AI 分类或保存失败，请检查连接后重试');

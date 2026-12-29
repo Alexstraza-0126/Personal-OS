@@ -11,11 +11,14 @@ import type { CharacterActivity, CharacterLifeSnapshot, CharacterMood } from './
 
 type Listener = (snapshot: CharacterLifeSnapshot) => void;
 type Moment = Readonly<{ mood: CharacterMood; priority: number; endsAt: number; revision: number }>;
+const MAX_TRACKED_REQUEST_IDS = 64;
 
 /** Character state owner. No timer, React, asset, storage or business-module dependency. */
 export class CharacterLifeController {
   private readonly listeners = new Set<Listener>();
   private readonly acceptedAt = new Map<CharacterReactionEventType, number>();
+  private readonly supersededRequestIds = new Set<string>();
+  private readonly endedRequestIds = new Set<string>();
   private experience = new CharacterExperience(0);
   private snapshot: CharacterLifeSnapshot = Object.freeze({
     experience: this.experience.getSnapshot(),
@@ -61,7 +64,8 @@ export class CharacterLifeController {
     let accepted = true;
     switch (event.type) {
       case 'user_message_received':
-        if (this.activity === 'thinking' && event.requestId !== this.requestId) { accepted = false; break; }
+        if (this.isStaleRequestId(event.requestId)) { accepted = false; break; }
+        this.retireActiveRequests(event.requestId);
         this.experience.receiveMessage(event.requestId, event.empathy, now);
         accepted = this.snapshot.experience !== this.experience.getSnapshot();
         break;
@@ -83,8 +87,9 @@ export class CharacterLifeController {
         accepted = this.snapshot.experience !== this.experience.getSnapshot();
         break;
       case 'ai_thinking_start':
-        // A repeated start cannot reset an in-flight response or extend its presentation.
-        if (event.requestId === this.requestId) { accepted = false; break; }
+        // A repeated or superseded start cannot reset an in-flight response or extend its presentation.
+        if (event.requestId === this.requestId || this.isStaleRequestId(event.requestId)) { accepted = false; break; }
+        this.retireActiveRequests(event.requestId);
         this.requestId = event.requestId;
         this.activity = 'thinking';
         this.experience.beginThinking(now, event.requestId);
@@ -108,9 +113,8 @@ export class CharacterLifeController {
         break;
       case 'ai_request_failed':
         if (event.requestId !== this.requestId) { accepted = false; break; }
-        this.outcome = null;
+        this.outcome = 'planning_failed';
         this.endAi(now);
-        this.presentReaction('planning_failed', now);
         break;
       case 'user_clicked_character':
         this.experience.cancelStartup();
@@ -142,10 +146,14 @@ export class CharacterLifeController {
         if (this.activity !== 'idle' || this.interacting || this.moment !== null) { accepted = false; break; }
         this.checkIdle(now);
         break;
-      case 'user_activity_resumed':
+      case 'user_activity_resumed': {
+        const wasSleeping = this.sleeping;
+        const hadIdle = this.idleSince !== null && this.idleSince !== now;
         this.sleeping = false;
         this.idleSince = null;
+        accepted = wasSleeping || hadIdle;
         break;
+      }
       case 'user_interaction_started':
         this.experience.cancelStartup();
         this.interacting = true;
@@ -160,7 +168,7 @@ export class CharacterLifeController {
       }
     }
     this.updateIdleClock(now);
-    return accepted || changed || this.durationChanged(now) ? this.publish(now) : this.snapshot;
+    return accepted || changed || this.stateChanged(now) ? this.publish(now) : this.snapshot;
   }
 
   /** The owner schedules nextUpdateAt. Late callbacks re-evaluate the current deadline. */
@@ -181,6 +189,8 @@ export class CharacterLifeController {
     this.outcome = null;
     this.completed = false;
     this.endAi(this.lastTime ?? 0);
+    this.supersededRequestIds.clear();
+    this.endedRequestIds.clear();
   }
 
   private presentReaction(type: CharacterReactionEventType, now: number): boolean {
@@ -239,12 +249,17 @@ export class CharacterLifeController {
     return end === null ? null : Math.max(0, end - now);
   }
 
-  private durationChanged(now: number): boolean {
+  private stateChanged(now: number): boolean {
     return this.snapshot.experience !== this.experience.getSnapshot()
-      || this.snapshot.remainingDuration !== this.remainingDuration(now) || this.snapshot.nextUpdateAt !== this.nextUpdateAt(now);
+      || this.snapshot.nextUpdateAt !== this.nextUpdateAt(now);
+  }
+
+  private durationChanged(now: number): boolean {
+    return this.stateChanged(now) || this.snapshot.remainingDuration !== this.remainingDuration(now);
   }
 
   private endAi(now: number): void {
+    this.trackRequestId(this.endedRequestIds, this.requestId);
     this.experience.endThinking();
     this.experience.endConversation();
     this.activity = 'idle';
@@ -256,6 +271,33 @@ export class CharacterLifeController {
     this.completed = false;
     if (completed) this.presentReaction('business_completed', now);
     else if (outcome) this.presentReaction(outcome, now);
+  }
+
+  private retireActiveRequests(nextRequestId: string): void {
+    this.endedRequestIds.delete(nextRequestId);
+    const activeConversationId = this.experience.getSnapshot().conversation.requestId;
+    if (activeConversationId !== null && activeConversationId !== nextRequestId) {
+      this.trackRequestId(this.supersededRequestIds, activeConversationId);
+    }
+    if (this.requestId !== null && this.requestId !== nextRequestId) {
+      this.trackRequestId(this.supersededRequestIds, this.requestId);
+    }
+  }
+
+  private trackRequestId(target: Set<string>, requestId: string | null): void {
+    if (!requestId) return;
+    target.delete(requestId);
+    target.add(requestId);
+    if (target.size > MAX_TRACKED_REQUEST_IDS) {
+      const oldest = target.values().next().value;
+      if (oldest !== undefined) target.delete(oldest);
+    }
+  }
+
+  private isStaleRequestId(requestId: string): boolean {
+    return this.supersededRequestIds.has(requestId)
+      || ((this.activity !== 'idle' || this.experience.getSnapshot().conversation.requestId !== null)
+        && this.endedRequestIds.has(requestId));
   }
 
   private publish(now: number): CharacterLifeSnapshot {

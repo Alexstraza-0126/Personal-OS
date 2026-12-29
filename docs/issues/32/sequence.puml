@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+participant "日复盘" as p0
+participant "存储层" as p1
+participant "任务表" as p2
+p0 -> p1: 指定北京时间日期
+p1 -> p2: 读取已完成任务
+p2 -> p1: 返回带时区时间戳
+p1 -> p0: 返回落入当日的完成数
+@enduml

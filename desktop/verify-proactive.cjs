@@ -211,6 +211,20 @@ test('accepted records only intent and cannot be revived; no Proposal is created
   assert.throws(() => service.updateSuggestionStatus(record.id, { status: 'new' }, confirmed(service)), errorCode('INVALID_TRANSITION'));
   assert.equal(personal.db.prepare('SELECT COUNT(*) AS count FROM plan_proposals').get().count, 0);
 }));
+test('expiry preserves confirmed actions and cannot invent missing ones', () => fixture(({ service, setClock }) => {
+  enable(service);
+  for (const [index, status] of [null, 'accepted', 'dismissed', 'snoozed'].entries()) {
+    const item = service.createSuggestion(input({ topicKey: 'case:' + index }), version(service));
+    if (status) service.updateSuggestionStatus(item.id, status === 'snoozed'
+      ? { status, snoozedUntil: '2030-01-02T00:00:00.000Z' } : { status }, confirmed(service));
+  }
+  setClock(input().expiresAt);
+  assert.equal(service.expireSuggestions(version(service)), 4);
+  assert.deepEqual(service.listSuggestions().map(record => record.lastAction), [undefined, 'accepted', 'dismissed', 'snoozed']);
+  assert.ok(service.listSuggestions().every(record => record.status === 'expired'));
+  assert.equal(service.getSnapshot().ledger.length, 4);
+}));
+
 test('expiry is explicit and atomic; read-only availability never exposes elapsed records', () => fixture(({ service, setClock }) => {
   enable(service); const one = service.createSuggestion(input(), version(service));
   const two = service.createSuggestion(input({ topicKey: 'task:t2' }), version(service));
