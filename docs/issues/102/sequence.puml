@@ -7,6 +7,11 @@ participant "草稿工厂" as p2
 participant "训练编辑器" as p3
 p0 -> p1: 选择复用为新计划
 p1 -> p2: 提取动作与目标
+alt 无结构化动作
+p2 --> p1: 不创建计划
+p1 --> p0: 说明可手动新建
+else 有可用动作
 p2 -> p3: 返回新编号及空实绩
 p0 -> p3: 调整日期后确认排期或放弃
+end
 @enduml

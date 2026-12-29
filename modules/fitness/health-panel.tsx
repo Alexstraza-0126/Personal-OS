@@ -1005,9 +1005,14 @@ export function HealthPanel({
         </>
       )}
       {tab === 'history' && <WorkoutHistory input={input} today={today} onRepeat={item => {
+        const next = repeatTraining(item, today, `workout-${crypto.randomUUID()}`);
+        if (!next) {
+          setMessage('这条记录没有可直接复用的动作明细，请在「训练执行」中手动新建计划。');
+          return;
+        }
         if (draft && JSON.stringify(draft) !== savedDraft.current &&
             !window.confirm('当前训练有未保存修改，确定放弃并复用历史训练吗？')) return;
-        open(repeatTraining(item, today, `workout-${crypto.randomUUID()}`));
+        open(next);
       }} onEdit={item => setRecordEditor({ initial: item })} onDelete={onRecordDelete} onMeal={onMeal} />}
       {tab === 'preferences' && (
         <>

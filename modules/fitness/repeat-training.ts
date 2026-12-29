@@ -1,9 +1,11 @@
-import { normalizeWorkout, type WorkoutSession } from './health';
+import type { WorkoutSession } from './health';
 
-export function repeatTraining(record: WorkoutSession, today: string, id: string): WorkoutSession {
+export function repeatTraining(record: WorkoutSession, today: string, id: string): WorkoutSession | null {
   const source = record.plannedSession ?? record;
-  const actions = normalizeWorkout(source).exerciseEntries ?? [];
-  const entries = (actions.length ? actions : normalizeWorkout(record).exerciseEntries ?? [])
+  // Normalizing legacy free text here could turn notes or recorded weights into action names.
+  const actions = source.exerciseEntries?.length ? source.exerciseEntries : record.exerciseEntries;
+  if (!actions?.length || actions.some(item => !item.name.trim())) return null;
+  const entries = actions
     .map((item, order) => ({
       id: `${id}-exercise-${order}`, name: item.name, order,
       targetSets: item.targetSets, minReps: item.minReps, maxReps: item.maxReps,

@@ -22,3 +22,17 @@ test('a new plan copies exercise goals but cannot edit or disclose the historica
   assert.equal(action.sets.length, 1);
   assert.notEqual(next.exerciseEntries[0].id, action.id);
 });
+
+test('a free-text workout cannot silently become an empty plan or copy past measurements', () => {
+  const textOnly = { id: 'manual', title: '补录', status: 'completed', exercises: '跳绳、慢跑',
+    rawLog: '旧重量60kg', exerciseEntries: [], scheduleEventId: 'old' };
+  const saved = structuredClone(textOnly);
+  assert.equal(repeatTraining(textOnly, '2026-12-20', 'new'), null);
+  assert.equal(repeatTraining({ ...textOnly, exerciseEntries: undefined }, '2026-12-20', 'new'), null);
+  assert.deepEqual(textOnly, saved);
+  const plan = { ...textOnly, id: 'original', exerciseEntries: [exercise('跳绳')] };
+  const next = repeatTraining({ ...textOnly, plannedSession: plan }, '2026-12-20', 'new');
+  assert.equal(next.exercises, '跳绳');
+  assert.equal(next.rawLog, undefined);
+  assert.equal(next.scheduleEventId, undefined);
+});
