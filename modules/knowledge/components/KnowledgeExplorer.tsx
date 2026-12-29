@@ -831,7 +831,7 @@ export function KnowledgeExplorer({
       >
         <summary>本地正文搜索与引用来源</summary>
         {searchOpen && (
-          <KnowledgeSearch api={api} folders={folders} revision={revision} />
+          <KnowledgeSearch courses={courses} api={api} folders={folders} revision={revision} />
         )}
       </details>
     </section>

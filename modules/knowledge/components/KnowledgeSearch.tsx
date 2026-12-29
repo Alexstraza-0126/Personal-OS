@@ -36,25 +36,27 @@ function SearchHit({ hit, api, folderId }: { hit: KnowledgeSearchHit; api: Knowl
     {hit.additional?.map(part => <details key={part.fragment.fragmentId}>
       <summary>展开本页另一处命中 · {part.term}</summary>
       <PageSnippet hit={part} />
-      <KnowledgeCitationSourceButton api={api} source={part.source} />
+      <KnowledgeCitationSourceButton api={api} location={hit.location} source={part.source} />
     </details>)}
     <p className="knowledge-path">上次索引位置：{source?.path ?? hit.path}</p>
     <div className="knowledge-actions"><span>{hit.locationCount} 个已索引位置</span>
       <Button size="sm" variant="outline" disabled={checking} onClick={() => {
         const current = generation.current; setChecking(true); setError('');
-        void api.checkDocumentSource(hit.fileHash, folderId).then(info => { if (current === generation.current) setSource(info); })
+        void api.checkDocumentSource(hit.fileHash, folderId, hit.location).then(info => { if (current === generation.current) setSource(info); })
           .catch(cause => { if (current === generation.current) setError(message(cause)); })
           .finally(() => { if (current === generation.current) setChecking(false); });
       }}>{checking ? '正在检查…' : '检查来源'}</Button>
       {source && <span className={source.status === 'available' ? 'knowledge-source-available' : 'knowledge-parse-error'}>{sourceLabels[source.status]}</span>}
     </div>
-    <KnowledgeCitationSourceButton key={hit.fragment.fragmentId} api={api} source={hit.source} />
+    <KnowledgeCitationSourceButton key={hit.fragment.fragmentId} api={api} location={hit.location} source={hit.source} />
     {error && <p className="knowledge-error" role="alert">{error}</p>}
   </li>;
 }
-export function KnowledgeSearch({ api, folders, revision }: { api: KnowledgeDesktopApi; folders: KnowledgeFolder[]; revision: number }) {
+export function KnowledgeSearch({ api, folders, revision, courses }: { courses: readonly { name: string }[]; api: KnowledgeDesktopApi; folders: KnowledgeFolder[]; revision: number }) {
   const id = useId();
   const [query, setQuery] = useState(''), [category, setCategory] = useState<SearchCategory>('all'), [folderId, setFolderId] = useState('');
+  const [scope, setScope] = useState('');
+  const [registered, setRegistered] = useState<string[]>([]);
   const [request, setRequest] = useState<KnowledgeSearchQuery | null>(null);
   const [answer, setAnswer] = useState<{ request: KnowledgeSearchQuery; result?: KnowledgeSearchResult; error?: string } | null>(null);
   const [info, setInfo] = useState<KnowledgeSearchIndexInfo | null>(null);
@@ -66,6 +68,14 @@ export function KnowledgeSearch({ api, folders, revision }: { api: KnowledgeDesk
   const result = answer?.request === request ? answer?.result : undefined;
   const queryError = answer?.request === request ? answer?.error : undefined;
 
+  useEffect(() => {
+    let active = true;
+    void api.browseExplorer({ folderId: '', limit: 1 }).then(page => {
+      if (active) setRegistered(page.groups.map(group => group.course).filter(name => name && name !== '待确认'));
+    }).catch(() => { if (active) setRegistered([]); });
+    return () => { active = false; };
+  }, [api, revision, refresh, courses]);
+  const courseOptions = [...new Set([...courses.map(item => item.name), ...registered])];
   useEffect(() => {
     if (rebuilding) return;
     let active = true;
@@ -99,9 +109,15 @@ export function KnowledgeSearch({ api, folders, revision }: { api: KnowledgeDesk
     <h3>本地正文检索</h3>
     <p className="knowledge-help">搜索已解析文字，不调用 AI。空格分隔多个关键词，同一页需全部包含；每词至少 2 个字符，英文不区分大小写。也可只选择类别或目录。</p>
     <p className="knowledge-help">结果来自上次解析快照。原文件变化后请重新扫描、解析；“检查来源”仅核对路径、大小和修改时间。</p>
-    <form onSubmit={event => { event.preventDefault(); setNotice(''); setRequest({ query, category, folderId, limit: 20, offset: 0 }); }}>
+    <form onSubmit={event => { event.preventDefault(); setNotice(''); setRequest({ query, category, folderId, courseName: scope === '-' ? null : scope.slice(1) || undefined, limit: 20, offset: 0 }); }}>
       <label htmlFor={`${id}-query`}>正文关键词</label><input id={`${id}-query`} value={query} maxLength={120} placeholder="例如：半导体 能带"
         onChange={event => setQuery(event.target.value)} />
+      <label htmlFor={`${id}-course`}>所属课程</label>
+      <select id={`${id}-course`} value={scope} onChange={event => setScope(event.target.value)}>
+        <option value="">全部课程</option><option value="-">未关联资料</option>
+        {scope.startsWith('+') && !courseOptions.includes(scope.slice(1)) && <option value={scope}>{scope.slice(1)}（当前无归属）</option>}
+        {courseOptions.map(name => <option key={name} value={'+' + name}>{name}</option>)}
+      </select>
       <label htmlFor={`${id}-category`}>资料类别</label><select id={`${id}-category`} value={category} onChange={event => setCategory(event.target.value as SearchCategory)}>
         <option value="all">全部类别</option>{DOCUMENT_CATEGORIES.map(value => <option key={value} value={value}>{DOCUMENT_CATEGORY_LABELS[value]}</option>)}
         <option value="unclassified">未分类</option>
@@ -109,7 +125,7 @@ export function KnowledgeSearch({ api, folders, revision }: { api: KnowledgeDesk
       <label htmlFor={`${id}-folder`}>来源目录</label><select id={`${id}-folder`} value={folderId} onChange={event => setFolderId(event.target.value)}>
         <option value="">全部目录</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folderLabel(folder, folders)}{!folder.enabled && '（已暂停）'}</option>)}
       </select>
-      <Button type="submit" size="sm" disabled={rebuilding || (!query.trim() && category === 'all' && !folderId)}>搜索正文</Button>
+      <Button type="submit" size="sm" disabled={rebuilding || (!query.trim() && category === 'all' && !folderId && !scope)}>搜索正文</Button>
     </form>
     <div className="knowledge-actions"><span>{infoBusy ? '正在读取检索索引…' : infoError ? '暂无最新统计' : info ? `可检索：${info.parsedFiles} 个文件 · ${info.indexedPages} 页` : '正在读取检索索引…'}</span>
       <Button size="sm" variant="outline" disabled={rebuilding} onClick={() => {

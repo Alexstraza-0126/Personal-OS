@@ -10,9 +10,10 @@ import { createClassificationProvider } from './classification/classification-pr
 import type { ClassificationAiConfig, ClassificationProvider, KnowledgeCategory } from '../contracts/classification/classification-types';
 import type { KnowledgeContextRequest, KnowledgeContextResult, KnowledgeToolRequest, KnowledgeToolResult } from '../contracts/retrieval';
 import { checkKnowledgeContext, runKnowledgeTool } from './retrieval';
+import { normalizeSearchQuery } from './search/search-query';
 import { SearchService } from './search/search-service';
 import { checkSearchSource } from './search/search-source';
-import type { KnowledgeSearchQuery } from '../contracts/search/search-types';
+import type { KnowledgeSearchQuery, SearchLocation } from '../contracts/search/search-types';
 import { validateHash } from './parser/document-store';
 import { KnowledgeCitationResolver } from './citation/knowledge-citation-resolver';
 import type { KnowledgeCitation, KnowledgeCitationSource } from '../contracts/citation/citation-types';
@@ -352,19 +353,39 @@ export class KnowledgeManager {
   assertAccessRevision(revision: unknown): void {
     if (this.closed || revision !== this.accessRevision) throw new Error('资料库已变化，请重新提问。');
   }
-  searchDocuments(options: KnowledgeSearchQuery) { return this.searchService.search(options); }
-  createCitation(source: KnowledgeCitationSource) { return this.enqueue(() => this.citationResolver.createCitation(source)); }
+  searchDocuments(options: KnowledgeSearchQuery) {
+    if (options?.courseName === undefined) return this.searchService.search(options);
+    const { courseName, folderId } = normalizeSearchQuery(options);
+    const folders = this.database.listFolders();
+    const roots = folders.filter(root => !folderId || root.id === folderId);
+    const locations: [string, string, string][] = [];
+    for (const root of roots) {
+      for (const node of this.database.explorer.snapshot(root.id)) {
+        if (!node.hash || node.missing || node.kind !== 'file') continue;
+        const file = explorerView(node, folders, this.courses);
+        if (file.course.courseName === courseName) locations.push([node.hash, root.id, node.key]);
+      }
+    }
+    return this.searchService.search(options, {
+      folderIds: roots.map(root => root.id), locations,
+    });
+  }
+  createCitation(source: KnowledgeCitationSource, location?: SearchLocation) {
+    return this.enqueue(() => this.citationResolver.createCitation(source, location));
+  }
   getCitation(id: string) { return this.database.citations.get(id); }
-  resolveCitation(citation: KnowledgeCitation) { return this.enqueue(() => this.citationResolver.resolveCitation(citation)); }
+  resolveCitation(citation: KnowledgeCitation, location?: SearchLocation) {
+    return this.enqueue(() => this.citationResolver.resolveCitation(citation, location));
+  }
   validateCitation(citation: KnowledgeCitation) { return this.enqueue(() => this.citationResolver.validateCitation(citation)); }
   getCitationSource(citation: KnowledgeCitation) { return this.enqueue(() => this.citationResolver.getCitationSource(citation)); }
   getSearchIndexInfo() { return this.database.search.getInfo(); }
   rebuildSearchIndex() { return this.enqueue(() => this.database.search.rebuild()); }
-  checkDocumentSource(fileHash: string, folderId = '') {
+  checkDocumentSource(fileHash: string, folderId = '', location?: SearchLocation) {
     if (this.closed) throw new Error('资料索引服务已关闭');
     validateHash(fileHash);
     if (typeof folderId !== 'string' || folderId.length > 100) throw new Error('资料目录 ID 无效');
-    return checkSearchSource(fileHash, this.database.getFile(fileHash), this.database.listFolders(), folderId);
+    return checkSearchSource(fileHash, this.database.getFile(fileHash), this.database.listFolders(), folderId, location);
   }
   async whenIdle() { await this.queue.catch(() => {}); await this.recognition.catch(() => {}); await Promise.all([this.parserQueue.whenIdle(), this.classificationQueue.whenIdle(), this.searchService.whenIdle(), this.analysisQueue.whenIdle()]); }
   close(): Promise<void> {

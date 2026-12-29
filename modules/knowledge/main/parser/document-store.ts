@@ -16,7 +16,25 @@ export function createDocumentSchema(db: DatabaseSync): void {
     page_number INTEGER NOT NULL CHECK(page_number >= 1), content TEXT NOT NULL,
     UNIQUE(document_id, page_number)
   );
-  CREATE INDEX IF NOT EXISTS knowledge_documents_status ON knowledge_documents(status);`);
+  CREATE INDEX IF NOT EXISTS knowledge_documents_status ON knowledge_documents(status);
+  CREATE TABLE IF NOT EXISTS knowledge_document_title_origins (
+    document_id TEXT PRIMARY KEY REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+    attempt_id TEXT NOT NULL, filename_title TEXT
+  );`);
+  // An old title could be genuine even when a later copy happens to share its name.
+  // Infer a fallback only from one matching location already present at parse time.
+  db.exec(`INSERT INTO knowledge_document_title_origins(document_id,attempt_id,filename_title)
+    SELECT d.id,d.attempt_id,CASE WHEN EXISTS (
+      SELECT 1 FROM knowledge_file_locations l
+      WHERE l.file_id=f.id AND l.folder_id=f.folder_id AND l.path=f.path AND l.indexed_at<=d.created_at
+        AND ((d.parser_type='txt' AND l.extension='txt') OR (d.parser_type='markdown' AND l.extension IN ('md','markdown')))
+        AND substr(l.filename,1,length(l.filename)-length(l.extension)-1)=d.title
+        AND (SELECT count(*) FROM knowledge_file_locations WHERE file_id=f.id)=1
+    ) THEN d.title END
+    FROM knowledge_documents d JOIN knowledge_files f ON f.hash=d.file_hash
+    WHERE d.status='completed' AND d.parser_type IN ('txt','markdown')
+      AND NOT EXISTS(SELECT 1 FROM knowledge_document_title_origins t WHERE t.document_id=d.id)
+  `);
 }
 
 type DocumentRow = { id: string; file_hash: string; parser_type: ParserType; status: DocumentStatus['status']; title: string;
@@ -70,7 +88,7 @@ export class DocumentStore {
     this.db.prepare("UPDATE knowledge_documents SET status='pending', updated_at=? WHERE file_hash=? AND attempt_id=? AND status='processing'")
       .run(new Date().toISOString(), hash, attempt);
   }
-  complete(hash: string, attempt: string, content: DocumentContent): void {
+  complete(hash: string, attempt: string, content: DocumentContent, filename: string): void {
     validateDocument(content, hash);
     this.transaction(() => {
       const row = this.row(hash);
@@ -79,6 +97,12 @@ export class DocumentStore {
       this.db.prepare('DELETE FROM knowledge_document_pages WHERE document_id=?').run(row.id);
       const insert = this.db.prepare('INSERT INTO knowledge_document_pages (id,document_id,page_number,content) VALUES (?,?,?,?)');
       for (const page of content.pages) insert.run(`${row.id}:${page.pageNumber}`, row.id, page.pageNumber, page.text);
+      if (content.parserType === 'txt' || content.parserType === 'markdown') {
+        const stem = filename.replace(/\.[^.]+$/, '').slice(0, 1000);
+        this.db.prepare(`INSERT INTO knowledge_document_title_origins(document_id,attempt_id,filename_title) VALUES(?,?,?)
+          ON CONFLICT(document_id) DO UPDATE SET attempt_id=excluded.attempt_id,filename_title=excluded.filename_title`)
+          .run(row.id, attempt, content.title === stem ? stem : null);
+      }
       this.db.prepare(`UPDATE knowledge_documents SET parser_type=?, status='completed', title=?, page_count=?, parser_version=?,
         error_code=NULL, error_message=NULL, updated_at=? WHERE id=?`).run(content.parserType, content.title, content.pageCount, CURRENT_PARSER_VERSION, new Date().toISOString(), row.id);
     });

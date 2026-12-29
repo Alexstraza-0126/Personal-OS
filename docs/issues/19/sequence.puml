@@ -1,0 +1,23 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as User
+participant "解析服务" as Parser
+database "资料索引" as Index
+participant "检索面板" as Panel
+participant "查询线程" as Worker
+Parser -> Index: 在解析提交事务内记录文本题名来源与批次
+User -> Index: 移走首副本并重新扫描
+Index -> Index: 更新位置，保留同一文档的题名来源
+User -> Panel: 选择课程或查询全部
+Panel -> Worker: 提交课程和目录限定的位置范围
+Worker -> Index: 按范围读取正文、匹配位置及题名来源
+alt 文本默认题名和批次一致
+  Worker -> Worker: 用匹配副本的文件名展示题名
+else 显式题名或证据不足
+  Worker -> Worker: 保留文档题名
+end
+Worker --> Panel: 返回总数及命中位置
+Panel -> Index: 引用、核验和打开沿用此位置
+Index --> Panel: 位置失效时拒绝回退到其他副本
+@enduml

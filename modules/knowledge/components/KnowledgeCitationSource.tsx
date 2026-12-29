@@ -3,9 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { KnowledgeDesktopApi } from '../contracts/knowledge-types';
+import type { SearchLocation } from '../contracts/search/search-types';
 import type { CitationOpenResult, KnowledgeCitation, KnowledgeCitationSource } from '../contracts/citation/citation-types';
 
-export function KnowledgeCitationSourceButton({ api, source }: { api: KnowledgeDesktopApi; source: KnowledgeCitationSource }) {
+export function KnowledgeCitationSourceButton({ api, source, location }: { api: KnowledgeDesktopApi; source: KnowledgeCitationSource; location?: SearchLocation }) {
+  return <CitationActions key={JSON.stringify([source, location])} api={api} source={source} location={location} />;
+}
+
+function CitationActions({ api, source, location }: { api: KnowledgeDesktopApi; source: KnowledgeCitationSource; location?: SearchLocation }) {
   const [citation, setCitation] = useState<KnowledgeCitation | null>(null);
   const [result, setResult] = useState<CitationOpenResult | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const generation = useRef(0);
@@ -14,10 +19,10 @@ export function KnowledgeCitationSourceButton({ api, source }: { api: KnowledgeD
     <Button size="sm" variant="outline" disabled={busy || source.locator.endOffset <= source.locator.startOffset} onClick={() => {
       const current = generation.current; setBusy(true); setError(''); setResult(null);
       void (async () => {
-        const saved = citation ?? await api.createCitation(source);
+        const saved = citation ?? await api.createCitation(source, location);
         if (current !== generation.current) return;
         setCitation(saved);
-        const opened = await api.openCitation(saved);
+        const opened = await api.openCitation(saved, location);
         if (current === generation.current) setResult(opened);
       })().catch(cause => { if (current === generation.current) setError(cause instanceof Error ? cause.message : '来源核验失败，请重试'); })
         .finally(() => { if (current === generation.current) setBusy(false); });

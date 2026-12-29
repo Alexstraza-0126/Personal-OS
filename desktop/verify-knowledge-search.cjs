@@ -4,6 +4,7 @@ const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
 const { test } = require('node:test');
+const { docxFixture } = require('./knowledge-parser-fixtures.cjs');
 
 void (async () => {
 const runtime = path.resolve(__dirname, '../work/knowledge-search-runtime');
@@ -89,6 +90,151 @@ void test('manual category overrides latest completed AI suggestion; unknown dif
   await ctx.manager.setFileCategory(file.hash, 'unknown'); assert.equal((await ctx.search('', { category: 'unknown' })).totalFiles, 1);
   await ctx.manager.clearFileCategory(file.hash); assert.equal((await ctx.search('半导体')).hits[0].category, 'notes');
 }));
+
+
+for (const [first, second] of [['光学', '化学'], ['化学', '光学']]) {
+  void test('real TXT fallback follows the selected copy after first indexing ' + first, () => fixture(async ctx => {
+    await ctx.manager.listKnowledgeCourses();
+    const file = await ctx.add('同内容课程资料', first + '.txt');
+    const original = ctx.manager.getDocumentContent(file.hash);
+    fs.writeFileSync(path.join(ctx.source, second + '.txt'), '同内容课程资料');
+    const root = await ctx.manager.addFolder(ctx.source);
+    await ctx.manager.scanFolder(root.id);
+    for (const courseName of [second, first]) {
+      const [hit] = (await ctx.search('资料', { courseName })).hits;
+      assert.equal(hit.filename, courseName + '.txt');
+      assert.equal(hit.title, courseName);
+      const saved = await ctx.manager.createCitation(hit.source, hit.location);
+      assert.equal((await ctx.manager.resolveCitation(saved, hit.location)).file.path, hit.path);
+    }
+    fs.unlinkSync(path.join(ctx.source, first + '.txt'));
+    await ctx.manager.scanFolder(root.id);
+    await ctx.restart();
+    await ctx.manager.listKnowledgeCourses();
+    for (const options of [{ courseName: second }, {}]) {
+      const [hit] = (await ctx.search('资料', options)).hits;
+      assert.equal(hit.filename, second + '.txt');
+      assert.equal(hit.title, second);
+      const saved = await ctx.manager.createCitation(hit.source, hit.location);
+      assert.equal((await ctx.manager.resolveCitation(saved, hit.location)).file.path, hit.path);
+    }
+    assert.deepEqual(ctx.manager.getDocumentContent(file.hash), original);
+  }, { executeDocument: undefined, parserWorkerPath: path.join(runtime, 'knowledge-parser-worker.cjs'),
+    getCourses: async () => [{ name: '化学', id: 'chemistry' }, { name: '光学', id: 'optics' }] }));
+}
+
+void test('a supplied document title survives removal of the original copy', () => fixture(async ctx => {
+  const file = await ctx.add('同内容课程资料', '光学.txt');
+  const folder = await ctx.manager.addFolder(ctx.source);
+  fs.writeFileSync(path.join(ctx.source, '化学.txt'), '同内容课程资料');
+  await ctx.manager.scanFolder(folder.id);
+  fs.unlinkSync(path.join(ctx.source, '光学.txt'));
+  await ctx.manager.scanFolder(folder.id);
+  await ctx.restart();
+  const [hit] = (await ctx.search('资料')).hits;
+  assert.equal(hit.title, '检索测试资料');
+  assert.equal(hit.filename, '化学.txt');
+  assert.equal(hit.fileHash, file.hash);
+}));
+
+void test('an embedded DOCX title matching the first filename remains authoritative after its removal', () => fixture(async ctx => {
+  const file = await ctx.add(docxFixture(), '半导体笔记.docx');
+  const root = await ctx.manager.addFolder(ctx.source);
+  const source = path.join(ctx.source, file.filename);
+  fs.copyFileSync(source, path.join(ctx.source, '化学.docx'));
+  await ctx.manager.scanFolder(root.id);
+  fs.unlinkSync(source);
+  await ctx.manager.scanFolder(root.id);
+  await ctx.restart();
+  const [hit] = (await ctx.search('表格文字')).hits;
+  assert.equal(hit.filename, '化学.docx');
+  assert.equal(hit.title, '半导体笔记');
+}, { executeDocument: undefined, parserWorkerPath: path.join(runtime, 'knowledge-parser-worker.cjs') }));
+
+void test('v8 migration marks a provable same-hash Markdown default before a rename', () => fixture(async ctx => {
+  const file = await ctx.add('旧库默认题名', '光学.md');
+  await ctx.manager.close();
+  const db = new DatabaseSync(ctx.database);
+  try { db.exec('DROP TABLE knowledge_document_title_origins'); } finally { db.close(); }
+  await ctx.restart();
+  fs.renameSync(path.join(ctx.source, '光学.md'), path.join(ctx.source, '化学.md'));
+  const root = await ctx.manager.addFolder(ctx.source);
+  await ctx.manager.scanFolder(root.id);
+  const [hit] = (await ctx.search('默认题名')).hits;
+  assert.equal(hit.title, '化学');
+  assert.equal(hit.fileHash, file.hash);
+  assert.equal(ctx.manager.getDocumentContent(file.hash).title, '光学');
+}, { executeDocument: undefined, parserWorkerPath: path.join(runtime, 'knowledge-parser-worker.cjs') }));
+
+void test('a later same-hash copy with the explicit title is not proof of a v8 fallback', () => fixture(async ctx => {
+  await ctx.manager.listKnowledgeCourses();
+  await ctx.add('真实题名回归', '化学.txt');
+  fs.writeFileSync(path.join(ctx.source, '检索测试资料.txt'), '真实题名回归');
+  const root = await ctx.manager.addFolder(ctx.source);
+  await ctx.manager.scanFolder(root.id);
+  await ctx.manager.close();
+  const db = new DatabaseSync(ctx.database);
+  try { db.exec('DROP TABLE knowledge_document_title_origins'); } finally { db.close(); }
+  await ctx.restart();
+  await ctx.manager.listKnowledgeCourses();
+  const [hit] = (await ctx.search('真实题名', { courseName: '化学' })).hits;
+  assert.equal(hit.filename, '化学.txt');
+  assert.equal(hit.title, '检索测试资料');
+}, { getCourses: async () => [{ name: '化学', id: 'chemistry' }] }));
+
+void test('course-scoped duplicate hits, checks and citations stay on the matching copy', () => fixture(async ctx => {
+  await ctx.manager.listKnowledgeCourses();
+  const file = await ctx.add('同一份实验讲义', '化学.txt');
+  const expected = path.join(ctx.source, '光学.txt');
+  fs.writeFileSync(expected, '同一份实验讲义');
+  const root = await ctx.manager.addFolder(ctx.source);
+  await ctx.manager.scanFolder(root.id);
+  const other = path.join(ctx.root, 'other');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, '化学.txt'), '同一份实验讲义');
+  const second = await ctx.manager.addFolder(other);
+  await ctx.manager.scanFolder(second.id);
+  for (const query of ['实验讲义', '实验', '']) {
+    const result = await ctx.search(query, { courseName: '光学', folderId: root.id });
+    assert.equal(result.totalPages, 1);
+    assert.equal(result.hits[0].path, expected);
+    assert.equal(result.hits[0].filename, '光学.txt');
+    assert.equal(result.hits[0].title, '检索测试资料');
+    assert.equal(result.hits[0].locationCount, 1);
+  }
+  assert.equal((await ctx.search('实验', { courseName: '光学', folderId: second.id })).totalPages, 0);
+  const chemistry = await ctx.search('实验', { courseName: '化学' });
+  assert.equal(chemistry.totalPages, 1);
+  assert.equal(chemistry.hits[0].locationCount, 2);
+  const [hit] = (await ctx.search('实验', { courseName: '光学' })).hits;
+  assert.equal(hit.path, expected);
+  assert.equal((await ctx.manager.checkDocumentSource(file.hash, '', hit.location)).path, expected);
+  const citation = await ctx.manager.createCitation(hit.source);
+  assert.equal((await ctx.manager.resolveCitation(citation, hit.location)).file.path, expected);
+  assert.equal((await ctx.manager.resolveCitation(citation, { ...hit.location, key: 'unknown' })).valid, false);
+  fs.unlinkSync(expected);
+  assert.equal((await ctx.manager.resolveCitation(citation, hit.location)).valid, false);
+  assert.equal((await ctx.manager.checkDocumentSource(file.hash, '', hit.location)).status, 'missing');
+  assert.equal((await ctx.manager.resolveCitation(citation)).valid, true);
+  await ctx.manager.scanFolder(root.id);
+  await ctx.manager.setProfileOverride(file.hash, { category: 'note', courseName: '光子学专题' });
+  assert(ctx.manager.browseExplorer({ folderId: '', limit: 1 }).groups.some(group => group.course === '光子学专题'));
+  assert.equal((await ctx.search('实验', { courseName: '光子学专题' })).totalFiles, 1);
+}, { getCourses: async () => [{ name: '化学', id: 'chemistry' }, { name: '光学', id: 'optics' }] }));
+
+void test('course restrictions apply before totals and pagination and reflect corrections', () => fixture(async ctx => {
+  await ctx.manager.listKnowledgeCourses();
+  const first = await ctx.add('课程资料一', 'a.txt');
+  const second = await ctx.add('课程资料二', 'b.txt');
+  for (const file of [first, second]) await ctx.manager.setProfileOverride(file.hash, { category: 'note', courseName: '光学' });
+  const filtered = await ctx.search('资料', { courseName: '光学', limit: 1 });
+  assert.equal(filtered.totalPages, 2);
+  assert.equal(filtered.hits.length, 1);
+  await ctx.manager.setProfileOverride(first.hash, { category: 'note', courseName: '' });
+  assert.equal((await ctx.search('', { courseName: null })).hits[0].fileHash, first.hash);
+  assert.equal((await ctx.search('资料', { courseName: '光学', limit: 1 })).hits[0].fileHash, second.hash);
+  assert.equal((await ctx.search('资料')).totalPages, 2);
+}, { getCourses: async () => [{ name: '光学', id: 'optics' }] }));
 
 void test('folder filtering chooses an in-scope duplicate path and does not multiply page hits', () => fixture(async ctx => {
   const file = await ctx.add(), other = path.join(ctx.root, 'backup'); fs.mkdirSync(other);

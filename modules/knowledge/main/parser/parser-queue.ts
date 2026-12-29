@@ -45,7 +45,7 @@ export class ParserQueue {
       try {
         const content = await this.execute(file, this.controller.signal);
         if (this.closed) this.store.requeue(hash, attempt);
-        else this.store.complete(hash, attempt, content);
+        else this.store.complete(hash, attempt, content, file.filename);
       } catch (error) {
         if (this.closed) this.store.requeue(hash, attempt);
         else this.store.fail(hash, attempt, error instanceof DocumentParserError ? error.code : 'PARSE_FAILED',
