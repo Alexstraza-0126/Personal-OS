@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "浏览器" as p1
+participant "索引" as p2
+p0 -> p1: 切换目录或筛选
+p1 -> p2: 读取节点和分页
+p2 -> p1: 返回对应快照或错误
+p1 -> p0: 呈现同一请求结果或重试按钮
+@enduml

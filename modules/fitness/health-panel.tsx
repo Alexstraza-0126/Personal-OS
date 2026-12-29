@@ -27,7 +27,6 @@ import {
   normalizeWorkout,
   progression,
   recoveryLabel,
-  shiftDate,
   statusLabel,
   workoutStatus,
   type CoachPreferences,
@@ -45,7 +44,8 @@ import {
 import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
-import { groupLog, logTarget, mergeLog, type MergeAction, type MergeChoices, type MergeTargets } from './merge-log';
+import { candidateRows, groupLog, logTarget, mergeLog, type MergeAction, type MergeChoices, type MergeTargets } from './merge-log';
+import { slotPrefill, trainingWindows } from './slot-prefill';
 import { WorkoutHistory } from './workout-history';
 import { isActualWorkout } from './workout-records';
 
@@ -153,10 +153,19 @@ export function HealthPanel({
   );
   const [parsedLog, setParsedLog] = useState<(Awaited<
     ReturnType<typeof interpretTrainingLog>
-  > & { id: string; raw: string; token: number }) | null>(null);
+  > & { id: string; raw: string; token: number; rows: string }) | null>(null);
   const [choices, setChoices] = useState<MergeChoices>({});
   const [targets, setTargets] = useState<MergeTargets>({});
-  const unresolved = parsedLog?.entries.some(entry =>
+  const currentRows = candidateRows(draft?.exerciseEntries);
+  useLayoutEffect(() => {
+    if (parsedLog && parsedLog.rows !== currentRows) {
+      setParsedLog(null);
+      setChoices({});
+      setTargets({});
+      setMessage('动作列表已变化，请重新解析并核对目标行。');
+    }
+  }, [currentRows, parsedLog]);
+  const unresolved = (parsedLog && parsedLog.rows !== currentRows) || parsedLog?.entries.some(entry =>
     logTarget(draft?.exerciseEntries ?? [], exerciseKey(entry.exercise), targets).unresolved,
   );
   const [percent, setPercent] = useState('100');
@@ -269,6 +278,7 @@ export function HealthPanel({
   const create = (
     plan?: TrainingRecommendation,
     variant: TrainingMode = mode,
+    slot?: ReturnType<typeof availableWindows>[number],
   ) => {
     const duration = plan
       ? variant === 'full'
@@ -297,6 +307,11 @@ export function HealthPanel({
         ? { duration: plan.duration, exercises: plan.exercises }
         : undefined,
     };
+    if (slot) {
+      if (draft && JSON.stringify(draft) !== savedDraft.current &&
+          !window.confirm('当前训练有未保存修改，确定放弃并使用所选时间新建计划吗？')) return;
+      Object.assign(next, slotPrefill(slot, input.health.preferences.duration));
+    }
     open(next);
   };
   const save = async (place: boolean, start = false) => {
@@ -347,7 +362,7 @@ export function HealthPanel({
       ) {
         setChoices({});
         setTargets({});
-        setParsedLog({ ...result, entries: groupLog(result.entries), id: draft.id, raw: draft.rawLog, token });
+        setParsedLog({ ...result, rows: candidateRows(draft.exerciseEntries), entries: groupLog(result.entries), id: draft.id, raw: draft.rawLog, token });
         setMessage(`${result.source}解析完成，请核对再应用。`);
       } else if (token === generation.current)
         setMessage('原文已修改，请重新解析；旧结果未应用');
@@ -393,15 +408,7 @@ export function HealthPanel({
       setSubmitting(false);
     }
   };
-  const windows = Array.from({ length: 7 }, (_, day) =>
-    availableWindows(
-      shiftDate(today, day),
-      input.blocks,
-      input.now,
-      HEALTH_RULES.training.minimum,
-      draft?.scheduleEventId,
-    ),
-  ).flat();
+  const windows = trainingWindows(today, input.blocks, input.now);
 
   return (
     <div className="health-page" ref={panel}>
@@ -534,9 +541,10 @@ export function HealthPanel({
             <p>已避开课程和已有事项，并预留前后10分钟；不会覆盖原日程。</p>
             <div className="health-windows">
               {windows.slice(0, 8).map((slot) => (
-                <span key={`${slot.date}-${slot.startTime}`}>
-                  {slot.date} · {slot.startTime}–{slot.endTime}
-                </span>
+                <Button key={`${slot.date}-${slot.startTime}`} variant="outline" disabled={busy}
+                  onClick={() => create(undefined, 'full', slot)}>
+                  {slot.date} · {slot.startTime}–{slot.endTime} · 新建计划
+                </Button>
               ))}
               {!windows.length && <p>近期没有足够连续时间，保留原日程。</p>}
             </div>
@@ -571,13 +579,14 @@ export function HealthPanel({
                 ))}
             </section>
           ) : (
-            <>
+            <fieldset disabled={submitting} aria-label="训练编辑" style={{ display: 'contents' }}>
               <section className="health-section">
                 <div className="health-form-grid">
                   <label>
                     训练名称
                     <Input
                       value={draft.title}
+                      disabled={submitting}
                       onChange={(e) =>
                         setDraft({ ...draft, title: e.target.value })
                       }
@@ -650,7 +659,7 @@ export function HealthPanel({
                   <Button
                     variant="outline"
                     onClick={() => {
-                      const slot = windows.find(
+                      const slot = trainingWindows(today, input.blocks, input.now, draft.scheduleEventId).find(
                         (item) => item.minutes >= draft.duration,
                       );
                       if (slot) {
@@ -767,7 +776,7 @@ export function HealthPanel({
                       disabled={busy || unresolved}
                       onClick={async () => {
                         if (busy || unresolved) return;
-                        if (parsedLog.token !== generation.current || parsedLog.id !== latest.current.draft?.id ||
+                        if (parsedLog.rows !== candidateRows(latest.current.draft?.exerciseEntries) || parsedLog.token !== generation.current || parsedLog.id !== latest.current.draft?.id ||
                             parsedLog.raw !== latest.current.draft.rawLog) {
                           setParsedLog(null);
                           setMessage('原文已修改，请重新解析');
@@ -1057,7 +1066,7 @@ export function HealthPanel({
                 </p>
                 <Button disabled={busy} onClick={() => void complete()}>保存训练结果与反馈</Button>
               </section>
-            </>
+            </fieldset>
           )}
         </>
       )}

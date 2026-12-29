@@ -5,11 +5,15 @@ export type MergeAction = 'keep' | 'append' | 'replace';
 export type MergeChoices = Record<string, MergeAction>;
 export type MergeTargets = Record<string, string>;
 
+export function candidateRows(entries: WorkoutExercise[] = []) {
+  return JSON.stringify(entries.map(item => [item.id, exerciseKey(item.name)]));
+}
+
 export function logTarget(entries: WorkoutExercise[], key: string, targets: MergeTargets) {
   const matches = entries.filter(item => exerciseKey(item.name) === key);
   const selected = Object.hasOwn(targets, key) ? targets[key] : '';
-  const target = matches.length > 1 ? matches.find(item => item.id === selected) : matches[0];
-  return { matches, target, unresolved: matches.length > 1 && !target };
+  const target = selected || matches.length > 1 ? matches.find(item => item.id === selected) : matches[0];
+  return { matches, target, unresolved: Boolean(selected || matches.length > 1) && !target };
 }
 
 export function groupLog(records: LogEntry[]) {

@@ -6,6 +6,7 @@ participant "训练表单" as p1
 participant "合并器" as p2
 participant "提交端口" as p3
 p0 -> p1: 补录一组
+p1 -> p1: 核对候选行身份与实绩状态，变化时要求重新解析
 p1 -> p2: 查找所有同名动作
 opt 多个同名动作
 p1 --> p0: 列出行号及组数

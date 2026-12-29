@@ -214,6 +214,13 @@ test('zero cooldown still permits only one invitation per Beijing date', () => f
 }));
 test('dismissed, snoozed, accepted, expired and deleted invitations stay deduped', () => fixture(({ service }) => {
   enabled(service); const record = generateDailyPlanningSuggestion(context([task()]), service, now).created;
+  const before = service.getSnapshot();
+  assert.throws(() => service.updateSuggestionStatus(record.id, {
+    status: 'snoozed', snoozedUntil: '2030-01-01T12:00:00.000Z',
+  }, confirmed(service)), errorCode('COOLDOWN_ACTIVE'));
+  assert.deepEqual(service.getSnapshot(), before);
+  // Use a feasible policy to exercise the successful transition and all dedupe states.
+  service.updatePolicy({ cooldownMinutes: 30 }, confirmed(service));
   service.updateSuggestionStatus(record.id, { status: 'snoozed', snoozedUntil: '2030-01-01T12:00:00.000Z' }, confirmed(service));
   assert.equal(generateDailyPlanningSuggestion(context([task()]), service, now).status, 'suppressed');
   service.updateSuggestionStatus(record.id, { status: 'dismissed' }, confirmed(service));

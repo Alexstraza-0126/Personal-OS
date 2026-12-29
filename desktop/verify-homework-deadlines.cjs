@@ -113,3 +113,12 @@ void test('Task Risk keeps its existing 48-hour unlinked policy; homework also c
   assert.deepEqual(result.excluded.map(item => item.reason), ['linked_schedule', 'deadline_passed', 'outside_window']);
   assert.equal(homeworkDeadlines(records, now).total, 3);
 });
+
+void test('a same-named project is not a course link, but legacy course text and knowledge attribution survive', () => {
+  const courses = [{ key: 'physics', name: '合成课程' }];
+  const course = extra => all(homeworkDeadlines([task({ source: '合成课程', ...extra })], now, courses))[0].course;
+  assert.equal(course({ project: '合成课程', courseKey: '' }), '未关联课程');
+  assert.equal(course({}), '合成课程');
+  assert.equal(course({ project: '合成课程', courseKey: 'physics' }), '合成课程');
+  assert.equal(course({ project: '合成课程', knowledgeSource: { courseName: '原始出处' } }), '原始出处');
+});

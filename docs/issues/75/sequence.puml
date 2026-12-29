@@ -1,0 +1,17 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "建议中心" as p1
+participant "检查服务" as p2
+participant "检测器" as p3
+p0 -> p1: 检查最新建议
+p1 -> p2: 提交授权和版本
+p2 -> p3: 只读取授权场景
+p3 -> p2: 返回重复和冷却结果
+p1 -> p0: 显示零新增原因和可用复查时间
+note over p1, p2
+只选严格早于最新截止的复查时间
+恰等与超过均排除，混合候选取最早可用值
+end note
+@enduml
