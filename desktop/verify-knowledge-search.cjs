@@ -44,6 +44,20 @@ async function fixture(run, extra = {}) {
   finally { await manager.close(); assert.equal(path.dirname(path.resolve(root)), workspace); fs.rmSync(root, { recursive: true, force: true }); }
 }
 
+void test('distant terms retain independent Unicode offsets and citations', () => fixture(async ctx => {
+  const page = '起始词' + '星🌙'.repeat(200) + '\n' + '结尾词 相邻词';
+  await ctx.add(page);
+  const result = await ctx.search('起始词 结尾词 相邻词');
+  assert.equal(result.totalPages, 1);
+  const [hit] = result.hits;
+  assert.equal(hit.additional.length, 1);
+  const [extra] = hit.additional;
+  assert.equal(extra.highlights.length, 2);
+  assert.notEqual(extra.fragment.fragmentId, hit.fragment.fragmentId);
+  assert.equal(extra.snippet, Array.from(page).slice(344).join(''));
+  assert.equal((await ctx.search('相邻词 结尾词')).hits[0].additional, undefined);
+}));
+
 void test('Chinese trigrams, two-character fallback, English substrings and same-page AND preserve page provenance', () => fixture(async ctx => {
   const file = await ctx.add('半导体材料的能带理论。 Semiconductor physics.\f半导体器件与模拟电路。');
   const full = await ctx.search('半导体'); assert.equal(full.totalPages, 2); assert.equal(full.totalFiles, 1);

@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+participant "浏览器" as p0
+participant "资料服务" as p1
+participant "SQLite" as p2
+participant "视图缓存" as p3
+p0 -> p1: 请求下一页
+p1 -> p2: 读取变更标记
+p1 -> p3: 按标记和课程表查找
+p3 -> p1: 返回原始快照与分组
+p1 -> p0: 筛选排序并复制当前页
+@enduml

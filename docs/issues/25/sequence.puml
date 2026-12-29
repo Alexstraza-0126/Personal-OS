@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "日程表单" as p1
+participant "日期解析" as p2
+participant "时段解析" as p3
+p0 -> p1: 输入明天09:00-11:00写报告
+p1 -> p2: 匹配完整月日或相对日
+p2 -> p3: 剩余文本
+p3 -> p1: 返回次日九点到十一点
+@enduml

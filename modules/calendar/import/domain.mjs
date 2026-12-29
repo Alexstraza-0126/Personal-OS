@@ -10,15 +10,20 @@ const boundedText = (value, label, max = 160) => {
   return text;
 };
 
-export function parseWeekList(input) {
+export function parseWeekList(raw) {
+  const input = clean(raw)
+    // Preserve list boundaries before stripping ordinal markers and padding.
+    .replace(/(\d)(?:\s*周\s*第?\s*|\s*第\s*|\s+)(?=\d)/g, '$1,');
   let text = clean(input).replace(/[第周\s]/g, '').replace(/[–—~～至]/g, '-').replace(/[，、;；]/g, ',');
-  const odd = /单|odd/i.test(text), even = /双|even/i.test(text);
-  if (odd && even) fail('单周与双周请拆成两条教学安排');
-  text = text.replace(/\(?[单双]\)?|\(?(?:odd|even)\)?/gi, '');
-  if (!text || !/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(text)) fail('请填写教学周，例如 1-16、1-8,10-16 或 1-16(单)');
+  text = text.toLowerCase();
   const weeks = new Set();
   for (const part of text.split(',')) {
-    const [start, rawEnd] = part.split('-').map(Number), end = rawEnd ?? start;
+    const match = part.match(/^(\d+)(?:-(\d+))?(?:\((单|双|odd|even)\)|(单|双|odd|even))?$/);
+    if (!match) fail('请逐段填写教学周，例如 1-16、1-8,10-16 或 1-4(单),6');
+    const start = Number(match[1]), end = Number(match[2] ?? match[1]);
+    const condition = match[3] || match[4] || '';
+    const odd = /单|odd/.test(condition), even = /双|even/.test(condition);
+    if (start === end && (odd && start % 2 === 0 || even && start % 2 === 1)) fail('该单双周范围没有上课周');
     if (start < 1 || end > 30 || start > end) fail('教学周范围须为 1–30，结束周不得早于开始周');
     for (let week = start; week <= end; week++) if ((!odd || week % 2 === 1) && (!even || week % 2 === 0)) weeks.add(week);
   }
@@ -89,6 +94,12 @@ const scheduleKey = course => JSON.stringify([keyText(course.name), keyText(cour
 const exactKey = course => JSON.stringify([keyText(course.name), keyText(course.teacher), keyText(course.location),
   courseOccurrences([course]).map(item => [item.date, item.startTime, item.endTime]).sort((a, b) => a.join('|').localeCompare(b.join('|')))]);
 
+function checkCourseIdentity(existing, candidate) {
+  if (clean(existing.code) && clean(candidate.code) && clean(existing.code) !== clean(candidate.code)) {
+    fail(`课程代码不同（已有 ${existing.code}，候选 ${candidate.code}），请核对代码或排除此行后重新预览`);
+  }
+}
+
 export function buildImportPreview(state, request) {
   if (!request || !Array.isArray(request.rows) || request.rows.length > 300 || !request.config || !['add', 'merge', 'update'].includes(request.strategy)) fail('导入请求无效，单批最多 300 条');
   if (!request.config.confirmed) fail('请先核对学期和节次时间映射');
@@ -108,8 +119,10 @@ export function buildImportPreview(state, request) {
       const origin = course.importSource;
       const imported = request.strategy === 'add' && origin.contentHash && courses.find(item => item.semesterStart === course.semesterStart
         && item.importSource?.contentHash === origin.contentHash && item.importSource?.recordKey === origin.recordKey);
+      if (imported) checkCourseIdentity(imported, course);
       if (imported) { results.push({ id: row.id, status: 'duplicate', messages: ['此文件中的这条安排已导入；如需修改请选择更新策略'], course: imported }); continue; }
       const duplicate = courses.find(item => exactKey(item) === exactKey(course));
+      if (duplicate) checkCourseIdentity(duplicate, course);
       if (duplicate) { results.push({ id: row.id, status: 'duplicate', messages: ['相同教学安排已存在，跳过'], course: duplicate }); continue; }
       let before = null, after = course;
       if (request.strategy === 'update') {
@@ -124,6 +137,7 @@ export function buildImportPreview(state, request) {
       } else if (request.strategy === 'merge') {
         before = courses.find(item => scheduleKey(item) === scheduleKey(course)) ?? null;
         if (before) {
+          checkCourseIdentity(before, course);
           after = { ...before, activeWeeks: [...new Set([...before.activeWeeks, ...course.activeWeeks])].sort((a, b) => a - b) };
           after.weeks = `${after.activeWeeks.join(',')}周`;
           if (JSON.stringify(after.activeWeeks) === JSON.stringify(before.activeWeeks)) {

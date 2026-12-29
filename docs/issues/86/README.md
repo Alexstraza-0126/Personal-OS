@@ -21,6 +21,7 @@ flowchart TD
     B --> C
     C -->|是| D
     C -->|否| E
+    A -.-> Guard["切换日期时隐藏更正表单，返回原日恢复草稿"]
 ```
 
 [Mermaid 源文件](flow.mmd) · [UML 时序图](sequence.puml)
@@ -28,3 +29,11 @@ flowchart TD
 ## 验收场景
 
 可更改日期、餐次、描述和数值，取消无写入。编辑不产生重复行，跨日后两天合计同步，提交失败保留修改。
+
+## 复审补充
+
+更正切换日期后会卸载草稿。切换日期时隐藏更正表单，返回原日恢复草稿。
+
+验收时检查以下行为。切回后保留修改，保存仍核对原记录。
+
+安装 Playwright Chromium 或设置 `CHROMIUM_EXECUTABLE`，运行 `node desktop/e2e-meal-correction.mjs`。验证更正时切换查看日期可恢复所有字段、保存能读取餐次选择、取消后不再提交。

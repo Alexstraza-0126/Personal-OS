@@ -170,8 +170,10 @@ export function useNutritionDialog(params: Params) {
   }
   const dailyNutritionGoals = healthSummary.nutrition.targets;
   const nutritionTotal = healthSummary.consumed;
-  const nutritionAdvice = nutritionTotal.calories === 0
+  const nutritionAdvice = todayMeals.length === 0
     ? '今天还没有饮食记录。先记下第一餐，建议会随记录更新。'
+    : nutritionTotal.calories === 0
+      ? `今天已记录 ${todayMeals.length} 餐，热量未填写或合计为零。可核对明细并补充营养数据。`
     : nutritionTotal.protein < dailyNutritionGoals.protein * .55 ? '蛋白质进度偏低，下一餐可以优先考虑鸡蛋、奶、豆制品、鱼肉或瘦肉。'
       : nutritionTotal.calories > dailyNutritionGoals.calories ? '今日热量已超过设定目标，之后优先选择清淡、富含蔬菜且少油的食物。'
         : nutritionTotal.fat > dailyNutritionGoals.fat ? '脂肪摄入已接近或超过目标，下一餐可以减少油炸食品和高脂酱料。'
@@ -485,8 +487,8 @@ export function NutritionDialog({
               )}
             </details>
           )}
-          <p>饮食明细 · {mealForm.date}</p><div className="meal-list">{meals.some(meal => meal.date === mealForm.date) ? meals.filter(meal => meal.date === mealForm.date).slice().reverse().map(meal =>
-            <MealRow key={meal.id} meal={meal} meals={meals} save={saveMeals} />) : <div className="mini-empty"><Utensils /><p>当天暂无饮食记录</p><small>可使用上方表单补记这一餐。</small></div>}</div>
+          <p>饮食明细 · {mealForm.date}</p><div className="meal-list">{meals.slice().reverse().map(meal =>
+            <MealRow key={meal.id} visible={meal.date === mealForm.date} meal={meal} meals={meals} save={saveMeals} />)}{!meals.some(meal => meal.date === mealForm.date) && <div className="mini-empty"><Utensils /><p>当天暂无饮食记录</p><small>可使用上方表单补记这一餐。</small></div>}</div>
           <p className="nutrition-note">AI 与本地食物库给出的是近似值，烹饪方式和份量会造成差异；仅用于日常记录，不替代医生或营养师建议。</p>
         </DialogContent>);
 }
@@ -509,12 +511,14 @@ function GoalInput({ value, onCommit }: { value: number; onCommit: (amount: numb
     }} />;
 }
 
-function MealRow({ meal, meals, save }: {
+function MealRow({ meal, meals, save, visible }: {
+  visible: boolean;
   meal: MealRecord; meals: MealRecord[]; save: (next: MealRecord[]) => Promise<boolean>;
 }) {
   const [initial, setInitial] = useState<MealRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  if (!visible && !initial) return null;
   if (!initial) return <div>
     <span><b>{meal.meal}</b><small>{meal.date}</small></span>
     <p><strong>{meal.foods}</strong><small>{meal.calories} kcal · 蛋白质 {meal.protein}g · 碳水 {meal.carbs}g · 脂肪 {meal.fat}g</small></p>
@@ -540,12 +544,14 @@ function MealRow({ meal, meals, save }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法更正'); }
     finally { setBusy(false); }
   }
-  return <form className="meal-form" onSubmit={submit}>
+  return <form hidden={!visible} style={visible ? undefined : { display: 'none' }} className="meal-form" onSubmit={submit}>
     <fieldset disabled={busy}>
       <label>日期<Input type="date" required name="date" defaultValue={initial.date} /></label>
-      <label>餐次<select name="meal" defaultValue={initial.meal}>
-        {['早餐','午餐','晚餐','加餐'].map(name => <option key={name}>{name}</option>)}
-      </select></label>
+      <label>餐次<Select name="meal" defaultValue={initial.meal} disabled={busy}>
+        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+        <SelectContent>{['早餐','午餐','晚餐','加餐'].map(name =>
+          <SelectItem key={name} value={name}>{name}</SelectItem>)}</SelectContent>
+      </Select></label>
       <label>食物<Input required name="foods" defaultValue={initial.foods} /></label>
       <div className="macro-inputs">{([['热量 kcal', 'calories'], ['蛋白质 g', 'protein'], ['碳水 g', 'carbs'], ['脂肪 g', 'fat']] as const)
         .map(([label, key]) => <label key={key}>{label}<Input type="number" name={key} min="0" step="any" required defaultValue={initial[key]} /></label>)}</div>
