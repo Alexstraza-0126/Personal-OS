@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "任务板" as p1
+participant "任务校验" as p2
+participant "任务服务" as p3
+p0 -> p1: 录入预计耗时
+p1 -> p2: 传入整分钟或空值
+p2 -> p1: 返回草稿或校验失败
+p1 -> p3: 保存任务而不排期
+@enduml

@@ -2,36 +2,37 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const file = require('node:fs').readFileSync(require.resolve('../app/page.tsx'), 'utf8');
 
-test('search uses the same leave guard for backup work and unsaved task edits', () => {
+test('explicit agenda navigation uses the same leave guard for backup work and unsaved task edits', () => {
   const state = {
     modal: 'data', choosingBackup: true, importBusy: false, taskDraftDirty: true,
-    useEffectEvent: callback => callback,
     setModal: modal => { state.modal = modal; },
     setTaskDraftDirty: dirty => { state.taskDraftDirty = dirty; },
     window: { confirm: assert.fail },
   };
+  assert.match(file, /onClick=\{openTodayAgenda\}>今日安排/);
+  assert.equal((file.match(/event\.key\.toLowerCase\(\) === 'k'/g) || []).length, 1);
   const guard = file.indexOf('const canLeaveDialog =');
-  const search = file.indexOf('const openSearch =');
-  const openSearch = require('node:vm').runInNewContext(
+  const search = file.indexOf('const openTodayAgenda =');
+  const openTodayAgenda = require('node:vm').runInNewContext(
     file.slice(guard, file.indexOf('\n  };', guard) + 5) +
-    file.slice(search, file.indexOf('\n  });', search) + 6) + '\nopenSearch', state);
-  openSearch();
+    file.slice(search, file.indexOf('\n  };', search) + 5) + '\nopenTodayAgenda', state);
+  openTodayAgenda();
   assert.equal(state.modal, 'data');
   state.choosingBackup = false;
   state.importBusy = true;
-  openSearch();
+  openTodayAgenda();
   assert.equal(state.modal, 'data');
   state.importBusy = false;
-  openSearch();
-  assert.equal(state.modal, 'search');
+  openTodayAgenda();
+  assert.equal(state.modal, 'tasks');
   state.modal = 'todos';
   state.window.confirm = () => false;
-  openSearch();
+  openTodayAgenda();
   assert.equal(state.modal, 'todos');
   assert.equal(state.taskDraftDirty, true);
   state.window.confirm = () => true;
-  openSearch();
-  assert.equal(state.modal, 'search');
+  openTodayAgenda();
+  assert.equal(state.modal, 'tasks');
   assert.equal(state.taskDraftDirty, false);
 });
 

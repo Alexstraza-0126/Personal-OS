@@ -158,17 +158,22 @@ function snoozedUntil(value: unknown, recordStatus: SuggestionStatus): string | 
   return null;
 }
 export function validateSuggestion(value: unknown): Suggestion {
-  const data = object(value, ['type', 'topicKey', 'episodeKey', 'id', 'title', 'description', 'status', 'createdAt', 'updatedAt', 'expiresAt', 'snoozedUntil', ...riskFields, ...dailyFields]);
+  const data = object(value, ['type', 'topicKey', 'episodeKey', 'id', 'title', 'description', 'status', 'createdAt', 'updatedAt', 'expiresAt', 'snoozedUntil', 'lastAction', ...riskFields, ...dailyFields]);
   const createdAt = validateSuggestionTimestamp(data.createdAt), updatedAt = validateSuggestionTimestamp(data.updatedAt);
   const expiresAt = validateSuggestionTimestamp(data.expiresAt), recordStatus = status(data.status);
   const until = snoozedUntil(data.snoozedUntil, recordStatus);
   const details = suggestionDetails(data);
+  const lastAction = data.lastAction;
+  if (lastAction !== undefined && lastAction !== 'accepted' && lastAction !== 'dismissed' && lastAction !== 'snoozed')
+    invalid('建议操作记录无效');
+  if (lastAction && recordStatus !== 'expired' && recordStatus !== lastAction
+      && !(recordStatus === 'new' && lastAction === 'snoozed')) invalid('操作与建议状态不一致');
   if (updatedAt < createdAt || expiresAt <= createdAt || (until !== null && (until <= createdAt || until >= expiresAt))) invalid('建议时间关系无效');
   if (details.taskRiskBasis && details.taskRiskBasis.capturedAt > createdAt) invalid('任务风险依据不能晚于建议创建');
   if (details.dailyPlanningBasis && (details.dailyPlanningBasis.capturedAt > createdAt
     || new Date(Date.parse(createdAt) + 8 * 3600000).toISOString().slice(0, 10) !== details.localDate)) invalid('每日邀请依据或日期与创建时间不一致');
   return Object.freeze({ ...key(data), id: validateSuggestionId(data.id), title: text(data.title, 120),
-    description: text(data.description, 1200, true), status: recordStatus, createdAt, updatedAt, expiresAt, snoozedUntil: until, ...details });
+    description: text(data.description, 1200, true), status: recordStatus, createdAt, updatedAt, expiresAt, snoozedUntil: until, ...(lastAction && { lastAction }), ...details });
 }
 function validateLedgerEntry(value: unknown): SuggestionLedgerEntry {
   const data = object(value, ['type', 'topicKey', 'episodeKey', 'suggestionId', 'status', 'lastActivityAt', 'snoozedUntil', 'deletedAt']);

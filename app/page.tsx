@@ -6,6 +6,7 @@ import { compareMaterialNames, matchesMaterialName, sortMaterials, type Material
 import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
 import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
+import { resolveSearchShortcutAction } from './shortcut-guard';
 import { registeredPlanningFacts } from '@/application/module-registry';
 import { sendAssistantTurn } from '@/modules/assistant';
 import { ButlerPanel, useButler, handleComposerKey, ChatLog, KnowledgeControls, KnowledgeQuestion, AnswerSources, type KnowledgeSession } from '@/modules/assistant/renderer';
@@ -189,7 +190,7 @@ declare global {
       recordActivity: (command: { type: 'start' | 'pause' | 'resume' | 'finish' | 'cancel'; id?: string; sessionId?: string; taskId?: string; blockId?: string; source?: string }) => Promise<{ id: string; status: string; activeSeconds?: number }>;
       previewDailyReview: (date: string) => Promise<DailyReviewFacts>;
       captureDailyPlan: (date: string) => Promise<{ date: string; capturedAt: string }>;
-      generateDailyReview: (date: string, narrative?: string) => Promise<DailyReviewRecord>;
+      generateDailyReview: (date: string, narrative?: string, expectedFacts?: DailyReviewFacts) => Promise<DailyReviewRecord>;
       listDailyReviews: () => Promise<DailyReviewRecord[]>;
       backupPersonalOs: () => Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
       saveAiConfig: (config: AiConfig) => Promise<AiConfig>;
@@ -368,6 +369,9 @@ export default function Home() {
     setTaskDraftDirty(false);
     return true;
   };
+  const openTodayAgenda = () => {
+    if (canLeaveDialog()) setModal('tasks');
+  };
   const [openAtLogin, setOpenAtLogin] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [isDesktop, setIsDesktop] = useState(false);
@@ -460,7 +464,7 @@ export default function Home() {
     const bTime = 'location' in b ? b.time : customStart(b);
     return timeMinutes(aTime) - timeMinutes(bTime);
   });
-  const searchResults = courseEntries.filter((course) => `${course.name}${course.location}${course.teacher}${course.code}`.toLowerCase().includes(searchQuery.toLowerCase()));
+  const searchResults = visibleCourses.filter((course) => `${course.name}${course.location}${course.teacher}${course.code}`.toLowerCase().includes(searchQuery.toLowerCase()));
   const aiNeedsKey = aiConfig.endpoint.includes('api.deepseek.com') && !aiConfig.apiKey && !aiConfig.hasApiKey;
   const aiReady = Boolean(aiConfig.endpoint) && !aiNeedsKey;
   const importProvider = (() => { try { return `${aiConfig.model} · ${new URL(aiConfig.endpoint).host}`; } catch { return '当前配置的 AI Provider'; } })();
@@ -780,20 +784,6 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     saveQueue.current = pending.catch(() => {});
     await pending;
   };
-
-  const openSearch = useEffectEvent(() => {
-    if (canLeaveDialog()) setModal('search');
-  });
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        openSearch();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   useEffect(() => {
     const context = (document as unknown as {
@@ -1831,7 +1821,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     ? <Button onClick={() => providerRequest.current?.abort('stop-generation')}>停止生成</Button>
     : <Button onClick={() => providerRequest.current?.abort()}>取消请求</Button>);
   const knowledgeControls = knowledgeApi?.knowledgeTool && (aiReady
-    ? <KnowledgeControls provider={importProvider} busy={chatBusy || proposalBusy}
+    ? <KnowledgeControls provider={importProvider} endpoint={aiConfig.endpoint} model={aiConfig.model} busy={chatBusy || proposalBusy}
         value={knowledgeSession} onChange={setKnowledgeSession} />
     : <button type="button" className="knowledge-trigger" onClick={() => setModal('config')}>连接 AI 后问资料</button>);
   const openButlerProposal = async (runId: string) => {
@@ -1959,6 +1949,24 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     chatDraft: chatInput,
     queues: [saveQueue.current, draftQueue.current],
   }));
+
+  const onSearchShortcutKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+      const action = resolveSearchShortcutAction({
+        modal,
+        locked: devRestart.locked || courseImportLock.current || courseMetadataLock.current || importBusy || backupImportLock.current,
+      });
+      if (action === 'ignore') return;
+      event.preventDefault();
+      if (!event.repeat) setModal(action === 'open' ? 'search' : null);
+    }
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onSearchShortcutKeyDown(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div className={`desktop-frame ${devRestart.enabled ? 'with-dev-tools' : ''}`}>
@@ -2125,7 +2133,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
                       {isBrowsingFocus && <button className="focus-return" onClick={() => setBrowsedFocus(null)}>回到当前</button>}
                     </nav>}
                   </div>
-                  <div className={`pomodoro-dock ${pomodoroRunning ? 'running' : ''}`}><button onClick={() => setModal('pomodoro')}><TimerReset /><span><small>{pomodoroRunning ? '正在专注' : '番茄钟'}</small><b>{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</b></span></button><button aria-label={pomodoroRunning ? '暂停番茄钟' : '开始番茄钟'} onClick={() => { void togglePomodoro(); }}>{pomodoroRunning ? <Pause /> : <Play />}</button></div>
+                  <div className={`pomodoro-dock ${pomodoroRunning ? 'running' : ''}`}><button onClick={() => setModal('pomodoro')}><TimerReset /><span><small>{pomodoroRunning ? '正在专注' : timer.pomodoroPaused ? '已暂停' : '番茄钟'}</small><b>{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</b></span></button><button aria-label={pomodoroRunning ? '暂停番茄钟' : timer.pomodoroPaused ? '继续番茄钟' : '开始番茄钟'} onClick={() => { void togglePomodoro(); }}>{pomodoroRunning ? <Pause /> : <Play />}</button></div>
                   {!focusItem && <button className="wheel-add" onClick={() => { const end = Math.min(nowMinutes + 60, 23 * 60 + 59); setEditingEventId(null); setEventForm({ title: '专注时间', note: '', date: todayIso, startTime: formatMinutes(nowMinutes), endTime: formatMinutes(end) }); setModal('add'); }}><Plus />安排此刻</button>}
                 </section>}
                 {view === 'day' && standaloneEntries.flatMap(entry => entry.cards.map(card => <card.Slot key={card.id} />))}
@@ -2248,7 +2256,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
             onDelete={task=>commitQuestTasks(studyTasks.filter(item=>item.id!==task.id))} />
           <DialogFooter>
             <Button variant="outline" onClick={() => { if (canLeaveDialog()) setModal(null); }}>关闭</Button>
-            <Button variant="outline" onClick={() => { if (canLeaveDialog()) setModal('tasks'); }}>今日安排</Button>
+            <Button variant="outline" onClick={openTodayAgenda}>今日安排</Button>
             <Button onClick={() => { if (!canLeaveDialog()) return; setEditingEventId(null); setModal('add'); }}><Plus />新建日程</Button>
           </DialogFooter>
         </DialogContent>}
@@ -2256,7 +2264,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         {shownModal === 'search' && <DialogContent className="qishi-dialog search-dialog">
           <DialogHeader><DialogTitle>搜索日程</DialogTitle><DialogDescription>搜索当前第 {weekNumber} 周的课程、教室、教师或课程代码。</DialogDescription></DialogHeader>
           <div className="search-field"><Search /><Input autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="输入关键词" /></div>
-          <div className="search-results">{searchResults.map((course) => <button key={course.id} onClick={() => openCourse(course)}><i className={course.tone} /><span><strong>{course.name}</strong><small>{dayNames[course.day - 1]} · {course.time} · {course.location}</small></span><ChevronRight /></button>)}{searchQuery && !searchResults.length && <div className="mini-empty"><Search /><p>没有匹配的课程</p></div>}</div>
+          <div className="search-results">{searchResults.map((course) => <button key={course.id} onClick={() => openCourse(course, dateForWeekDay(weekNumber, course.day))}><i className={course.tone} /><span><strong>{course.name}</strong><small>{dateForWeekDay(weekNumber, course.day)} · {dayNames[course.day - 1]} · {course.time} · {course.location}</small></span><ChevronRight /></button>)}{searchQuery && !searchResults.length && <div className="mini-empty"><Search /><p>没有匹配的课程</p></div>}</div>
         </DialogContent>}
       </Dialog>
 
