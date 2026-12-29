@@ -10,6 +10,7 @@ export function useFocusTimer(desktop: Pick<NonNullable<Window['qishiDesktop']>,
   const [pomodoroSeconds, setPomodoroSeconds] = useState(25 * 60);
   const [pomodoroMinutes, setPomodoroMinutes] = useState(25);
   const [pomodoroRunning, setPomodoroRunning] = useState(false);
+  const [pomodoroPaused, setPomodoroPaused] = useState(false);
   const activitySessionId = useRef<string | null>(null);
   const pomodoroDeadline = useRef<number | null>(null);
   useEffect(() => {
@@ -42,6 +43,7 @@ export function useFocusTimer(desktop: Pick<NonNullable<Window['qishiDesktop']>,
       }
       if (pomodoroDeadline.current !== null) setPomodoroSeconds(remainingSeconds(pomodoroDeadline.current, clock()));
       pomodoroDeadline.current = null;
+      setPomodoroPaused(true);
       setPomodoroRunning(false);
     } else {
       if (desktop) {
@@ -56,6 +58,7 @@ export function useFocusTimer(desktop: Pick<NonNullable<Window['qishiDesktop']>,
       const seconds = pomodoroSeconds || pomodoroMinutes * 60;
       pomodoroDeadline.current = clock() + seconds * 1000;
       setPomodoroSeconds(seconds);
+      setPomodoroPaused(false);
       setPomodoroRunning(true);
     }
   };
@@ -68,18 +71,19 @@ export function useFocusTimer(desktop: Pick<NonNullable<Window['qishiDesktop']>,
     }
     pomodoroDeadline.current = null;
     setPomodoroRunning(false);
+    setPomodoroPaused(false);
     setPomodoroMinutes(minutes);
     setPomodoroSeconds(minutes * 60);
   };
 
-  return { pomodoroSeconds, pomodoroMinutes, pomodoroRunning, togglePomodoro, choosePomodoroMinutes };
+  return { pomodoroPaused: pomodoroPaused && pomodoroSeconds > 0, pomodoroSeconds, pomodoroMinutes, pomodoroRunning, togglePomodoro, choosePomodoroMinutes };
 }
 
-export function FocusTimerDialog({ pomodoroSeconds, pomodoroMinutes, pomodoroRunning, choosePomodoroMinutes, togglePomodoro }: ReturnType<typeof useFocusTimer>) {
+export function FocusTimerDialog({ pomodoroPaused, pomodoroSeconds, pomodoroMinutes, pomodoroRunning, choosePomodoroMinutes, togglePomodoro }: ReturnType<typeof useFocusTimer>) {
   return <DialogContent className="qishi-dialog pomodoro-dialog">
           <DialogHeader><div className="detail-icon ai"><TimerReset /></div><DialogTitle>番茄钟专注</DialogTitle><DialogDescription>选择一段专注时长。倒计时结束后会发送系统提醒。</DialogDescription></DialogHeader>
           <div className="pomodoro-presets">{[25, 45, 60].map((minutes) => <button key={minutes} className={pomodoroMinutes === minutes ? 'active' : ''} onClick={() => void choosePomodoroMinutes(minutes)}>{minutes}<small>分钟</small></button>)}</div>
-          <div className="pomodoro-clock" style={{ '--pomodoro-progress': `${pomodoroMinutes ? (1 - pomodoroSeconds / (pomodoroMinutes * 60)) * 360 : 0}deg` } as CSSProperties}><span><small>{pomodoroRunning ? '专注中' : pomodoroSeconds === 0 ? '已完成' : '准备开始'}</small><strong>{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</strong></span></div>
-          <div className="pomodoro-actions"><Button variant="outline" onClick={() => void choosePomodoroMinutes(pomodoroMinutes)}><RotateCcw />重置</Button><Button onClick={() => { void togglePomodoro(); }}>{pomodoroRunning ? <Pause /> : <Play />}{pomodoroRunning ? '暂停' : '开始专注'}</Button></div>
+          <div className="pomodoro-clock" style={{ '--pomodoro-progress': `${pomodoroMinutes ? (1 - pomodoroSeconds / (pomodoroMinutes * 60)) * 360 : 0}deg` } as CSSProperties}><span><small>{pomodoroRunning ? '专注中' : pomodoroSeconds === 0 ? '已完成' : pomodoroPaused ? '已暂停' : '准备开始'}</small><strong>{String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0')}:{String(pomodoroSeconds % 60).padStart(2, '0')}</strong></span></div>
+          <div className="pomodoro-actions"><Button variant="outline" onClick={() => void choosePomodoroMinutes(pomodoroMinutes)}><RotateCcw />重置</Button><Button onClick={() => { void togglePomodoro(); }}>{pomodoroRunning ? <Pause /> : <Play />}{pomodoroRunning ? '暂停' : pomodoroPaused ? '继续专注' : '开始专注'}</Button></div>
         </DialogContent>;
 }

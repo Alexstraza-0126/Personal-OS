@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "导入面板" as p1
+participant "周次解析" as p2
+p0 -> p1: 输入第1周 第2周
+p1 -> p2: 标记列表边界
+p2 -> p1: 返回第1和第2周
+p1 -> p0: 显示候选课次
+@enduml

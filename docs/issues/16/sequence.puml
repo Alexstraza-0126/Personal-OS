@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "下拉框" as p1
+participant "标签函数" as p2
+participant "检索端口" as p3
+p0 -> p1: 展开目录
+p1 -> p2: 比较路径后缀
+p2 -> p1: 输出最短可区分名称
+p1 -> p3: 提交原目录 ID
+@enduml
