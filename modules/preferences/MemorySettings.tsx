@@ -15,6 +15,7 @@ const categories: Record<MemoryCategory, string> = {
 };
 const details = { concise: '简洁', standard: '标准', detailed: '详细' };
 type Editor = {
+  splitWeekend: boolean; weekendStart: string; weekendEnd: string;
   record: MemoryRecord | null; category: MemoryCategory; version: MemoryVersion;
   startTime: string; endTime: string; minutes: string; detail: 'concise' | 'standard' | 'detailed'; enabled: boolean;
 };
@@ -26,13 +27,17 @@ function version(snapshot: MemorySnapshot): MemoryVersion {
 }
 function displayValue(record: MemoryRecord): string {
   switch (record.category) {
-    case 'schedule_preference': return `${record.value.startTime}–${record.value.endTime} · 北京时间`;
+    case 'schedule_preference': return record.value.weekend
+      ? `周一至周五 ${record.value.startTime}–${record.value.endTime} · 周末 ${record.value.weekend.startTime}–${record.value.weekend.endTime} · 北京时间`
+      : `${record.value.startTime}–${record.value.endTime} · 北京时间`;
     case 'task_preference': return `${record.value} 分钟`;
     case 'interaction_preference': return details[record.value];
   }
 }
 function draft(snapshot: MemorySnapshot, record: MemoryRecord | null = null): Editor {
-  return { record, category: record?.category ?? 'schedule_preference', version: version(snapshot),
+  const weekend = record?.category === 'schedule_preference' ? record.value.weekend : undefined;
+  return { splitWeekend: !!weekend, weekendStart: weekend?.startTime ?? '09:00', weekendEnd: weekend?.endTime ?? '11:00',
+    record, category: record?.category ?? 'schedule_preference', version: version(snapshot),
     startTime: record?.category === 'schedule_preference' ? record.value.startTime : '19:00',
     endTime: record?.category === 'schedule_preference' ? record.value.endTime : '21:00',
     minutes: record?.category === 'task_preference' ? String(record.value) : '45',
@@ -42,7 +47,8 @@ function input(editor: Editor): CreateMemoryInput {
   const common = { source: 'user_confirmed' as const, enabled: editor.enabled };
   switch (editor.category) {
     case 'schedule_preference': return validateCreateMemory({ ...common, category: editor.category, key: 'preferred_planning_window',
-      value: { startTime: editor.startTime, endTime: editor.endTime, timeZone: 'Asia/Shanghai' } });
+      value: { startTime: editor.startTime, endTime: editor.endTime, timeZone: 'Asia/Shanghai',
+        ...(editor.splitWeekend && { weekend: { startTime: editor.weekendStart, endTime: editor.weekendEnd } }) } });
     case 'task_preference': return validateCreateMemory({ ...common, category: editor.category, key: 'preferred_focus_minutes', value: Number(editor.minutes) });
     case 'interaction_preference': return validateCreateMemory({ ...common, category: editor.category, key: 'response_detail', value: editor.detail });
   }
@@ -166,6 +172,18 @@ export function MemorySettings({ api }: { api?: MemoryDesktopApi }) {
           <label htmlFor="memory-end">结束时间<Input id="memory-end" inputMode="numeric" maxLength={5} placeholder="21:00" disabled={busy} value={editor.endTime} onChange={event => setEditor({ ...editor, endTime: event.target.value })} /></label></div><small>北京时间，格式 HH:mm；结束时间可填 24:00。偏好不代表这段时间一定空闲。</small></>}
         {editor.category === 'task_preference' && <><label htmlFor="memory-minutes">单次专注时长（分钟）<Input id="memory-minutes" type="number" min={1} max={1440} step={1} disabled={busy} value={editor.minutes} onChange={event => setEditor({ ...editor, minutes: event.target.value })} /></label><small>排期缺少时长时可以选择这项偏好。仅在你明确选择后采用，不改动任务工作量。</small></>}
         {editor.category === 'interaction_preference' && <div className="memory-form-control"><label htmlFor="memory-detail">回复详略</label><select id="memory-detail" disabled={busy} value={editor.detail} onChange={event => setEditor({ ...editor, detail: event.target.value as Editor['detail'] })}>{Object.entries(details).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></div>}
+        {editor.category === 'schedule_preference' && <>
+          <label className="memory-editor-enabled"><input type="checkbox" checked={editor.splitWeekend} disabled={busy}
+            onChange={event => setEditor({ ...editor, splitWeekend: event.target.checked })} /> 单独设置周末</label>
+          {editor.splitWeekend && <>
+            <small>上方时段适用于周一至周五。恢复旧版前需取消周末设置并确认保存。</small>
+            <div className="memory-fields">
+              <label htmlFor="memory-weekend-start">周末开始时间<Input id="memory-weekend-start" value={editor.weekendStart} disabled={busy} maxLength={5}
+                onChange={event => setEditor({ ...editor, weekendStart: event.target.value })} /></label>
+              <label htmlFor="memory-weekend-end">周末结束时间<Input id="memory-weekend-end" value={editor.weekendEnd} disabled={busy} maxLength={5}
+                onChange={event => setEditor({ ...editor, weekendEnd: event.target.value })} /></label>
+            </div>
+          </>}</>}
         <label className="memory-editor-enabled"><input type="checkbox" checked={editor.enabled} disabled={busy} onChange={event => setEditor({ ...editor, enabled: event.target.checked })} />启用此条偏好</label>
         <p className="memory-save-note">{editor.record ? `原值：${displayValue(editor.record)}。核对后确认保存，才会替换。` : '表单中的示例值尚未保存。核对并确认后，才会保存这条偏好。'}{!snapshot.enabled && ' 总开关将保持关闭。'}</p>
         <div className="memory-editor-actions"><Button type="button" variant="outline" disabled={busy} onClick={() => { setEditor(null); setError(''); }}>取消编辑</Button><Button type="submit" disabled={busy}>{busy ? '正在保存…' : '确认保存偏好'}</Button></div>

@@ -423,6 +423,7 @@ export async function runPlanningAgent(
       ? context.calendar?.events.find(event => event.id === dialogue!.afterCourse!.id)?.endAt : null;
     const notBefore = [dialogue?.notBefore, courseEnd].filter((value): value is string => !!value).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     let planned = planRequest(request, context, {
+      weekendWindow: influence?.weekendWindow,
       now: options.now(),
       deadlineAt: resolved?.deadline,
       notBefore,
