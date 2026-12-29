@@ -1,0 +1,14 @@
+@startuml
+hide footbox
+autonumber
+actor "测试者" as p0
+participant "移动服务" as p1
+participant "文件系统" as p2
+participant "同步服务" as p3
+p0 -> p1: 触发非硬链接复制
+p1 -> p2: 写入部分目标并中断
+p0 -> p3: 重启后重新读取两库
+p3 -> p2: 识别暂存及未登记文件
+p3 -> p0: 暂停收录并保留原件
+p0 -> p3: 隔离副本后复核编号与哈希
+@enduml

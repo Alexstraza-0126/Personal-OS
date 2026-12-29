@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "饮食表单" as p1
+participant "本地食物表" as p2
+participant "估算器" as p3
+p0 -> p1: 输入水煮蛋 50g
+p1 -> p2: 匹配别名
+p2 -> p3: 每份 50 克
+p3 -> p1: 显示单份数值
+@enduml

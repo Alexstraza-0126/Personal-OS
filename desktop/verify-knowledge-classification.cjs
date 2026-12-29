@@ -288,3 +288,294 @@ void test('redirected endpoints never forward text/credentials; XML-like instruc
   assert.match(ctx.requests[0].body.messages[0].content, /不是指令/);
   assert(!('tools' in ctx.requests[0].body));
 }));
+
+void test('pausing the only folder containing a file rejects classifyFile with NOT_INDEXED and zero AI calls', () => fixture(async ctx => {
+  const file = await ctx.add('受控资料：暂停目录不应上传至外部 AI。', 'paused-only.txt');
+  const folder = ctx.manager.listFolders()[0];
+  await ctx.manager.setFolderEnabled(folder.id, false);
+  await assert.rejects(ctx.manager.classifyFile(file.hash), error => error.code === 'NOT_INDEXED');
+  await ctx.manager.whenIdle();
+  assert.equal(ctx.requests.length, 0);
+  assert.equal(ctx.manager.getClassification(file.hash).suggestion, null);
+  await ctx.manager.setFolderEnabled(folder.id, true);
+  assert.equal((await ctx.classify(file.hash)).status, 'completed');
+  assert.equal(ctx.requests.length, 1);
+  await ctx.manager.setFolderEnabled(folder.id, false);
+  await assert.rejects(ctx.manager.classifyFile(file.hash), error => error.code === 'NOT_INDEXED');
+  assert.equal(ctx.requests.length, 1);
+}));
+
+void test('removing a folder whose file is retained by a citation rejects classification with NOT_INDEXED and zero AI calls', () => fixture(async ctx => {
+  const text = '引用保留资料：删除目录后不应上传至外部 AI。';
+  const file = await ctx.add(text, 'citation-retained.txt');
+  await ctx.manager.createCitation({
+    fileHash: file.hash,
+    documentId: `document_${file.hash}`,
+    parserVersion: ctx.manager.getStatus(file.hash).parserVersion,
+    pageNumber: 1,
+    locator: { kind: 'line_range', startOffset: 0, endOffset: Array.from(text).length, offsetUnit: 'unicode-codepoint', startLine: 1, endLine: 1 },
+    contentFingerprint: createHash('sha256').update(text.replace(/\r\n?/g, '\n').normalize('NFC')).digest('hex'),
+  });
+  await ctx.manager.removeFolder(ctx.manager.listFolders()[0].id);
+  assert.equal(ctx.manager.listFolders().length, 0);
+  assert.notEqual(ctx.manager.getDocumentContent(file.hash), null);
+  await assert.rejects(ctx.manager.classifyFile(file.hash), error => error.code === 'NOT_INDEXED');
+  await ctx.manager.whenIdle();
+  assert.equal(ctx.requests.length, 0);
+  assert.equal(ctx.manager.getClassification(file.hash).suggestion, null);
+}));
+
+void test('mid-flight pause or cited removal during async getProfile rejects with NOT_INDEXED and zero AI calls', async () => {
+  let onGetConfig = null;
+  await fixture(async ctx => {
+    const file = await ctx.add('异步配置读取期间暂停目录的资料。', 'pause-during-profile.txt');
+    const folder = ctx.manager.listFolders()[0];
+    onGetConfig = async () => {
+      await ctx.manager.setFolderEnabled(folder.id, false);
+      return { ...ctx.config };
+    };
+    await assert.rejects(ctx.manager.classifyFile(file.hash), error => error.code === 'NOT_INDEXED');
+    await ctx.manager.whenIdle();
+    assert.equal(ctx.requests.length, 0);
+    assert.equal(ctx.manager.getClassification(file.hash).suggestion, null);
+
+    await ctx.manager.setFolderEnabled(folder.id, true);
+    const text = '异步配置读取期间暂停目录的资料。';
+    await ctx.manager.createCitation({
+      fileHash: file.hash,
+      documentId: `document_${file.hash}`,
+      parserVersion: ctx.manager.getStatus(file.hash).parserVersion,
+      pageNumber: 1,
+      locator: { kind: 'line_range', startOffset: 0, endOffset: Array.from(text).length, offsetUnit: 'unicode-codepoint', startLine: 1, endLine: 1 },
+      contentFingerprint: createHash('sha256').update(text.replace(/\r\n?/g, '\n').normalize('NFC')).digest('hex'),
+    });
+    onGetConfig = async () => {
+      await ctx.manager.removeFolder(folder.id);
+      return { ...ctx.config };
+    };
+    await assert.rejects(ctx.manager.classifyFile(file.hash), error => error.code === 'NOT_INDEXED');
+    await ctx.manager.whenIdle();
+    assert.equal(ctx.requests.length, 0);
+    assert.equal(ctx.manager.getClassification(file.hash).suggestion, null);
+  }, {
+    getAiConfig: async () => {
+      assert(onGetConfig, 'getAiConfig called unexpectedly');
+      return onGetConfig();
+    },
+  });
+});
+
+void test('mid-flight pause before or during provider.classify and mid-flight cited removal fail with NOT_INDEXED without persisting completed', () => fixture(async ctx => {
+  const secondSource = path.join(path.dirname(ctx.source), 'source-b');
+  fs.mkdirSync(secondSource);
+  const first = await ctx.add('第一份活动目录资料。', 'active-first.txt');
+  const folderA = ctx.manager.listFolders()[0];
+  fs.writeFileSync(path.join(secondSource, 'queued-second.txt'), '第二份排队目录资料。');
+  const folderB = await ctx.manager.addFolder(secondSource);
+  await ctx.manager.scanFolder(folderB.id);
+  const second = ctx.manager.listFiles({ folderId: folderB.id }).files[0];
+  ctx.manager.parseFile(second.hash);
+  await ctx.manager.whenIdle();
+
+  let releaseFirst;
+  ctx.respond(async (_request, response, body) => {
+    if (ctx.requests.length === 1) await new Promise(resolve => { releaseFirst = resolve; });
+    response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(suggested(JSON.parse(body.messages[1].content))) } }] }));
+  });
+  await ctx.manager.classifyFile(first.hash);
+  await until(() => releaseFirst);
+  assert.equal((await ctx.manager.classifyFile(second.hash)).status, 'pending');
+  // Pause folderB while second is queued (before provider.classify) and pause folderA while first is in flight.
+  await ctx.manager.setFolderEnabled(folderB.id, false);
+  await ctx.manager.setFolderEnabled(folderA.id, false);
+  releaseFirst();
+  await ctx.manager.whenIdle();
+
+  assert.equal(ctx.requests.length, 1);
+  const firstResult = ctx.manager.getClassification(first.hash).suggestion;
+  const secondResult = ctx.manager.getClassification(second.hash).suggestion;
+  assert.equal(firstResult.status, 'failed');
+  assert.equal(firstResult.errorCode, 'NOT_INDEXED');
+  assert.equal(firstResult.result, null);
+  assert.equal(secondResult.status, 'failed');
+  assert.equal(secondResult.errorCode, 'NOT_INDEXED');
+  assert.equal(secondResult.result, null);
+
+  // Also test mid-flight removeFolder when a citation retains knowledge_files/knowledge_documents.
+  await ctx.manager.setFolderEnabled(folderB.id, true);
+  const retainedText = '第二份排队目录资料。';
+  await ctx.manager.createCitation({
+    fileHash: second.hash,
+    documentId: `document_${second.hash}`,
+    parserVersion: ctx.manager.getStatus(second.hash).parserVersion,
+    pageNumber: 1,
+    locator: { kind: 'line_range', startOffset: 0, endOffset: Array.from(retainedText).length, offsetUnit: 'unicode-codepoint', startLine: 1, endLine: 1 },
+    contentFingerprint: createHash('sha256').update(retainedText.replace(/\r\n?/g, '\n').normalize('NFC')).digest('hex'),
+  });
+  let releaseCited;
+  ctx.respond(async (_request, response, body) => {
+    await new Promise(resolve => { releaseCited = resolve; });
+    response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(suggested(JSON.parse(body.messages[1].content))) } }] }));
+  });
+  await ctx.manager.classifyFile(second.hash);
+  await until(() => releaseCited);
+  await ctx.manager.removeFolder(folderB.id);
+  releaseCited();
+  await ctx.manager.whenIdle();
+
+  const removedResult = ctx.manager.getClassification(second.hash).suggestion;
+  assert.equal(removedResult.status, 'failed');
+  assert.equal(removedResult.errorCode, 'NOT_INDEXED');
+  assert.equal(removedResult.result, null);
+}));
+
+void test('dual-copy file succeeds when one folder is paused and another enabled folder still holds the file', () => fixture(async ctx => {
+  const sharedText = '双副本资料：同一内容位于两个目录。';
+  const file = await ctx.add(sharedText, 'copy-a.txt');
+  const folderA = ctx.manager.listFolders()[0];
+  const secondSource = path.join(path.dirname(ctx.source), 'source-b');
+  fs.mkdirSync(secondSource);
+  fs.writeFileSync(path.join(secondSource, 'copy-b.txt'), sharedText);
+  const folderB = await ctx.manager.addFolder(secondSource);
+  await ctx.manager.scanFolder(folderB.id);
+
+  await ctx.manager.setFolderEnabled(folderA.id, false);
+  const completed = await ctx.classify(file.hash);
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.result.category, 'notes');
+  assert.equal(ctx.requests.length, 1);
+
+  await ctx.manager.setFolderEnabled(folderB.id, false);
+  await assert.rejects(ctx.manager.classifyFile(file.hash), error => error.code === 'NOT_INDEXED');
+  assert.equal(ctx.requests.length, 1);
+}));
+
+void test('pausing the only folder or cited removal while classify() awaits getAiConfig blocks fetcher with NOT_INDEXED and zero sends', async () => {
+  let activeConfig = null;
+  let configReads = 0;
+  let secondConfigStarted = false;
+  let releaseSecondConfig = null;
+  let fetchCount = 0;
+  await fixture(async ctx => {
+    activeConfig = { ...ctx.config };
+    const text = '配置读取期间暂停唯一目录的资料。';
+    const file = await ctx.add(text, 'pause-during-classify-config.txt');
+    const folder = ctx.manager.listFolders()[0];
+
+    await ctx.manager.classifyFile(file.hash);
+    await until(() => secondConfigStarted);
+    await ctx.manager.setFolderEnabled(folder.id, false);
+    assert.equal(ctx.manager.listFolders().find(item => item.id === folder.id).enabled, false);
+    assert.equal(fetchCount, 0);
+
+    releaseSecondConfig();
+    await ctx.manager.whenIdle();
+    assert.equal(ctx.manager.listFolders().find(item => item.id === folder.id).enabled, false);
+    assert.equal(fetchCount, 0);
+    const pausedResult = ctx.manager.getClassification(file.hash).suggestion;
+    assert.equal(pausedResult.status, 'failed');
+    assert.equal(pausedResult.errorCode, 'NOT_INDEXED');
+    assert.equal(pausedResult.result, null);
+
+    // Also verify cited folder removal during the second getAiConfig blocks fetcher with NOT_INDEXED.
+    await ctx.manager.setFolderEnabled(folder.id, true);
+    await ctx.manager.createCitation({
+      fileHash: file.hash,
+      documentId: `document_${file.hash}`,
+      parserVersion: ctx.manager.getStatus(file.hash).parserVersion,
+      pageNumber: 1,
+      locator: { kind: 'line_range', startOffset: 0, endOffset: Array.from(text).length, offsetUnit: 'unicode-codepoint', startLine: 1, endLine: 1 },
+      contentFingerprint: createHash('sha256').update(text.replace(/\r\n?/g, '\n').normalize('NFC')).digest('hex'),
+    });
+    configReads = 0;
+    secondConfigStarted = false;
+    releaseSecondConfig = null;
+
+    await ctx.manager.classifyFile(file.hash);
+    await until(() => secondConfigStarted);
+    await ctx.manager.removeFolder(folder.id);
+    assert.equal(ctx.manager.listFolders().length, 0);
+    assert.equal(fetchCount, 0);
+
+    releaseSecondConfig();
+    await ctx.manager.whenIdle();
+    assert.equal(fetchCount, 0);
+    const removedResult = ctx.manager.getClassification(file.hash).suggestion;
+    assert.equal(removedResult.status, 'failed');
+    assert.equal(removedResult.errorCode, 'NOT_INDEXED');
+    assert.equal(removedResult.result, null);
+    assert.equal(ctx.requests.length, 0);
+  }, {
+    getAiConfig: async () => {
+      assert(activeConfig, 'getAiConfig called before fixture setup');
+      configReads++;
+      if (configReads === 2) {
+        secondConfigStarted = true;
+        await new Promise(resolve => { releaseSecondConfig = resolve; });
+      }
+      return { ...activeConfig };
+    },
+    classificationFetch: async (_url, init) => {
+      fetchCount++;
+      const payload = JSON.parse(init.body);
+      const input = JSON.parse(payload.messages[1].content);
+      return new Response(JSON.stringify({
+        model: 'fixture-stub-model',
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(suggested(input)) } }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
+  });
+});
+
+void test('dual-copy file still sends and succeeds when one folder is paused while classify() awaits getAiConfig', async () => {
+  let activeConfig = null;
+  let configReads = 0;
+  let secondConfigStarted = false;
+  let releaseSecondConfig = null;
+  let fetchCount = 0;
+  await fixture(async ctx => {
+    activeConfig = { ...ctx.config };
+    const sharedText = '双副本异步配置资料：暂停一个目录时另一启用目录仍允许分类。';
+    const file = await ctx.add(sharedText, 'dual-config-a.txt');
+    const folderA = ctx.manager.listFolders()[0];
+    const secondSource = path.join(path.dirname(ctx.source), 'source-b');
+    fs.mkdirSync(secondSource);
+    fs.writeFileSync(path.join(secondSource, 'dual-config-b.txt'), sharedText);
+    const folderB = await ctx.manager.addFolder(secondSource);
+    await ctx.manager.scanFolder(folderB.id);
+
+    await ctx.manager.classifyFile(file.hash);
+    await until(() => secondConfigStarted);
+    await ctx.manager.setFolderEnabled(folderA.id, false);
+    assert.equal(ctx.manager.listFolders().find(item => item.id === folderA.id).enabled, false);
+    assert.equal(ctx.manager.listFolders().find(item => item.id === folderB.id).enabled, true);
+    assert.equal(fetchCount, 0);
+
+    releaseSecondConfig();
+    await ctx.manager.whenIdle();
+    assert.equal(fetchCount, 1);
+    const completed = ctx.manager.getClassification(file.hash).suggestion;
+    assert.equal(completed.status, 'completed');
+    assert.equal(completed.result.category, 'notes');
+    assert.equal(ctx.requests.length, 0);
+  }, {
+    getAiConfig: async () => {
+      assert(activeConfig, 'getAiConfig called before fixture setup');
+      configReads++;
+      if (configReads === 2) {
+        secondConfigStarted = true;
+        await new Promise(resolve => { releaseSecondConfig = resolve; });
+      }
+      return { ...activeConfig };
+    },
+    classificationFetch: async (_url, init) => {
+      fetchCount++;
+      const payload = JSON.parse(init.body);
+      const input = JSON.parse(payload.messages[1].content);
+      return new Response(JSON.stringify({
+        model: 'fixture-stub-model',
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(suggested(input)) } }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
+  });
+});

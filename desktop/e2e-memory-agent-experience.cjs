@@ -80,6 +80,22 @@ const checked = snapshot => ({ userConfirmed: true, expectedVersion: { generatio
       await page.getByRole('button', { name: '偏好记忆', exact: true }).click();
       await toggle.waitFor();
     };
+    await openMemory();
+    const schedule = panel.getByRole('article', { name: '日程偏好' });
+    await schedule.getByRole('button', { name: '编辑' }).click();
+    const reload = panel.getByRole('button', { name: '重新载入' });
+    await reload.click();
+    await panel.getByText('偏好列表已重新载入。').waitFor();
+    await schedule.getByRole('button', { name: '编辑' }).click();
+    const startField = panel.locator('#memory-start');
+    await startField.fill('17:00');
+    page.once('dialog', dialog => dialog.dismiss());
+    await reload.click();
+    assert.equal(await startField.inputValue(), '17:00');
+    page.once('dialog', dialog => dialog.accept());
+    await reload.click();
+    await startField.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     const closeSettings = () => page.getByRole('button', { name: 'Close', exact: true }).click();
     const setEnabled = async enabled => {
       await openMemory();
