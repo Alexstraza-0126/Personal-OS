@@ -342,17 +342,25 @@ async function loadStateFile() {
 
 function refreshStateCache(next) {
   stateCache = { ...defaultState, ...next, ai: { ...defaultState.ai, ...next.ai } };
+  return stateCache;
+}
+
+function enqueueWrite(task) {
+  const pending = writeQueue.catch(() => {}).then(async () => {
+    await loadStateFile();
+    return task();
+  });
+  writeQueue = pending;
+  return pending;
 }
 
 function persistState(patch, expectedCalendarRevision, legacyRequest, requireGeneration) {
-  writeQueue = writeQueue.catch(() => {}).then(async () => {
-    await loadStateFile();
+  return enqueueWrite(() => {
     if (legacyRequest) personalTools.assertLegacy(legacyRequest, requireGeneration);
     if (legacyRequest && requireGeneration) agendaOwner.assertLegacy(legacyRequest);
     if (expectedCalendarRevision !== undefined && expectedCalendarRevision !== personalStore.getRevision()) throw new Error('日程已在其他操作中变化，请重新打开应用以同步数据');
-    refreshStateCache(personalStore.savePatch(patch));
+    return refreshStateCache(personalStore.savePatch(patch)).calendarRevision;
   });
-  return writeQueue;
 }
 
 function decryptKey(value) {
@@ -378,13 +386,14 @@ function normalizeAiConfig(input) {
 }
 
 handleApplicationIpc('qishi:state:load', async () => {
+  await writeQueue.catch(() => {});
   const state = await loadStateFile();
   return {
     profileGeneration: personalTools.generation,
     calendarRevision: state.calendarRevision,
     annotations: state.annotations || [],
-    baseChat: chatBasis(personalStore.readState()),
-    baseWellness: wellnessBasis(personalStore.readState()),
+    baseChat: chatBasis(state),
+    baseWellness: wellnessBasis(state),
     events: Array.isArray(state.events) ? state.events : [],
     picker: Array.isArray(state.picker) ? state.picker : undefined,
     courses: Array.isArray(state.courses) ? state.courses : undefined,
@@ -434,8 +443,8 @@ handleApplicationIpc('qishi:state:save', async (event, patch) => {
     throw new Error('OWNER_CHANGED：请通过资料库保存托管资料');
   }
   const safePatch = sanitizeStatePatch(patch);
-  await persistState(safePatch, Number.isInteger(patch?.expectedCalendarRevision) ? patch.expectedCalendarRevision : undefined, patch, Boolean(event?.sender));
-  return { ok: true, calendarRevision: stateCache.calendarRevision };
+  const calendarRevision = await persistState(safePatch, Number.isInteger(patch?.expectedCalendarRevision) ? patch.expectedCalendarRevision : undefined, patch, Boolean(event?.sender));
+  return { ok: true, calendarRevision };
 });
 
 handleApplicationIpc('qishi:agenda:commit', (event, request) => {
@@ -572,14 +581,12 @@ function assertProposalBasis(basis, taskId, actions) {
   }
 }
 
-handleApplicationIpc('qishi:personal:proposal:create', async (_event, actions, taskId, expectedRevision, basis, newTask) => {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
+handleApplicationIpc('qishi:personal:proposal:create', (_event, actions, taskId, expectedRevision, basis, newTask) => enqueueWrite(() => {
   if (expectedRevision !== undefined && expectedRevision !== personalStore.getRevision()) throw new Error('日程已变化，请重新生成草案');
   if (basis !== undefined && basis?.expectedRevision !== expectedRevision) throw new Error('草案版本依据不一致，请重新规划');
   assertProposalBasis(basis, taskId, actions);
   return createGuardedMemoryProposal(actions, taskId, basis, newTask);
-});
+}));
 
 handleApplicationIpc('qishi:personal:proposal:list', async () => {
   await writeQueue.catch(() => {});
@@ -587,17 +594,9 @@ handleApplicationIpc('qishi:personal:proposal:list', async () => {
   return personalStore.listProposals();
 });
 
-handleApplicationIpc('qishi:personal:proposal:update', async (_event, id, actions) => {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
-  return personalStore.updateProposal(id, actions);
-});
+handleApplicationIpc('qishi:personal:proposal:update', (_event, id, actions) => enqueueWrite(() => personalStore.updateProposal(id, actions)));
 
-handleApplicationIpc('qishi:personal:proposal:reject', async (_event, id) => {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
-  return personalStore.rejectProposal(id);
-});
+handleApplicationIpc('qishi:personal:proposal:reject', (_event, id) => enqueueWrite(() => personalStore.rejectProposal(id)));
 
 handleApplicationIpc('qishi:personal:proposal:preview', async (_event, id, indices) => {
   await writeQueue.catch(() => {});
@@ -605,9 +604,7 @@ handleApplicationIpc('qishi:personal:proposal:preview', async (_event, id, indic
   return personalStore.previewProposal(id, new Date(), indices);
 });
 
-handleApplicationIpc('qishi:personal:proposal:apply', async (_event, id, indices, basis, overlapConfirmation) => {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
+handleApplicationIpc('qishi:personal:proposal:apply', (_event, id, indices, basis, overlapConfirmation) => enqueueWrite(() => {
   if (basis !== undefined) {
     const proposal = personalStore.getProposal(id);
     if (!proposal || proposal.baseRevision !== basis?.expectedRevision) throw new Error('草案版本已变化，请重新规划');
@@ -622,19 +619,11 @@ handleApplicationIpc('qishi:personal:proposal:apply', async (_event, id, indices
   const after = personalStore.readState();
   const version = wellnessBasis(after).workouts;
   return previous === version ? result : { ...result, workouts: after.workouts, workoutVersion: version };
-});
+}));
 
-handleApplicationIpc('qishi:personal:activity', async (_event, command) => {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
-  return personalStore.recordSession(command);
-});
+handleApplicationIpc('qishi:personal:activity', (_event, command) => enqueueWrite(() => personalStore.recordSession(command)));
 
-handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate, narrative) => {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
-  return personalStore.reviewDay(localDate, narrative);
-});
+handleApplicationIpc('qishi:personal:review:generate', (_event, localDate, narrative) => enqueueWrite(() => personalStore.reviewDay(localDate, narrative)));
 
 handleApplicationIpc('qishi:personal:review:preview', async (_event, localDate) => {
   await writeQueue.catch(() => {});
@@ -642,11 +631,7 @@ handleApplicationIpc('qishi:personal:review:preview', async (_event, localDate) 
   return personalStore.factsForDay(localDate);
 });
 
-handleApplicationIpc('qishi:personal:plan:capture', async (_event, localDate) => {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
-  return personalStore.captureDailyPlan(localDate);
-});
+handleApplicationIpc('qishi:personal:plan:capture', (_event, localDate) => enqueueWrite(() => personalStore.captureDailyPlan(localDate)));
 
 handleApplicationIpc('qishi:personal:review:list', async () => {
   await writeQueue.catch(() => {});
@@ -660,28 +645,30 @@ function shanghaiDisplayTime(now = new Date()) {
 }
 
 handleApplicationIpc('qishi:personal:backup', async () => {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
   const result = await dialog.showSaveDialog({ title: '备份 Personal OS 数据库', defaultPath: path.join(app.getPath('documents'), `汐刻-Personal-OS-${shanghaiDisplayTime().slice(0, 10)}.sqlite`), filters: [{ name: 'SQLite 数据库', extensions: ['sqlite'] }] });
-  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
-  await personalStore.backupTo(result.filePath);
-  return { ok: true, path: result.filePath };
+  if (result.canceled || !result.filePath || quitting) return { ok: false, canceled: true };
+  return enqueueWrite(async () => {
+    if (quitting || !personalStore?.db) return { ok: false, canceled: true };
+    await personalStore.backupTo(result.filePath);
+    return { ok: true, path: result.filePath };
+  });
 });
 
-async function generateDueDailyReviews(now = new Date()) {
-  await writeQueue.catch(() => {});
-  await loadStateFile();
-  const local = shanghaiDisplayTime(now);
-  const today = local.slice(0, 10);
-  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
-  const dates = [yesterday, ...(local.slice(11, 16) >= '21:30' ? [today] : [])];
-  for (const date of dates) {
-    if (personalStore.listReviews(100).some((item) => item.date === date)) continue;
-    const facts = personalStore.factsForDay(date);
-    if (!facts.scheduledBlocks && !facts.addedBlocks && !facts.focusSeconds) continue;
-    const narrative = `计划时间块 ${facts.scheduledBlocks} 项，已标记完成 ${facts.completedBlocks} 项；已记录专注 ${Math.floor(facts.focusSeconds / 60)} 分钟。${facts.planSource === 'reconstructed' ? '当天缺少计划快照，计划数根据当前日程重建。' : ''}`;
-    personalStore.reviewDay(date, narrative);
-  }
+function generateDueDailyReviews(now = new Date()) {
+  return enqueueWrite(() => {
+    if (quitting || !personalStore?.db) return;
+    const local = shanghaiDisplayTime(now);
+    const today = local.slice(0, 10);
+    const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+    const dates = [yesterday, ...(local.slice(11, 16) >= '21:30' ? [today] : [])];
+    for (const date of dates) {
+      if (personalStore.listReviews(100).some((item) => item.date === date)) continue;
+      const facts = personalStore.factsForDay(date);
+      if (!facts.scheduledBlocks && !facts.addedBlocks && !facts.focusSeconds) continue;
+      const narrative = `计划时间块 ${facts.scheduledBlocks} 项，已标记完成 ${facts.completedBlocks} 项；已记录专注 ${Math.floor(facts.focusSeconds / 60)} 分钟。${facts.planSource === 'reconstructed' ? '当天缺少计划快照，计划数根据当前日程重建。' : ''}`;
+      personalStore.reviewDay(date, narrative);
+    }
+  });
 }
 
 handleApplicationIpc('qishi:ai-config:save', async (_event, input) => {
