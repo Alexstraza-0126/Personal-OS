@@ -3,6 +3,14 @@ import { exercise, exerciseKey, HEALTH_RULES, type WorkoutExercise, type Workout
 type LogEntry = { exercise: string; sets: WorkoutSet[] };
 export type MergeAction = 'keep' | 'append' | 'replace';
 export type MergeChoices = Record<string, MergeAction>;
+export type MergeTargets = Record<string, string>;
+
+export function logTarget(entries: WorkoutExercise[], key: string, targets: MergeTargets) {
+  const matches = entries.filter(item => exerciseKey(item.name) === key);
+  const selected = Object.hasOwn(targets, key) ? targets[key] : '';
+  const target = matches.length > 1 ? matches.find(item => item.id === selected) : matches[0];
+  return { matches, target, unresolved: matches.length > 1 && !target };
+}
 
 export function groupLog(records: LogEntry[]) {
   const groups = new Map<string, LogEntry>();
@@ -15,12 +23,14 @@ export function groupLog(records: LogEntry[]) {
   return [...groups.values()];
 }
 
-export function mergeLog(existing: WorkoutExercise[], records: LogEntry[], choices: MergeChoices) {
+export function mergeLog(existing: WorkoutExercise[], records: LogEntry[], choices: MergeChoices, targets: MergeTargets = {}) {
   const entries = [...existing];
   for (const record of groupLog(records)) {
     const key = exerciseKey(record.exercise);
-    const index = entries.findIndex(item => exerciseKey(item.name) === key);
-    const target = index >= 0 ? entries[index] : exercise(record.exercise, entries.length);
+    const selection = logTarget(entries, key, targets);
+    if (selection.unresolved) throw new Error(`请选择「${record.exercise}」的目标动作行`);
+    const target = selection.target ?? exercise(record.exercise, entries.length);
+    const index = entries.indexOf(target);
     const action = target.sets.length && Object.hasOwn(choices, key) ? choices[key] : target.sets.length ? 'keep' : 'replace';
     if (action === 'keep') continue;
     const sets = action === 'append' ? [...target.sets, ...record.sets] : record.sets;
