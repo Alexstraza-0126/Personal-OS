@@ -28,6 +28,7 @@ import {
 type Profile = { age: string; height: string; weight: string; sex: string; goal: string; activity: string; eligible: boolean };
 type MacroSplitDraft = { proteinPct: string; carbsPct: string; fatPct: string };
 type TrendWindowDays = 7 | 14;
+type MealOperation = { kind: 'add'; onSaved: () => void } | { kind: 'delete' } | { kind: 'correct' };
 
 const MACRO_PRESET_LIST: readonly MacroSplitPreset[] = [
   MACRO_SPLIT_PRESETS.balanced,
@@ -114,12 +115,20 @@ export function useNutritionDialog(params: Params) {
   }
   const setBodyProfile = (value: Profile) => saveField('bodyProfile', value);
   const setNutritionGoals = (value: NutritionGoals) => saveField('nutritionGoals', value);
-  async function saveMeals(next: MealRecord[]) {
+  async function saveMeals(next: MealRecord[], operation: MealOperation) {
     if (editingMeals.current) return false;
     editingMeals.current = true;
-    try { await params.commit({ meals: next }); setSaveMessage(''); return true; }
-    catch (error) { setSaveMessage(error instanceof Error ? error.message : '保存失败，请重试'); return false; }
-    finally { editingMeals.current = false; }
+    try {
+      await params.commit({ meals: next });
+      if (operation.kind !== 'correct') setSaveMessage('');
+      if (operation.kind === 'add') operation.onSaved();
+      return true;
+    } catch (error) {
+      // A correction belongs to its row. A page-level copy could outlive Cancel.
+      if (operation.kind === 'correct') return false;
+      setSaveMessage(error instanceof Error ? error.message : '保存失败，请重试');
+      return false;
+    } finally { editingMeals.current = false; }
   }
   const aiReady = Boolean(request);
   const todayMeals = meals.filter(meal => meal.date === todayIso);
@@ -186,10 +195,15 @@ export function useNutritionDialog(params: Params) {
     const fat = Math.max(0, Number(mealForm.fat) || 0);
     const calculated = Math.round(protein * 4 + carbs * 4 + fat * 9);
     const calories = Math.max(0, Number(mealForm.calories) || calculated);
-    if (!await saveMeals([...meals, { id: createRecordId('meal'), date: mealForm.date, meal: mealForm.meal, foods: mealForm.foods.trim(), protein, carbs, fat, calories }])) return;
-    setMealForm((form) => ({ ...form, foods: '', protein: '', carbs: '', fat: '', calories: '' }));
-    setNutritionEstimateNote('');
-    showNotice('这一餐已记录');
+    const added = { id: createRecordId('meal'), date: mealForm.date, meal: mealForm.meal, foods: mealForm.foods.trim(), protein, carbs, fat, calories };
+    await saveMeals([...meals, added], {
+      kind: 'add',
+      onSaved() {
+        setMealForm(form => form === mealForm ? { ...form, foods: '', protein: '', carbs: '', fat: '', calories: '' } : form);
+        setNutritionEstimateNote('');
+        showNotice('这一餐已记录');
+      },
+    });
   };
 
   const estimateMealNutrition = async () => {
@@ -486,7 +500,7 @@ export function NutritionDialog({
               )}
             </details>
           )}
-          <p>饮食明细 · {mealForm.date}</p><div className="meal-list">{meals.some(meal => meal.date === mealForm.date) ? meals.filter(meal => meal.date === mealForm.date).slice().reverse().map((meal) => <div key={meal.id}><span><b>{meal.meal}</b><small>{meal.date}</small></span><p><strong>{meal.foods}</strong><small>{meal.calories} kcal · 蛋白质 {meal.protein}g · 碳水 {meal.carbs}g · 脂肪 {meal.fat}g</small></p><button type="button" aria-label={`删除${meal.foods}`} onClick={() => void saveMeals(meals.filter(item => item.id !== meal.id))}><Trash2 /></button></div>) : <div className="mini-empty"><Utensils /><p>当天暂无饮食记录</p><small>可使用上方表单补记这一餐。</small></div>}</div>
+          <p>饮食明细 · {mealForm.date}</p><div className="meal-list">{meals.some(meal => meal.date === mealForm.date) ? meals.filter(meal => meal.date === mealForm.date).slice().reverse().map((meal) => <div key={meal.id}><span><b>{meal.meal}</b><small>{meal.date}</small></span><p><strong>{meal.foods}</strong><small>{meal.calories} kcal · 蛋白质 {meal.protein}g · 碳水 {meal.carbs}g · 脂肪 {meal.fat}g</small></p><button type="button" aria-label={`删除${meal.foods}`} onClick={() => void saveMeals(meals.filter(item => item.id !== meal.id), { kind: 'delete' })}><Trash2 /></button></div>) : <div className="mini-empty"><Utensils /><p>当天暂无饮食记录</p><small>可使用上方表单补记这一餐。</small></div>}</div>
           <p className="nutrition-note">AI 与本地食物库给出的是近似值，烹饪方式和份量会造成差异；仅用于日常记录，不替代医生或营养师建议。</p>
         </DialogContent>);
 }
