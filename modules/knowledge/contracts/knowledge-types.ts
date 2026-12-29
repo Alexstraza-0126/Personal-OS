@@ -92,9 +92,9 @@ export interface KnowledgeDesktopApi {
   getSearchIndexInfo(): Promise<KnowledgeSearchIndexInfo>;
   rebuildSearchIndex(): Promise<KnowledgeSearchIndexInfo>;
   checkDocumentSource(fileHash: string, folderId?: string, location?: SearchLocation): Promise<KnowledgeSourceInfo>;
-  createCitation(source: KnowledgeCitationSource): Promise<KnowledgeCitation>;
+  createCitation(source: KnowledgeCitationSource, location?: SearchLocation): Promise<KnowledgeCitation>;
   getCitation(id: string): Promise<KnowledgeCitation | null>;
-  resolveCitation(citation: KnowledgeCitation): Promise<CitationResolution>;
+  resolveCitation(citation: KnowledgeCitation, location?: SearchLocation): Promise<CitationResolution>;
   validateCitation(citation: KnowledgeCitation): Promise<CitationValidation>;
   getCitationSource(citation: KnowledgeCitation): Promise<CitationResolution>;
   openCitation(citation: KnowledgeCitation, location?: SearchLocation): Promise<CitationOpenResult>;

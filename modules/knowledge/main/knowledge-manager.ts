@@ -362,7 +362,9 @@ export class KnowledgeManager {
       folderIds: roots.map(root => root.id), locations,
     });
   }
-  createCitation(source: KnowledgeCitationSource) { return this.enqueue(() => this.citationResolver.createCitation(source)); }
+  createCitation(source: KnowledgeCitationSource, location?: SearchLocation) {
+    return this.enqueue(() => this.citationResolver.createCitation(source, location));
+  }
   getCitation(id: string) { return this.database.citations.get(id); }
   resolveCitation(citation: KnowledgeCitation, location?: SearchLocation) {
     return this.enqueue(() => this.citationResolver.resolveCitation(citation, location));

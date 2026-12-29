@@ -7,6 +7,10 @@ import type { SearchLocation } from '../contracts/search/search-types';
 import type { CitationOpenResult, KnowledgeCitation, KnowledgeCitationSource } from '../contracts/citation/citation-types';
 
 export function KnowledgeCitationSourceButton({ api, source, location }: { api: KnowledgeDesktopApi; source: KnowledgeCitationSource; location?: SearchLocation }) {
+  return <CitationActions key={JSON.stringify([source, location])} api={api} source={source} location={location} />;
+}
+
+function CitationActions({ api, source, location }: { api: KnowledgeDesktopApi; source: KnowledgeCitationSource; location?: SearchLocation }) {
   const [citation, setCitation] = useState<KnowledgeCitation | null>(null);
   const [result, setResult] = useState<CitationOpenResult | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const generation = useRef(0);
@@ -15,7 +19,7 @@ export function KnowledgeCitationSourceButton({ api, source, location }: { api: 
     <Button size="sm" variant="outline" disabled={busy || source.locator.endOffset <= source.locator.startOffset} onClick={() => {
       const current = generation.current; setBusy(true); setError(''); setResult(null);
       void (async () => {
-        const saved = citation ?? await api.createCitation(source);
+        const saved = citation ?? await api.createCitation(source, location);
         if (current !== generation.current) return;
         setCitation(saved);
         const opened = await api.openCitation(saved, location);

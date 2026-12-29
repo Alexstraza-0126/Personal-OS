@@ -41,13 +41,14 @@ export class KnowledgeCitationResolver {
       // Parser completions can run during disk I/O. Never return a previously checked fragment.
       const latest = this.store.inspect(source);
       if (!latest.valid) return latest;
-      const indexed = this.getFile(source.fileHash)?.locations.some(location => location.path === current.path);
+      const indexed = this.getFile(source.fileHash)?.locations.some(location => location.path === current.path
+        && (target === undefined || location.sourceFolderId === target.folderId));
       if (!indexed) return { ...latest, status: 'missing_document', valid: false, reason: '来源已移出索引', fragment: null, pageNumber: null, sourceType: null };
       return { ...latest, file: { path: current.path, filename: current.filename } };
     });
   }
-  async createCitation(source: KnowledgeCitationSource): Promise<KnowledgeCitation> {
-    const checked = await this.resolveSource(source);
+  async createCitation(source: KnowledgeCitationSource, target?: SearchLocation): Promise<KnowledgeCitation> {
+    const [checked] = await this.resolveSources([source], target);
     if (!checked.valid) throw new Error(`无法创建引用：${checked.reason}`);
     return this.store.create(source);
   }

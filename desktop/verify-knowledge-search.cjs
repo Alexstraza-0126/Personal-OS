@@ -90,6 +90,25 @@ void test('manual category overrides latest completed AI suggestion; unknown dif
   await ctx.manager.clearFileCategory(file.hash); assert.equal((await ctx.search('半导体')).hits[0].category, 'notes');
 }));
 
+
+for (const [first, second] of [['光学', '化学'], ['化学', '光学']]) {
+  void test('real TXT fallback follows the selected copy after first indexing ' + first, () => fixture(async ctx => {
+    await ctx.manager.listKnowledgeCourses();
+    await ctx.add('同内容课程资料', first + '.txt');
+    fs.writeFileSync(path.join(ctx.source, second + '.txt'), '同内容课程资料');
+    const root = await ctx.manager.addFolder(ctx.source);
+    await ctx.manager.scanFolder(root.id);
+    for (const courseName of [second, first]) {
+      const [hit] = (await ctx.search('资料', { courseName })).hits;
+      assert.equal(hit.filename, courseName + '.txt');
+      assert.equal(hit.title, courseName);
+      const saved = await ctx.manager.createCitation(hit.source, hit.location);
+      assert.equal((await ctx.manager.resolveCitation(saved, hit.location)).file.path, hit.path);
+    }
+  }, { executeDocument: undefined, parserWorkerPath: path.join(runtime, 'knowledge-parser-worker.cjs'),
+    getCourses: async () => [{ name: '化学', id: 'chemistry' }, { name: '光学', id: 'optics' }] }));
+}
+
 void test('course-scoped duplicate hits, checks and citations stay on the matching copy', () => fixture(async ctx => {
   await ctx.manager.listKnowledgeCourses();
   const file = await ctx.add('同一份实验讲义', '化学.txt');
@@ -107,6 +126,7 @@ void test('course-scoped duplicate hits, checks and citations stay on the matchi
     assert.equal(result.totalPages, 1);
     assert.equal(result.hits[0].path, expected);
     assert.equal(result.hits[0].filename, '光学.txt');
+    assert.equal(result.hits[0].title, '检索测试资料');
     assert.equal(result.hits[0].locationCount, 1);
   }
   assert.equal((await ctx.search('实验', { courseName: '光学', folderId: second.id })).totalPages, 0);
