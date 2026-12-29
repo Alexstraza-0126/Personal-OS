@@ -1,20 +1,23 @@
 @startuml
 hide footbox
 autonumber
-actor "用户" as p0
-participant "扫描表单" as p1
-participant "索引服务" as p2
-participant "文件枚举器" as p3
-participant "位置索引" as p4
-p0 -> p1: 输入并核对相对目录
-p1 -> p2: 发送目录 ID 和排除项
-p2 -> p3: 校验并跳过指定子树
-alt 枚举成功
-p3 --> p2: 完整目录、文件及排除键
-p2 -> p4: 原子替换位置和浏览快照
-p4 -> p4: 按哈希保留暂时排除的人工分类
-p4 --> p2: 仅返回仍有可用位置的结果
-else 校验或枚举失败
-p2 --> p1: 报错，保留旧快照
+actor "用户" as User
+participant "索引服务" as Index
+database "位置索引" as Locations
+database "排除归属" as Owners
+User -> Index: 排除 A 的子目录并扫描
+Index -> Index: 校验路径，成功枚举未排除的内容
+group 同一快照事务
+  Index -> Owners: 记录 A 中即将隐藏的人工分类位置
+  Index -> Locations: 替换 A 的有效位置和浏览快照
 end
+User -> Index: 登记 B 的同内容副本
+Index -> Locations: 改选 B 为有效来源
+User -> Index: 修改 B 副本或移除 B
+Index -> Owners: 检查该哈希在所有根中的隐藏归属
+Owners --> Index: A 仍保留
+Index -> Locations: 无可用来源时保留分类和缓存
+User -> Index: 取消排除并重扫 A
+Index -> Owners: 释放本根已恢复的位置
+Index -> Locations: 按原哈希复用人工分类
 @enduml

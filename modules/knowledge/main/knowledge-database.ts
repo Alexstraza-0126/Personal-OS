@@ -81,6 +81,7 @@ export class KnowledgeDatabase {
       createProfileSchema(this.db);
       createAssignmentSchema(this.db);
       createExplorerSchema(this.db);
+      this.createExcludedReviews();
       if (version.user_version < 8) new ExplorerStore(this.db).backfill();
       if (this.db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('资料库关联校验失败，迁移已取消');
       this.db.exec('PRAGMA user_version = 8; COMMIT; PRAGMA foreign_keys=ON;');
@@ -134,34 +135,61 @@ export class KnowledgeDatabase {
     return this.getFolder(id);
   }
 
-  /** Re-elect a surviving path after removals. Duplicate paths never become duplicate content. */
-  private reconcile(folderId: string, excludedKeys: string[] = []) {
-    // Deleting the last location would otherwise cascade through the document to its
-    // manual review. Keep the content identity only while its directory is excluded.
-    const protectedIds: string[] = [];
-    if (excludedKeys.length) {
-      const excluded = new Set(excludedKeys);
-      const hidden = this.db.prepare(`SELECT f.id, f.path FROM knowledge_files f
-        JOIN knowledge_classification_reviews r ON r.file_hash=f.hash
-        WHERE f.folder_id=? AND NOT EXISTS(SELECT 1 FROM knowledge_file_locations WHERE file_id=f.id)`)
-        .all(folderId) as { id: string; path: string }[];
-      for (const file of hidden) {
-        let directory = path.dirname(pathKey(file.path));
-        while (directory !== path.dirname(directory)) {
-          if (excluded.has(directory)) { protectedIds.push(file.id); break; }
-          directory = path.dirname(directory);
-        }
+  private createExcludedReviews() {
+    const exists = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_excluded_reviews'").get();
+    this.db.exec(`CREATE TABLE IF NOT EXISTS knowledge_excluded_reviews (
+      folder_id TEXT NOT NULL REFERENCES knowledge_folders(id) ON DELETE CASCADE,
+      path_key TEXT NOT NULL,
+      file_hash TEXT NOT NULL REFERENCES knowledge_classification_reviews(file_hash) ON DELETE CASCADE,
+      PRIMARY KEY(folder_id,path_key)
+    );
+    CREATE INDEX IF NOT EXISTS knowledge_excluded_reviews_hash ON knowledge_excluded_reviews(file_hash);`);
+    if (exists) return;
+    // Earlier v8 builds could keep the last excluded path only on the content row.
+    const legacy = this.db.prepare(`SELECT f.folder_id,f.path,f.hash FROM knowledge_files f
+      JOIN knowledge_folders root ON root.id=f.folder_id
+      JOIN knowledge_classification_reviews r ON r.file_hash=f.hash
+      WHERE NOT EXISTS(SELECT 1 FROM knowledge_file_locations WHERE file_id=f.id)
+        AND NOT EXISTS(SELECT 1 FROM knowledge_citations WHERE file_hash=f.hash)
+        AND NOT EXISTS(SELECT 1 FROM knowledge_document_profiles WHERE file_hash=f.hash)
+        AND NOT EXISTS(SELECT 1 FROM knowledge_assignment_sections WHERE file_hash=f.hash)
+        AND NOT EXISTS(SELECT 1 FROM knowledge_document_profile_overrides WHERE file_hash=f.hash)`)
+      .all() as { folder_id: string; path: string; hash: string }[];
+    const insert = this.db.prepare('INSERT INTO knowledge_excluded_reviews(folder_id,path_key,file_hash) VALUES(?,?,?)');
+    for (const row of legacy) insert.run(row.folder_id, pathKey(row.path), row.hash);
+  }
+
+  /** Capture reviewed locations before replacing this root. Never expose them as active copies. */
+  private replaceExcludedReviews(folderId: string, excludedKeys: readonly string[]) {
+    const excluded = new Set(excludedKeys);
+    const candidates = excluded.size ? this.db.prepare(`
+      SELECT path_key,file_hash FROM knowledge_excluded_reviews WHERE folder_id=?
+      UNION ALL
+      SELECT l.path_key,f.hash FROM knowledge_file_locations l
+      JOIN knowledge_files f ON f.id=l.file_id
+      JOIN knowledge_classification_reviews r ON r.file_hash=f.hash
+      WHERE l.folder_id=?`).all(folderId, folderId) as { path_key: string; file_hash: string }[] : [];
+    this.db.prepare('DELETE FROM knowledge_excluded_reviews WHERE folder_id=?').run(folderId);
+    const keep = this.db.prepare(`INSERT INTO knowledge_excluded_reviews(folder_id,path_key,file_hash) VALUES(?,?,?)
+      ON CONFLICT(folder_id,path_key) DO UPDATE SET file_hash=excluded.file_hash`);
+    for (const item of candidates) {
+      let directory = path.dirname(item.path_key);
+      while (directory !== path.dirname(directory)) {
+        if (excluded.has(directory)) { keep.run(folderId, item.path_key, item.file_hash); break; }
+        directory = path.dirname(directory);
       }
     }
+  }
+
+  /** Re-elect a surviving path after removals. Duplicate paths never become duplicate content. */
+  private reconcile() {
     this.db.prepare(`DELETE FROM knowledge_files WHERE NOT EXISTS
       (SELECT 1 FROM knowledge_file_locations WHERE file_id=knowledge_files.id)
       AND NOT EXISTS(SELECT 1 FROM knowledge_citations WHERE file_hash=knowledge_files.hash)
       AND NOT EXISTS(SELECT 1 FROM knowledge_document_profiles WHERE file_hash=knowledge_files.hash)
       AND NOT EXISTS(SELECT 1 FROM knowledge_assignment_sections WHERE file_hash=knowledge_files.hash)
       AND NOT EXISTS(SELECT 1 FROM knowledge_document_profile_overrides WHERE file_hash=knowledge_files.hash)
-      AND NOT EXISTS(SELECT 1 FROM knowledge_classification_reviews WHERE file_hash=knowledge_files.hash
-        AND (knowledge_files.folder_id<>? OR knowledge_files.id IN (SELECT value FROM json_each(?))))`)
-      .run(folderId, JSON.stringify(protectedIds));
+      AND NOT EXISTS(SELECT 1 FROM knowledge_excluded_reviews WHERE file_hash=knowledge_files.hash)`).run();
     this.db.exec(`UPDATE knowledge_files SET (folder_id, path, filename, extension, size, created_at, modified_at, indexed_at) =
       (SELECT folder_id, path, filename, extension, size, created_at, modified_at, indexed_at
        FROM knowledge_file_locations WHERE file_id=knowledge_files.id ORDER BY path_key, folder_id LIMIT 1)
@@ -172,14 +200,15 @@ export class KnowledgeDatabase {
     this.getFolder(id);
     this.transaction(() => {
       this.db.prepare('DELETE FROM knowledge_file_locations WHERE folder_id=?').run(id);
-      this.reconcile(id);
       this.db.prepare('DELETE FROM knowledge_folders WHERE id=?').run(id);
+      this.reconcile();
     });
   }
 
   replaceFolderSnapshot(id: string, files: IndexedLocation[], scannedAt: string, directories?: ScanDirectory[], excludedKeys: string[] = []): KnowledgeFolder {
     if (!this.getFolder(id).enabled) throw new Error('该目录已暂停索引');
     this.transaction(() => {
+      this.replaceExcludedReviews(id, excludedKeys);
       const changedHashes = new Set<string>();
       const previousHash = this.db.prepare(`SELECT f.hash FROM knowledge_file_locations l JOIN knowledge_files f ON f.id=l.file_id
         WHERE l.folder_id=? AND l.path_key=? AND f.hash<>?`);
@@ -208,7 +237,7 @@ export class KnowledgeDatabase {
         WHERE file_hash=? AND NOT EXISTS(SELECT 1 FROM knowledge_files f JOIN knowledge_file_locations l ON l.file_id=f.id WHERE f.hash=knowledge_assignment_sections.file_hash)`);
       for (const hash of changedHashes) invalidate.run(scannedAt, hash);
       this.explorer.replace(id, this.getFolder(id).path, files, directories ?? [{ path: this.getFolder(id).path, modifiedAt: '' }], excludedKeys);
-      this.reconcile(id, excludedKeys);
+      this.reconcile();
       this.db.prepare('UPDATE knowledge_folders SET last_scan_at=? WHERE id=?').run(scannedAt, id);
     });
     return this.getFolder(id);

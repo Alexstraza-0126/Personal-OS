@@ -73,6 +73,8 @@ void (async () => {
     assert.equal(ctx.manager.listFiles().total, 0);
     assert.equal(ctx.browse({ query: 'private.txt' }).total, 0);
     assert.equal((await ctx.manager.searchDocuments({ query: '人工分类原文' })).totalFiles, 0);
+    await ctx.manager.close();
+    ctx.sql(db => db.exec('DROP TABLE knowledge_excluded_reviews'));
     await ctx.restart();
     const other = path.join(ctx.data, 'other');
     fs.mkdirSync(other);
@@ -91,6 +93,75 @@ void (async () => {
       assert.equal(db.prepare('PRAGMA user_version').get().user_version, 8);
       assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
     });
+  }));
+  for (const change of ['replace', 'remove']) {
+    void test('an excluded original keeps its review when another root changes: ' + change, () => fixture(async ctx => {
+      const original = ctx.write('build/original.txt', '人工分类跨根原文');
+      await ctx.scan(true);
+      const root = ctx.folder.id;
+      const hash = ctx.manager.listFiles().files[0].hash;
+      await ctx.manager.setFileCategory(hash, 'reference');
+      const before = ctx.manager.getClassification(hash).review;
+      const excludedDirectories = [process.platform === 'win32' ? 'BUILD' : 'build'];
+      await ctx.manager.scanFolder(root, { excludedDirectories });
+      const other = path.join(ctx.data, 'other');
+      fs.mkdirSync(other);
+      const copy = path.join(other, 'copy.txt');
+      fs.copyFileSync(original, copy);
+      const second = await ctx.manager.addFolder(other);
+      await ctx.manager.scanFolder(second.id);
+      await ctx.restart();
+      const [active] = ctx.manager.listFiles().files;
+      assert.equal(active.path, copy);
+      assert.deepEqual(active.locations.map(item => item.path), [copy]);
+      assert.deepEqual(ctx.manager.getClassification(hash).review, before);
+      if (change === 'replace') {
+        fs.writeFileSync(copy, '新内容');
+        await ctx.manager.scanFolder(second.id, { recognize: true });
+        await ctx.manager.whenIdle();
+        const replacement = ctx.manager.listFiles().files[0].hash;
+        assert.notEqual(replacement, hash);
+        assert.equal(ctx.manager.getClassification(replacement).review, null);
+      } else await ctx.manager.removeFolder(second.id);
+      await ctx.restart();
+      assert.deepEqual(ctx.manager.getClassification(hash).review, before);
+      assert.equal((await ctx.manager.searchDocuments({ query: '跨根原文' })).totalFiles, 0);
+      assert.equal(ctx.manager.getDocumentContent(hash).pages[0].text, '人工分类跨根原文');
+      await ctx.manager.scanFolder(root, { recognize: true });
+      await ctx.manager.whenIdle();
+      await ctx.restart();
+      assert.equal(ctx.manager.listFiles({ folderId: root }).files[0].hash, hash);
+      assert.deepEqual(ctx.manager.getClassification(hash).review, before);
+      assert.equal(fs.readFileSync(original, 'utf8'), '人工分类跨根原文');
+      ctx.sql(db => assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []));
+    }));
+  }
+  void test('excluded review ownership is atomic and lasts until the last root releases it', () => fixture(async ctx => {
+    const original = ctx.write('build/a.txt', '多根排除');
+    await ctx.scan(true);
+    const first = ctx.folder.id;
+    const hash = ctx.manager.listFiles().files[0].hash;
+    await ctx.manager.setFileCategory(hash, 'reference');
+    const other = path.join(ctx.data, 'other');
+    fs.mkdirSync(path.join(other, 'build'), { recursive: true });
+    fs.copyFileSync(original, path.join(other, 'build', 'b.txt'));
+    const second = await ctx.manager.addFolder(other);
+    await ctx.manager.scanFolder(second.id);
+    const options = { excludedDirectories: ['build'] };
+    ctx.sql(db => db.exec(`CREATE TRIGGER fail_exclusion BEFORE INSERT ON knowledge_excluded_reviews
+      BEGIN SELECT RAISE(ABORT, 'review write failed'); END`));
+    await assert.rejects(ctx.manager.scanFolder(first, options), /review write failed/);
+    assert.equal(ctx.manager.listFiles().files[0].locations.length, 2);
+    ctx.sql(db => db.exec('DROP TRIGGER fail_exclusion'));
+    await ctx.manager.scanFolder(first, options);
+    await ctx.manager.scanFolder(second.id, options);
+    await ctx.restart();
+    assert.equal(ctx.manager.listFiles().total, 0);
+    await ctx.manager.removeFolder(first);
+    assert.equal(ctx.manager.getClassification(hash).review.category, 'reference');
+    await ctx.manager.removeFolder(second.id);
+    assert.equal(ctx.manager.getClassification(hash).review, null);
+    ctx.sql(db => assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []));
   }));
   void test('exclusion does not pin reviews across actual folder removal or file replacement', () => fixture(async ctx => {
     const file = ctx.write('build/sole.txt', '原文');
@@ -211,6 +282,24 @@ void (async () => {
     const file=ctx.manager.getExplorerFile(ctx.folder.id,entry.key); assert.deepEqual(file.assignmentSections.map(section=>[section.sectionType,section.pageStart,section.pageEnd]),[['assignment',2,3],['solution',4,4]]);
     await ctx.manager.reviewAssignmentSection(file.assignmentSections[0].id,'confirmed'); assert.equal(ctx.browse({query:'2.2 磁畴.pdf'}).entries[0].hasAssignment,true);
     assert.equal(result.groups[0].categories.find(group=>group.category==='assignment').count,1); assert.equal(ctx.parses,1);
+  }));
+  void test('failure list exposes reasons and recovers one file without reparsing successful ones', () => fixture(async ctx => {
+    const source = ctx.write('nested/bad.pdf', 'broken');
+    ctx.write('ready.txt', 'ok');
+    await ctx.scan(true);
+    const page = ctx.browse({ failedOnly: true });
+    assert.equal(page.total, 1);
+    assert(page.entries[0].failure.reason);
+    assert.equal(page.summary.failed, 1);
+    assert.throws(() => ctx.browse({ failedOnly: 'true' }), /浏览参数/);
+    page.entries[0].name = 'mutated';
+    assert.equal(ctx.browse({ failedOnly: true }).entries[0].name, 'bad.pdf');
+    assert.equal(ctx.browse({ query: 'bad.pdf' }).entries[0].failure, undefined);
+    fs.writeFileSync(source, 'readable');
+    await ctx.manager.scanFolder(ctx.folder.id, { recognize: true });
+    await ctx.manager.whenIdle();
+    assert.equal(ctx.browse({ failedOnly: true }).total, 0);
+    assert.equal(ctx.parses, 3);
   }));
   void test('one failed parse does not interrupt scan/other files; unchanged failures are not repeatedly reparsed', () => fixture(async ctx => {
     ctx.write('a-bad.pdf','broken'); ctx.write('b-good.txt','Homework\n1. Explain'); ctx.write('c-old.ppt','unparsed old office'); await ctx.scan(true);
