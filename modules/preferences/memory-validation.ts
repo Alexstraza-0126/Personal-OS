@@ -44,9 +44,15 @@ function minutes(value: unknown, allowMidnight: boolean): number {
 
 function preference(category: unknown, key: unknown, value: unknown): MemoryPreference {
   if (category === 'schedule_preference' && key === 'preferred_planning_window') {
-    const data = object(value, ['startTime', 'endTime', 'timeZone']);
+    const data = object(value, ['startTime', 'endTime', 'timeZone', 'weekend']);
+    let weekend;
+    if (Object.hasOwn(data, 'weekend')) {
+      const pair = object(data.weekend, ['startTime', 'endTime']);
+      if (minutes(pair.endTime, true) <= minutes(pair.startTime, false)) invalid('周末时段无效');
+      weekend = Object.freeze({ startTime: pair.startTime as string, endTime: pair.endTime as string });
+    }
     if (data.timeZone !== 'Asia/Shanghai' || minutes(data.endTime, true) <= minutes(data.startTime, false)) invalid('偏好时段或时区无效');
-    return { category, key, value: Object.freeze({ startTime: data.startTime as string, endTime: data.endTime as string, timeZone: data.timeZone }) };
+    return { category, key, value: Object.freeze({ startTime: data.startTime as string, endTime: data.endTime as string, timeZone: data.timeZone, ...(weekend && { weekend }) }) };
   }
   if (category === 'task_preference' && key === 'preferred_focus_minutes') {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > 1440) invalid('专注时长必须为 1–1440 的整数分钟');

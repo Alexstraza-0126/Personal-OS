@@ -299,3 +299,53 @@ test('a corrupt guard only blocks its own draft, never an unrelated explicit pla
   await call('personal:proposal:apply', staged.id, [0], result.basis);
   assert.equal(store.readState().events[0].startTime, '09:00');
 });
+
+test('split routine selects Saturday after a busy Friday, without overriding explicit hours', async () => {
+  const value = { ...schedule.value, weekend: { startTime: '09:00', endTime: '11:00' } };
+  const record = { ...schedule, value, id: 'split', enabled: true, createdAt: clock, updatedAt: clock };
+  const config = options({ dialogue: null, readMemoryContext: async () => memory({ memories: [record] }),
+    readContext: async () => snapshots({ calendar: { events: [
+      { id: 'busy', title: '报告', date: '2030-01-04', startTime: '19:00', endTime: '21:00' },
+    ] } }) });
+  const result = proposal(await runPlanningAgent('帮我安排2030-01-04至2030-01-06复习60分钟', config));
+  assert.equal(result.input.actions[0].date, '2030-01-05');
+  assert.equal(result.input.actions[0].startTime, '09:00');
+  const explicit = proposal(await runPlanningAgent('帮我安排2030-01-05复习60分钟，14:00-16:00', config));
+  assert.equal(explicit.input.actions[0].startTime, '14:00');
+  assert.ok(!explicit.basis.memory);
+  assert.throws(() => memory({ memories: [{ ...record, value: { ...value, weekend: { startTime: '09:00', endTime: '08:00' } } }] }));
+  assert.equal(memory({ memories: [{ ...record, enabled: false }] }).preferences.length, 0);
+  assert.ok(!('weekend' in memory().preferences[0].value));
+});
+
+test('a weekend edit invalidates the pending plan and removal restores the original v1 shape', async t => {
+  const { call, config, create, store, data } = await fixture(t);
+  const result = proposal(await runPlanningAgent(input, config));
+  const staged = await create(result);
+  const readStored = () => JSON.parse(store.db.prepare('SELECT value FROM documents WHERE key=?')
+    .get(runtime.MEMORY_DOCUMENT_KEY).value);
+  const original = readStored();
+  assert.deepEqual(original, data);
+  assert.equal(original.schemaVersion, 1);
+  assert.deepEqual(original.memories[0].value, schedule.value);
+  const id = data.memories[0].id;
+  const update = async (snapshot, patch) => (await call('memory:update', id,
+    { source: 'user_confirmed', ...patch }, consent(snapshot))).snapshot;
+  const weekend = { startTime: '09:00', endTime: '11:00' };
+  const split = await update(data, { value: { ...schedule.value, weekend } });
+  assert.deepEqual(readStored().memories[0].value.weekend, weekend);
+  assert.equal(split.generation, data.generation);
+  assert.equal(split.revision, data.revision + 1);
+  await assert.rejects(call('personal:proposal:apply', staged.id, [0], result.basis), /重新规划/);
+  assert.equal(store.readState().events.length, 0);
+  const disabled = await update(split, { enabled: false });
+  assert.deepEqual(readStored().memories[0].value.weekend, weekend, 'disabling is insufficient for downgrade');
+  const restored = await update(disabled, { value: schedule.value });
+  assert.equal(restored.memories[0].enabled, false);
+  assert.deepEqual(restored.memories[0].value, original.memories[0].value);
+  assert.deepEqual(restored.memories[1], original.memories[1]);
+  assert.deepEqual(readStored(), restored);
+  assert.equal(Object.hasOwn(readStored().memories[0].value, 'weekend'), false);
+  assert.equal(restored.memories[0].id, id);
+  assert.equal(restored.revision, data.revision + 3);
+});
