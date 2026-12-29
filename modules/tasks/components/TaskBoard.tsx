@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { StudyTask } from '../domain.mjs';
 import { normalizeTaskDraft } from '../domain.mjs';
+import { legacyCourseName } from '../legacy-course';
 import { TaskKnowledgeSource } from './TaskKnowledgeSource';
 import type { AssignmentTaskApi } from '@/modules/knowledge';
 import { TASK_FILTERS, taskMatchesFilter } from './task-board-filter';
@@ -79,6 +80,15 @@ export function TaskBoard({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [feedback, setFeedback] = useState('');
+  const [titleQuery, setTitleQuery] = useState('');
+  const [projectQuery, setProjectQuery] = useState('');
+  const [courseFilter, setCourseFilter] = useState('');
+  const matches = tasks.filter(task =>
+    taskMatchesFilter(task, filter) &&
+    task.title.toLowerCase().includes(titleQuery.trim().toLowerCase()) &&
+    (task.project ?? '').toLowerCase().includes(projectQuery.trim().toLowerCase()) &&
+    (!courseFilter || (courseFilter === 'unlinked' ? !task.courseKey : courseFilter === `key:${task.courseKey}`)),
+  );
   const scrollRef = useRef<HTMLDivElement>(null),
     editTrigger = useRef<HTMLButtonElement | null>(null),
     editAnchor = useRef<{ card: HTMLElement; offset: number } | null>(null);
@@ -165,12 +175,14 @@ export function TaskBoard({
         void run(
           async () => {
             const course = courses.find((item) => item.key === courseKey);
+            const previousSource = editing && !editing.courseKey && editing.source !== '课程作业' &&
+              editing.source !== editing.project ? editing.source : '';
             const draft = normalizeTaskDraft({
               title,
               note,
               courseKey,
               project,
-              source: homework ? '课程作业' : course?.name || project || (editing?.source !== '课程作业' ? editing?.source : '') || '个人任务',
+              source: homework ? '课程作业' : course?.name || project.trim() || previousSource || '个人任务',
               dueAt: due ? `${due}T${originalClock}+08:00` : null,
               priority,
               estimatedMinutes: estimate === '' ? null : Number(estimate),
@@ -331,6 +343,20 @@ export function TaskBoard({
             </button>
           ))}
         </fieldset>
+        <fieldset className="quest-filters quest-search" aria-label="组合检索任务" disabled={busy || formOpen}>
+          <input type="search" aria-label="检索任务标题" placeholder="任务标题" value={titleQuery}
+            onChange={event => setTitleQuery(event.target.value)} />
+          <select aria-label="筛选课程" value={courseFilter} onChange={event => setCourseFilter(event.target.value)}>
+            <option value="">所有课程</option>
+            <option value="unlinked">无关联课程</option>
+            {courses.map(course => <option value={`key:${course.key}`} key={course.key}>
+              {course.name}{courses.some(item => item.key !== course.key && item.name === course.name) ? ` · ${course.key}` : ''}
+            </option>)}
+          </select>
+          <input type="search" aria-label="检索项目" placeholder="所属项目" value={projectQuery}
+            onChange={event => setProjectQuery(event.target.value)} />
+          <button type="button" onClick={() => { setTitleQuery(''); setProjectQuery(''); setCourseFilter(''); }}>清空检索</button>
+        </fieldset>
         <div className="quest-board-message" aria-live="polite">
           {feedback && <output className="quest-feedback">{feedback}</output>}
           {error && !formOpen && (
@@ -343,7 +369,8 @@ export function TaskBoard({
       <div className="quest-scroll" ref={scrollRef} aria-label="任务列表">
         <div className="quest-list">
           {formOpen && !editing && form}
-          {visible.map((task) => {
+          {!!visible.length && !matches.length && <p className="quest-empty">没有符合这些检索条件的任务，请清空检索或调整筛选。</p>}
+          {matches.map((task) => {
             const linked = events.filter(
               (event) =>
                 event.taskId === task.id ||
@@ -381,7 +408,8 @@ export function TaskBoard({
                   </span>
                 </header>
                 <p className="quest-meta">
-                  {courses.find(course => course.key === task.courseKey)?.name || task.knowledgeSource?.courseName || task.source || '个人任务'}
+                  {courses.find(course => course.key === task.courseKey)?.name || task.knowledgeSource?.courseName ||
+                    (!task.courseKey && task.project && task.project === task.source ? `项目：${task.project}` : task.source || '个人任务')}
                   {task.source === '课程作业' && task.courseKey && ' · 课程作业'}
                   {task.project &&
                     task.project !== task.source &&
@@ -468,8 +496,7 @@ export function TaskBoard({
                       安排时间 / AI 排期
                     </Button>
                   )}
-                  {(task.courseKey ||
-                    courses.some((course) => course.name === task.source)) && (
+                  {(task.courseKey || legacyCourseName(task, courses)) && (
                     <Button
                       size="sm"
                       variant="outline"

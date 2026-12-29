@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathKey, type IndexedLocation, type ScanDirectory } from './knowledge-indexer';
 import type { KnowledgeFile, KnowledgeFilePage, KnowledgeFileQuery, KnowledgeFolder, KnowledgeLocation } from '../contracts/knowledge-types';
@@ -134,14 +135,34 @@ export class KnowledgeDatabase {
   }
 
   /** Re-elect a surviving path after removals. Duplicate paths never become duplicate content. */
-  private reconcile() {
-    this.db.exec(`DELETE FROM knowledge_files WHERE NOT EXISTS
+  private reconcile(folderId: string, excludedKeys: string[] = []) {
+    // Deleting the last location would otherwise cascade through the document to its
+    // manual review. Keep the content identity only while its directory is excluded.
+    const protectedIds: string[] = [];
+    if (excludedKeys.length) {
+      const excluded = new Set(excludedKeys);
+      const hidden = this.db.prepare(`SELECT f.id, f.path FROM knowledge_files f
+        JOIN knowledge_classification_reviews r ON r.file_hash=f.hash
+        WHERE f.folder_id=? AND NOT EXISTS(SELECT 1 FROM knowledge_file_locations WHERE file_id=f.id)`)
+        .all(folderId) as { id: string; path: string }[];
+      for (const file of hidden) {
+        let directory = path.dirname(pathKey(file.path));
+        while (directory !== path.dirname(directory)) {
+          if (excluded.has(directory)) { protectedIds.push(file.id); break; }
+          directory = path.dirname(directory);
+        }
+      }
+    }
+    this.db.prepare(`DELETE FROM knowledge_files WHERE NOT EXISTS
       (SELECT 1 FROM knowledge_file_locations WHERE file_id=knowledge_files.id)
       AND NOT EXISTS(SELECT 1 FROM knowledge_citations WHERE file_hash=knowledge_files.hash)
       AND NOT EXISTS(SELECT 1 FROM knowledge_document_profiles WHERE file_hash=knowledge_files.hash)
       AND NOT EXISTS(SELECT 1 FROM knowledge_assignment_sections WHERE file_hash=knowledge_files.hash)
-      AND NOT EXISTS(SELECT 1 FROM knowledge_document_profile_overrides WHERE file_hash=knowledge_files.hash);
-      UPDATE knowledge_files SET (folder_id, path, filename, extension, size, created_at, modified_at, indexed_at) =
+      AND NOT EXISTS(SELECT 1 FROM knowledge_document_profile_overrides WHERE file_hash=knowledge_files.hash)
+      AND NOT EXISTS(SELECT 1 FROM knowledge_classification_reviews WHERE file_hash=knowledge_files.hash
+        AND (knowledge_files.folder_id<>? OR knowledge_files.id IN (SELECT value FROM json_each(?))))`)
+      .run(folderId, JSON.stringify(protectedIds));
+    this.db.exec(`UPDATE knowledge_files SET (folder_id, path, filename, extension, size, created_at, modified_at, indexed_at) =
       (SELECT folder_id, path, filename, extension, size, created_at, modified_at, indexed_at
        FROM knowledge_file_locations WHERE file_id=knowledge_files.id ORDER BY path_key, folder_id LIMIT 1)
        WHERE EXISTS(SELECT 1 FROM knowledge_file_locations WHERE file_id=knowledge_files.id);`);
@@ -151,7 +172,7 @@ export class KnowledgeDatabase {
     this.getFolder(id);
     this.transaction(() => {
       this.db.prepare('DELETE FROM knowledge_file_locations WHERE folder_id=?').run(id);
-      this.reconcile();
+      this.reconcile(id);
       this.db.prepare('DELETE FROM knowledge_folders WHERE id=?').run(id);
     });
   }
@@ -187,7 +208,7 @@ export class KnowledgeDatabase {
         WHERE file_hash=? AND NOT EXISTS(SELECT 1 FROM knowledge_files f JOIN knowledge_file_locations l ON l.file_id=f.id WHERE f.hash=knowledge_assignment_sections.file_hash)`);
       for (const hash of changedHashes) invalidate.run(scannedAt, hash);
       this.explorer.replace(id, this.getFolder(id).path, files, directories ?? [{ path: this.getFolder(id).path, modifiedAt: '' }], excludedKeys);
-      this.reconcile();
+      this.reconcile(id, excludedKeys);
       this.db.prepare('UPDATE knowledge_folders SET last_scan_at=? WHERE id=?').run(scannedAt, id);
     });
     return this.getFolder(id);

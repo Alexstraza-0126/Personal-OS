@@ -61,6 +61,56 @@ void (async () => {
     const all = ctx.browse({query:'demo'}); assert.equal(all.total,9); assert.equal(all.summary.files,9); assert.equal(all.summary.unsupported,4);
     assert.equal(all.entries.find(node=>node.extension==='ppt').category,'lecture_slide'); assert.equal(ctx.parses,0);
   }));
+  void test('the last excluded copy keeps its manual category through rescans and a v8 reopen', () => fixture(async ctx => {
+    const source = ctx.write('build/sub/private.txt', '仅供测试的人工分类原文');
+    await ctx.scan(true);
+    const hash = ctx.manager.listFiles().files[0].hash;
+    await ctx.manager.setFileCategory(hash, 'reference');
+    const before = ctx.manager.getClassification(hash).review;
+    const id = ctx.folder.id;
+    const excludedDirectories = [process.platform === 'win32' ? 'BUILD' : 'build'];
+    await ctx.manager.scanFolder(id, { excludedDirectories });
+    assert.equal(ctx.manager.listFiles().total, 0);
+    assert.equal(ctx.browse({ query: 'private.txt' }).total, 0);
+    assert.equal((await ctx.manager.searchDocuments({ query: '人工分类原文' })).totalFiles, 0);
+    await ctx.restart();
+    const other = path.join(ctx.data, 'other');
+    fs.mkdirSync(other);
+    const secondary = await ctx.manager.addFolder(other);
+    await ctx.manager.scanFolder(secondary.id);
+    await ctx.manager.removeFolder(secondary.id);
+    await ctx.manager.scanFolder(id, { excludedDirectories });
+    await ctx.manager.scanFolder(id, { recognize: true });
+    await ctx.manager.whenIdle();
+    await ctx.restart();
+    assert.equal(ctx.manager.listFiles().files[0].hash, hash);
+    assert.equal(before.category, 'reference');
+    assert.deepEqual(ctx.manager.getClassification(hash).review, before);
+    assert.equal(fs.readFileSync(source, 'utf8'), '仅供测试的人工分类原文');
+    ctx.sql(db => {
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version, 8);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    });
+  }));
+  void test('exclusion does not pin reviews across actual folder removal or file replacement', () => fixture(async ctx => {
+    const file = ctx.write('build/sole.txt', '原文');
+    await ctx.scan(true);
+    const id = ctx.folder.id;
+    const hash = ctx.manager.listFiles().files[0].hash;
+    await ctx.manager.setFileCategory(hash, 'reference');
+    await ctx.manager.scanFolder(id, { excludedDirectories: ['build'] });
+    fs.writeFileSync(file, '替换内容');
+    await ctx.manager.scanFolder(id, { recognize: true });
+    await ctx.manager.whenIdle();
+    assert.equal(ctx.manager.getClassification(hash).review, null);
+    const replacement = ctx.manager.listFiles().files[0].hash;
+    assert.notEqual(replacement, hash);
+    assert.equal(ctx.manager.getClassification(replacement).review, null);
+    await ctx.manager.setFileCategory(replacement, 'notes');
+    await ctx.manager.scanFolder(id, { excludedDirectories: ['build'] });
+    await ctx.manager.removeFolder(id);
+    assert.equal(ctx.manager.getClassification(replacement).review, null);
+  }));
   void test('intentional exclusions remove browser history only on a successful snapshot', () => fixture(async ctx => {
     const original = ctx.write('build/sub/private.txt');
     ctx.write('build2/public.txt');
