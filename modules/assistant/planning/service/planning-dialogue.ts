@@ -86,6 +86,7 @@ export function updatePlanningDialogue(
   selectedTaskIds: readonly string[],
   now: string,
   followup: boolean,
+  purpose: 'plan' | 'inspect' = 'plan',
 ): PlanningDialogue {
   const today = new Date(Date.parse(now) + 8 * 3600000)
     .toISOString()
@@ -165,11 +166,11 @@ export function updatePlanningDialogue(
     if (
       !validDate(range[1]) ||
       !validDate(range[2]) ||
-      range[1] < today ||
+      (purpose === 'plan' && range[1] < today) ||
       range[2] < range[1] ||
       range[2] > shiftDate(range[1], 6)
     )
-      next.issues.date = '请确认今天以后的连续日期范围，每次最多 7 天。';
+      next.issues.date = purpose === 'plan' ? '请确认今天以后的连续日期范围，每次最多 7 天。' : '请确认连续日期范围，每次最多 7 天。';
     else {
       next.timeframe = { startDate: range[1], endDate: range[2] };
       next.preferNow = false;
@@ -177,7 +178,11 @@ export function updatePlanningDialogue(
     }
   } else if (new Set(dates).size > 1)
     next.issues.date = '这次安排哪一天？请确认一个日期或明确的连续日期范围。';
-  else if (/昨天|前天/.test(text))
+  else if (purpose === 'inspect' && /昨天|前天/.test(text)) {
+    const date = shiftDate(today, text.includes('昨天') ? -1 : -2);
+    next.timeframe = { startDate: date, endDate: date };
+    delete next.issues.date;
+  } else if (/昨天|前天/.test(text))
     next.issues.date = '过去的时间不能安排，请选择今天或以后的日期。';
   else if (parsed?.error) next.issues.date = parsed.error;
   else if (parsed?.matched.date && parsed.date) {
@@ -204,15 +209,19 @@ export function updatePlanningDialogue(
   if (/重新找|换一个|换个|重新安排/.test(text) && previous?.draft) {
     next.excludedSlots.push({ startAt: previous.draft.startAt, endAt: previous.draft.endAt });
   }
+  let nextDayStart = false;
   let previousPeriod = '';
-  const times = [...text.matchAll(/(凌晨|早上|上午|中午|下午|傍晚|晚上|今晚|明晚)?\s*(\d{1,2}):(\d{2})/g)].map(([, explicit, h, m]) => {
+  const times = [...text.matchAll(/(凌晨|早上|上午|中午|下午|傍晚|晚上|今晚|明晚)?\s*(\d{1,2}):(\d{2})/g)].map(([, explicit, h, m], index) => {
     let hour = Number(h);
-    const period = explicit ?? (hour < 12 && hour !== 0 ? previousPeriod : '');
+    const period = explicit ?? (hour > 0 && (hour < 12 || (hour === 12 && /晚上|今晚|明晚/.test(previousPeriod))) ? previousPeriod : '');
     previousPeriod = period;
     if (period === '凌晨' && hour === 12) hour = 0;
     if (period === '中午' && hour >= 1 && hour <= 2) hour += 12;
     if (/下午|傍晚|晚上|今晚|明晚/.test(period) && hour >= 1 && hour <= 11) hour += 12;
-    if (/晚上|今晚|明晚/.test(period) && hour === 12) hour = 0;
+    if (/晚上|今晚|明晚/.test(period) && (hour === 12 || hour === 0)) {
+      if (index === 0) nextDayStart = true;
+      hour = 0;
+    }
     if ((period === '凌晨' && hour >= 6) || (/早上|上午/.test(period) && hour > 12)
         || (period === '中午' && (hour < 11 || hour > 14))
         || (period === '下午' && (hour < 12 || hour > 18))
@@ -220,6 +229,14 @@ export function updatePlanningDialogue(
     return `${String(hour).padStart(2, '0')}:${m}`;
   });
   if (times.length === 2) text = text.replace(/(?:凌晨|早上|上午|中午|下午|傍晚|晚上)(?=\s*\d{1,2}:)/g, '');
+  if (nextDayStart && (!parsed?.matched.date || !next.timeframe || next.timeframe.startDate !== next.timeframe.endDate)) {
+    next.issues.window = '晚间零点跨到次日，请明确希望开始的日期和凌晨时刻。';
+    return next;
+  }
+  if (nextDayStart && next.timeframe && !times.includes('')) {
+    const date = shiftDate(next.timeframe.startDate, 1);
+    next.timeframe = { startDate: date, endDate: date };
+  }
   if (times.includes('')) {
     next.issues.window = '时段和钟点不一致，请用 24 小时制确认起止时间。';
   } else if (times.length) {
@@ -230,7 +247,7 @@ export function updatePlanningDialogue(
       next.notBefore = null;
     } else if (
       times.length !== 2 ||
-      !/\d{1,2}:\d{2}\s*(?:到|至|[-~～—])\s*\d{1,2}:\d{2}/.test(text) ||
+      !/\d{1,2}:\d{2}\s*(?:到|至|[-~～—–])\s*\d{1,2}:\d{2}/.test(text) ||
       !validTime(times[0]) ||
       !validTime(times[1]) ||
       (times[1] !== '00:00' && times[1] <= times[0])
@@ -244,7 +261,8 @@ export function updatePlanningDialogue(
       next.notBefore = null;
     }
   } else {
-    const period = text.match(/上午|早上|下午|晚上|中午|傍晚|凌晨/)?.[0];
+    const period = text.match(/上午|早上|下午|晚上|中午|傍晚|凌晨/)?.[0]
+      ?? (/今晚|明晚/.test(text) ? '晚上' : undefined);
     const periods: Record<string, [string, string]> = {
       上午: ['08:00', '12:00'],
       早上: ['06:00', '12:00'],

@@ -296,7 +296,21 @@ async function verify() {
     await page.getByText('项目纪念日', { exact: true }).first().waitFor();
     await page.getByRole('button', { name: '显示空状态' }).click();
     await page.getByRole('button', { name: '显示样例' }).waitFor();
-    console.log('PASS: Dashboard card and empty toggle');
+    await page.getByRole('button', { name: '显示样例' }).click();
+    const tasksCard = page.getByRole('region', { name: '作业与截止提醒' });
+    await tasksCard.getByText(/合成课程/).waitFor();
+    await page.getByRole('button', { name: '移除可选课程目录' }).click();
+    await tasksCard.getByText(/未关联课程/).waitFor();
+    await page.getByRole('button', { name: '模拟重要日加载失败' }).click();
+    await page.getByText(/重要日 · 暂时无法加载/).waitFor();
+    await tasksCard.getByRole('button', { name: '查看任务' }).click();
+    await page.getByText('查看合成任务', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '卸载重要日' }).click();
+    await page.getByText(/重要日 · 暂时无法加载/).waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: '重新挂载重要日' }).click();
+    await page.getByText('项目纪念日', { exact: true }).first().waitFor();
+    await tasksCard.getByText(/未关联课程/).waitFor();
+    console.log('PASS: Dashboard empty, optional dependency, isolated failure and remount');
     console.log('PASS: all eleven independent module previews rendered in isolated Electron');
 
   } finally {

@@ -1,0 +1,32 @@
+sequenceDiagram
+    participant UI as 建议中心
+    participant C as 检查服务
+    participant R as 事实读取器
+    participant G as 场景检测与生成
+    participant S as 建议服务与存储
+    UI->>S: 经 IPC 读取最新快照
+    S-->>UI: generation 和 revision
+    UI->>C: checkSuggestions 用户确认和预期版本
+    C->>S: 校验版本、总开关和场景开关
+    alt 未启用任何可检查场景
+        C-->>UI: disabled，不读取业务事实
+    else 允许检查
+        C->>R: 仅请求启用的场景与已有风险任务 ID
+        R->>R: 在同一读取事务中查询任务与所需日程
+        R-->>C: 任务风险上下文和每日规划上下文
+        C->>C: 核对版本、时钟与当地日期
+        loop 依次运行授权的任务风险、每日邀请
+            C->>G: 统一检测时刻与受限写入方法
+            G->>G: 检查事实、重复周期与主题冷却
+            loop 逐条失效或创建
+                G->>C: 请求更新状态或创建候选
+                C->>S: 再核对版本和时钟后提交单次变更
+                S-->>C: 读取新版本并核对只增加一版
+            end
+        end
+        alt 全部检查结束
+            C-->>UI: completed 和新增及失效计数
+        else 检查期间出错
+            C-->>UI: error 和已提交的结果，前序写入保留
+        end
+    end

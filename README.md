@@ -1,9 +1,11 @@
 # Personal OS 协作开发版
 
-Windows x64。安装 Node.js 24.21.0 和 pnpm 12.11.2。首次安装需要访问 npm、锁文件指定的 SheetJS 来源和 Electron 发行包。
+Windows x64。支持 Node.js `>=24.21.0 <25`，推荐与 Windows CI 一致的 Node.js 24.21.0 和 pnpm 12.11.2。首次安装需要访问 npm、锁文件指定的 SheetJS 来源和 Electron 发行包。
 
 ```powershell
 npm install --global pnpm@12.11.2
+node --version
+pnpm --version
 pnpm install --frozen-lockfile
 pnpm exec install-electron
 pnpm desktop:dev
@@ -17,6 +19,7 @@ pnpm desktop:dev
 - `pnpm typecheck`、`pnpm module:check`、`pnpm test` 执行静态检查和合成回归。
 - `pnpm desktop:renderer` 构建桌面运行资源。之后运行 `node desktop/e2e-course-import.cjs` 生成合成课表并验证导入和重启。运行 `node desktop/e2e-module-preview.cjs` 验证全部预览。模块预览验收占用 5187，请顺序运行。
 - `pnpm desktop:build` 生成 Windows portable 到 release。打包依赖可能需要下载额外工具。开发版标识与发行版分开。
+- [项目现状模型](docs/models/README.md)按 11 个业务模块和宿主组织 Mermaid 与 UML 图，附跨模块提交、IPC 与数据存储说明。
 
 ## 协作
 
