@@ -33,7 +33,8 @@ function scanFood(text: string) {
   const collect = (value: string) => unknown.push(...value.split(/[、,，;；\n]+/).map(part => part.trim()).filter(Boolean));
   let cursor = 0;
   const hits = Array.from(normalized.matchAll(new RegExp(foodNames.join('|'), 'g')));
-  for (const [index, hit] of hits.entries()) {
+  for (let index = 0; index < hits.length; index++) {
+    const hit = hits[index];
     collect(text.slice(cursor, hit.index));
     const name = hit[0];
     const food = foodsByName.get(name)!;
