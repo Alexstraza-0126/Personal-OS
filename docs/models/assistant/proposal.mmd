@@ -1,0 +1,33 @@
+sequenceDiagram
+    actor U as 用户
+    participant V as 宿主与草案卡片
+    participant I as 桌面主进程
+    participant S as PersonalOsStore
+    V->>I: createPlanProposal，传入动作与适用依据
+    I->>I: 检查日程版本、任务及可选偏好
+    I->>S: createProposal
+    S-->>V: 经主进程返回 pending 草案
+    U->>V: 编辑并选择要确认的事项
+    V->>V: 等待草案队列，检查失效标记与截止时间
+    V->>I: updatePlanProposal，随后 previewPlanProposal
+    I->>S: previewProposal(id, now, indices)
+    S-->>I: 版本、选择标识与重叠项
+    I-->>V: 预览结果
+    opt 存在重叠且尚未确认
+        V-->>U: 展示待核对事项
+        U->>V: 确认重叠范围后再次提交
+        V->>I: 重新保存并预览同一选择
+    end
+    V->>I: applyPlanProposal，携带选择、依据和可选确认
+    I->>I: 复核提供的依据及已存偏好依据
+    I->>S: applyProposal
+    S->>S: 事务内检查有效期、基线、选择、任务及重叠
+    alt 校验失败或写入失败
+        S-->>I: 回滚并报告错误
+        I-->>V: 提示重试或重新生成
+    else 成功
+        S->>S: 写日程与关联数据，推进版本并处理余项
+        S-->>I: 返回日程、标注、任务和剩余动作
+        I-->>V: 必要时附带更新的训练数据
+        V-->>U: 通知已保存数量，保留未确认项
+    end

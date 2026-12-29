@@ -25,7 +25,7 @@ function node(row: Row): ExplorerNode { return { folderId: row.folder_id, key: r
 /** A metadata-only browser snapshot. The original file identity/location tables remain authoritative. */
 export class ExplorerStore {
   constructor(private readonly db: DatabaseSync) {}
-  replace(folderId: string, root: string, files: IndexedLocation[], directories: ScanDirectory[]) {
+  replace(folderId: string, root: string, files: IndexedLocation[], directories: ScanDirectory[], excludedKeys: string[] = []) {
     this.db.prepare('UPDATE knowledge_explorer_nodes SET missing=1 WHERE folder_id=?').run(folderId);
     const insert = this.db.prepare(`INSERT INTO knowledge_explorer_nodes(folder_id,path_key,parent_key,path,name,kind,file_hash,extension,size,modified_at)
       VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(folder_id,path_key) DO UPDATE SET parent_key=excluded.parent_key,path=excluded.path,name=excluded.name,kind=excluded.kind,
@@ -33,6 +33,22 @@ export class ExplorerStore {
         file_hash=excluded.file_hash,extension=excluded.extension,size=excluded.size,modified_at=excluded.modified_at,missing=0`);
     for (const directory of directories) insert.run(folderId, pathKey(directory.path), pathKey(directory.path) === pathKey(root) ? '' : pathKey(path.dirname(directory.path)), directory.path, path.basename(directory.path), 'directory', null, '', 0, directory.modifiedAt);
     for (const file of files) insert.run(folderId, pathKey(file.path), pathKey(path.dirname(file.path)), file.path, file.filename, 'file', file.hash, file.extension, file.size, file.modifiedAt);
+    // Exclusion is intentional. Only retire old nodes in this root, inside the
+    // successful snapshot transaction. Ordinary missing entries remain visible.
+    if (excludedKeys.length) {
+      const excluded = new Set(excludedKeys);
+      const stale = this.db.prepare('SELECT path_key,kind FROM knowledge_explorer_nodes WHERE folder_id=? AND missing=1')
+        .all(folderId) as Pick<Row, 'path_key' | 'kind'>[];
+      const remove = this.db.prepare('DELETE FROM knowledge_explorer_nodes WHERE folder_id=? AND path_key=?');
+      const rootKey = pathKey(root);
+      for (const row of stale) {
+        let parent = row.kind === 'directory' ? row.path_key : path.dirname(row.path_key);
+        while (parent !== rootKey && parent !== path.dirname(parent)) {
+          if (excluded.has(parent)) { remove.run(folderId, row.path_key); break; }
+          parent = path.dirname(parent);
+        }
+      }
+    }
     // Same-content moves are represented by the surviving location, not an extra missing file.
     this.db.exec(`DELETE FROM knowledge_explorer_nodes WHERE missing=1 AND kind='file' AND EXISTS(
       SELECT 1 FROM knowledge_files f JOIN knowledge_file_locations l ON l.file_id=f.id WHERE f.hash=knowledge_explorer_nodes.file_hash)`);

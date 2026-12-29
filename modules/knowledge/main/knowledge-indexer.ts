@@ -6,7 +6,7 @@ import type { KnowledgeLocation } from '../contracts/knowledge-types';
 
 export type IndexedLocation = KnowledgeLocation & { hash: string };
 export interface ScanDirectory { path: string; modifiedAt: string }
-export interface FolderScan { files: IndexedLocation[]; directories: ScanDirectory[]; skippedLinks: number }
+export interface FolderScan { files: IndexedLocation[]; directories: ScanDirectory[]; skippedLinks: number; excludedKeys: string[] }
 
 export function pathKey(value: string): string {
   const normalized = path.resolve(value);
@@ -54,7 +54,7 @@ export async function scanKnowledgeFolder(folderPath: string, folderId: string, 
   if (pathKey(root) !== pathKey(folderPath)) throw new Error('资料目录已重定向，请移除索引后重新添加');
   if (!Array.isArray(excludedDirectories) || excludedDirectories.length > 200) throw new Error('每次最多排除 200 个目录');
   const excluded = new Set(excludedDirectories.map(item => {
-    if (typeof item !== 'string' || !item.trim() || item.length > 4096 || /[:\0]/.test(item)) throw new Error('请填写有效的相对目录');
+    if (typeof item !== 'string' || !item.trim() || item.length > 4096 || item.includes(':') || item.includes('\0')) throw new Error('请填写有效的相对目录');
     const parts = item.split(/[\\/]/);
     if (parts.some(part => !part || part === '.' || part === '..')) throw new Error('排除项须为根目录以内的相对子目录');
     return pathKey(path.join(root, ...parts));
@@ -89,5 +89,5 @@ export async function scanKnowledgeFolder(folderPath: string, folderId: string, 
   if (rootStat.dev !== finalRoot.dev || rootStat.ino !== finalRoot.ino || finalRoot.isSymbolicLink()) {
     throw new Error('资料目录已变化，请重新扫描');
   }
-  return { files, directories: scannedDirectories, skippedLinks };
+  return { files, directories: scannedDirectories, skippedLinks, excludedKeys: [...excluded] };
 }

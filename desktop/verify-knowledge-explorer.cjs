@@ -28,11 +28,64 @@ void (async () => {
     try { await run(ctx); assert.equal(aiCalls,0); }
     finally { await manager.close(); assert.equal(path.dirname(path.resolve(root)),workspace); fs.rmSync(root,{recursive:true,force:true}); }
   }
+  void test('reuse one global snapshot across pages until the next write', () => fixture(async ctx => {
+    for (let i = 0; i < 60; i++) ctx.write('课件/' + i + '.txt');
+    await ctx.scan();
+    const explorer = ctx.manager.database.explorer;
+    const snapshot = explorer.snapshot.bind(explorer);
+    let calls = 0;
+    explorer.snapshot = (...args) => { calls++; return snapshot(...args); };
+    const pages = () => [0, 20, 40].map(offset => ctx.browse({ query: '.txt', offset, limit: 20 }));
+    const start = performance.now();
+    const uncached = [0, 20, 40].map(offset => {
+      ctx.manager.explorerCache = undefined;
+      return ctx.browse({ query: '.txt', offset, limit: 20 });
+    });
+    const mid = performance.now();
+    assert.equal(calls, 3);
+    ctx.manager.explorerCache = undefined;
+    const actual = pages();
+    console.log('60 files / 3 pages, uncached and cached ms', mid - start, performance.now() - mid);
+    assert.deepEqual(actual, uncached);
+    assert.equal(calls, 4);
+    actual[0].entries[0].name = '修改返回副本';
+    assert.deepEqual(pages(), uncached);
+    ctx.write('新资料.txt');
+    await ctx.manager.scanFolder(ctx.folder.id);
+    assert.equal(pages()[0].total, 61);
+    assert.equal(calls, 5);
+  }));
   void test('recursive snapshot includes empty/nested folders and all regular formats, with unsupported preview status', () => fixture(async ctx => {
     fs.mkdirSync(path.join(ctx.source,'空目录')); for (const extension of ['pdf','ppt','pptx','doc','docx','txt','md','zip','png']) ctx.write(`星光场与磁性材料/课件/demo.${extension}`,extension);
     await ctx.scan(); const dirs = ctx.manager.listExplorerDirectories(ctx.folder.id); assert(dirs.some(node=>node.name==='空目录')); assert(dirs.some(node=>node.name==='课件'));
     const all = ctx.browse({query:'demo'}); assert.equal(all.total,9); assert.equal(all.summary.files,9); assert.equal(all.summary.unsupported,4);
     assert.equal(all.entries.find(node=>node.extension==='ppt').category,'lecture_slide'); assert.equal(ctx.parses,0);
+  }));
+  void test('intentional exclusions remove browser history only on a successful snapshot', () => fixture(async ctx => {
+    const original = ctx.write('build/sub/private.txt');
+    ctx.write('build2/public.txt');
+    const removed = ctx.write('real-deletion.txt');
+    await ctx.scan();
+    const id = ctx.folder.id;
+    const excludedDirectories = [process.platform === 'win32' ? 'BUILD' : 'build'];
+    const dirs = () => ctx.manager.listExplorerDirectories(id).map(node => node.name);
+    fs.unlinkSync(removed);
+    await assert.rejects(ctx.manager.scanFolder(id, { excludedDirectories: [...excludedDirectories, '..'] }), /相对/);
+    assert.equal(ctx.browse({ query: 'private.txt' }).total, 1);
+    assert(dirs().includes('sub'));
+    await ctx.manager.scanFolder(id, { excludedDirectories });
+    await ctx.restart();
+    assert(!dirs().includes('build') && !dirs().includes('sub'));
+    assert(dirs().includes('build2'));
+    assert.equal(ctx.browse({query:'private.txt'}).total, 0);
+    assert.equal(ctx.browse({folderId:'', query:'private.txt'}).total, 0);
+    assert.equal(ctx.browse({query:'public.txt'}).total, 1);
+    assert.equal(ctx.browse().summary.missing, 1);
+    assert.equal(ctx.browse({query:'real-deletion'}).entries[0].missing, true);
+    assert(fs.existsSync(original));
+    await ctx.manager.scanFolder(id);
+    assert.equal(ctx.browse({query:'private.txt'}).entries[0].missing, false);
+    assert(dirs().includes('sub'));
   }));
   void test('excluded subtrees leave other copies intact and can be indexed again', () => fixture(async ctx => {
     ctx.write('资料/build/独有.txt', '独有内容');

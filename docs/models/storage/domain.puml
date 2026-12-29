@@ -1,0 +1,90 @@
+@startuml
+title 个人库 v5 · 关键字段与引用
+hide empty members
+skinparam classAttributeIconSize 0
+class metadata <<table>> {
+  key : PK
+  value
+}
+class documents <<table>> {
+  key : PK
+  value : JSON
+}
+class tasks <<table>> {
+  id : PK
+  status
+  title
+  payload
+  revision
+}
+class calendar_blocks <<table>> {
+  id : PK
+  task_id : FK nullable
+  start_at
+  end_at
+  time_zone
+  payload
+  revision
+}
+class activity_sessions <<table>> {
+  id : PK
+  task_id : FK nullable
+  block_id : FK nullable
+  status
+  active_seconds
+}
+class activity_segments <<table>> {
+  id : PK
+  session_id : FK
+  started_at
+  ended_at
+}
+class plan_proposals <<table>> {
+  id : PK
+  base_revision
+  task_id
+  actions
+  new_task
+  status
+  expires_at
+}
+class calendar_annotations <<table>> {
+  id : PK
+  status
+  revision
+  payload
+}
+class annotation_history <<table>> {
+  id : PK
+  annotation_id
+  proposal_id
+  before_payload
+  after_payload
+}
+class daily_plan_snapshots <<table>> {
+  local_date : PK
+  blocks
+  captured_at
+}
+class daily_reviews <<table>> {
+  id : PK
+  local_date
+  version
+  facts
+  narrative
+}
+tasks "0..1" -- "0..*" calendar_blocks : SET NULL
+tasks "0..1" -- "0..*" activity_sessions : SET NULL
+calendar_blocks "0..1" -- "0..*" activity_sessions : SET NULL
+activity_sessions "1" *-- "0..*" activity_segments : CASCADE
+plan_proposals ..> tasks : 可选任务 ID
+annotation_history ..> calendar_annotations : 批注 ID
+annotation_history ..> plan_proposals : 草案 ID
+daily_reviews ..> daily_plan_snapshots : 同一天
+daily_reviews ..> activity_sessions : 统计
+plan_proposals ..> metadata : 日程版本
+documents ..> calendar_blocks : 训练引用日程 ID
+legend bottom
+  实线为数据库外键，虚线为业务关联
+endlegend
+@enduml

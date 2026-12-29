@@ -99,6 +99,11 @@ export class KnowledgeDatabase {
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
 
+  // data_version tracks other connections, total_changes tracks this one.
+  explorerRevision() {
+    return this.db.prepare('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version').get();
+  }
+
   listFolders(): KnowledgeFolder[] {
     const rows = this.db.prepare(`SELECT f.*,
       (SELECT COUNT(DISTINCT file_id) FROM knowledge_file_locations WHERE folder_id=f.id) AS file_count,
@@ -151,7 +156,7 @@ export class KnowledgeDatabase {
     });
   }
 
-  replaceFolderSnapshot(id: string, files: IndexedLocation[], scannedAt: string, directories?: ScanDirectory[]): KnowledgeFolder {
+  replaceFolderSnapshot(id: string, files: IndexedLocation[], scannedAt: string, directories?: ScanDirectory[], excludedKeys: string[] = []): KnowledgeFolder {
     if (!this.getFolder(id).enabled) throw new Error('该目录已暂停索引');
     this.transaction(() => {
       const changedHashes = new Set<string>();
@@ -181,7 +186,7 @@ export class KnowledgeDatabase {
       const invalidate = this.db.prepare(`UPDATE knowledge_assignment_sections SET status='invalid',invalid_reason='invalid_file_changed',updated_at=?
         WHERE file_hash=? AND NOT EXISTS(SELECT 1 FROM knowledge_files f JOIN knowledge_file_locations l ON l.file_id=f.id WHERE f.hash=knowledge_assignment_sections.file_hash)`);
       for (const hash of changedHashes) invalidate.run(scannedAt, hash);
-      this.explorer.replace(id, this.getFolder(id).path, files, directories ?? [{ path: this.getFolder(id).path, modifiedAt: '' }]);
+      this.explorer.replace(id, this.getFolder(id).path, files, directories ?? [{ path: this.getFolder(id).path, modifiedAt: '' }], excludedKeys);
       this.reconcile();
       this.db.prepare('UPDATE knowledge_folders SET last_scan_at=? WHERE id=?').run(scannedAt, id);
     });
@@ -212,6 +217,14 @@ export class KnowledgeDatabase {
     if (!row) return null;
     const locations = this.db.prepare('SELECT * FROM knowledge_file_locations WHERE file_id=? ORDER BY path_key, folder_id').all(row.id) as LocationRow[];
     return { ...location(row), id: row.id, hash: row.hash, indexedAt: row.indexed_at, locations: locations.map(location) };
+  }
+
+  hasActiveFile(hash: string): boolean {
+    validateHash(hash);
+    return Boolean(this.db.prepare(`SELECT 1 FROM knowledge_files f
+      JOIN knowledge_file_locations l ON l.file_id=f.id
+      JOIN knowledge_folders k ON k.id=l.folder_id
+      WHERE f.hash=? AND k.enabled=1 LIMIT 1`).get(hash));
   }
 
   close(): void { this.db.close(); }

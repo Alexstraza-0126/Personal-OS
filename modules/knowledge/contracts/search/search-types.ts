@@ -29,6 +29,7 @@ export interface KnowledgeSearchHit {
   highlights: { start: number; end: number }[];
   before: boolean;
   after: boolean;
+  additional?: Array<Pick<KnowledgeSearchHit, 'source' | 'fragment' | 'snippet' | 'highlights' | 'before' | 'after'> & { term: string }>;
 }
 export interface KnowledgeSearchResult {
   hits: KnowledgeSearchHit[];
