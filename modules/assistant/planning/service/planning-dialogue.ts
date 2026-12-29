@@ -253,16 +253,32 @@ export function updatePlanningDialogue(
       const tail = text.slice(text.indexOf(parsed.matched.time) + parsed.matched.time.length).trim();
       const extraClock = /[零一二两三四五六七八九十\d]\s*(?:点|时|[:：]\d{2})/;
       const rangeEnd = tail.match(/^(?:到|至|~|～|—|–|-)\s*(.*)$/);
-      const endTime = rangeEnd ? parsed.endTime : '00:00';
       const explicitEnd = rangeEnd && parseQuickEvent(rangeEnd[1], today);
-      if (!endTime || (endTime !== '00:00' && endTime <= parsed.startTime)
+      const evening = /^(?:今晚|明晚)$/.test(parsed.matched.date ?? '') || /^晚上/.test(parsed.matched.time);
+      const nextDayStart = evening && /^(?:晚上\s*)?(?:十二|12|零|0{1,2})\s*[点时]/.test(parsed.matched.time);
+      const dawn = nextDayStart || /^凌晨/.test(parsed.matched.time);
+      const startTime = dawn ? parsed.startTime.replace(/^12:/, '00:') : parsed.startTime;
+      let endTime = rangeEnd ? parsed.endTime : '00:00';
+      const dawnEnd = dawn && explicitEnd?.matched.time && !/^(?:早上|早晨|上午|中午|下午|傍晚|晚上)/.test(explicitEnd.matched.time);
+      if (dawnEnd) endTime = explicitEnd?.startTime?.replace(/^12:/, '00:');
+      if (!endTime || (dawnEnd && endTime >= '06:00')
+          || ((endTime !== '00:00' || dawnEnd) && endTime <= startTime)
           || (rangeEnd && (!explicitEnd?.matched.time || !rangeEnd[1].startsWith(explicitEnd.matched.time)
             || extraClock.test(rangeEnd[1].slice(explicitEnd.matched.time.length))))
           || (!rangeEnd && extraClock.test(tail))) {
         next.issues.window = '请确认起止时间，例如“早上九点到十点”。';
         return next;
       }
-      next.dailyWindow = { startTime: parsed.startTime, endTime };
+      if (nextDayStart) {
+        if (!parsed.matched.date || !next.timeframe || next.timeframe.startDate !== next.timeframe.endDate) {
+          next.issues.window = '晚间零点跨到次日，请明确希望开始的日期和凌晨时刻。';
+          return next;
+        }
+        const date = shiftDate(next.timeframe.startDate, 1);
+        next.timeframe = { startDate: date, endDate: date };
+      }
+      next.dailyWindow = { startTime, endTime };
+      next.preferNow = false;
       delete next.issues.window;
       next.notBefore = null;
     } else if (period) {

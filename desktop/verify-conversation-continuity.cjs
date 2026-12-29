@@ -461,3 +461,18 @@ test('spoken windows distinguish an extra clock from a noun or a duration', asyn
   const extra = await runPlanningAgent('查看明天九点到十一点到十二时的空闲时段', options());
   assert.equal(extra.status, 'clarification', extra.reply);
 });
+
+void test('spoken midnight starts on the next date and keeps the end in the same dawn', async () => {
+  for (const [range, date] of [['今晚十二点到一点', tomorrow], ['明晚十二点到一点', '2026-10-22'], ['明天凌晨十二点到一点', tomorrow]]) {
+    const plan = proposal(await runPlanningAgent('帮我安排' + range + '复习30分钟', options()));
+    const action = plan.input.actions[0];
+    assert.deepEqual(plan.dialogue.dailyWindow, { startTime: '00:00', endTime: '01:00' });
+    assert.deepEqual([action.date, action.startTime, action.endTime], [date, '00:00', '00:30']);
+  }
+  const tooLong = await runPlanningAgent('帮我安排今晚十二点到一点复习两小时', options());
+  assert.equal(tooLong.status, 'no_solution', tooLong.reply);
+  for (const range of ['晚上十二点到一点', '今晚十二点半到十二点', '明天凌晨十二点半到十二点一刻']) {
+    const result = await runPlanningAgent('帮我安排' + range + '复习30分钟', options());
+    assert.equal(result.status, 'clarification', result.reply);
+  }
+});
