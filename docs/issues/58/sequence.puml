@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "查询服务" as p1
+participant "对话解析" as p2
+participant "Calendar" as p3
+p0 -> p1: 查看昨天课程
+p1 -> p2: 指定只读用途
+p2 -> p1: 返回过去日期
+p1 -> p3: 仅读取日历
+p1 -> p0: 返回记录且不生成草案
+@enduml

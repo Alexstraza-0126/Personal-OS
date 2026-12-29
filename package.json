@@ -13,6 +13,10 @@
     "build": "vinext build",
     "start": "wrangler dev --config dist/server/wrangler.json",
     "desktop:renderer": "vite build --config desktop/vite.config.ts",
+    "review:risk": "node tooling/review/review.cjs risk",
+    "review:queue": "node tooling/review/review.cjs queue",
+    "review:trial": "node tooling/review/review.cjs trial",
+    "review:test": "node --test tooling/review/*.test.cjs",
     "module:preview": "vite --config tooling/module-dev/vite.config.ts",
     "module:dashboard:test": "node --test desktop/verify-module-host.cjs desktop/verify-personal-tools.cjs",
     "module:personal-tools:test": "node --test desktop/verify-personal-tools.cjs",
@@ -104,6 +108,7 @@
     },
     "files": [
       "desktop/main.cjs",
+      "desktop/export-file.cjs",
       "desktop/dev-data-directory.cjs",
       "desktop/personal-tools-bridge.cjs",
       "desktop/knowledge-bridge.cjs",

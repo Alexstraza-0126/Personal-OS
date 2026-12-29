@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "queryCalendar" as p1
+participant "日历适配器" as p2
+p0 -> p1: 查看明天课程
+p1 -> p2: 读取有效课次和个人事件
+p2 -> p1: 返回分类后的事实
+p1 -> p0: 课程清单或无课提示
+@enduml
