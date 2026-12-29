@@ -2,10 +2,11 @@
 const { app, BrowserWindow, dialog, ipcMain, net, Notification, safeStorage, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { writeExportFile } = require('./export-file.cjs');
 const aiDefaults = require('./ai-defaults.json');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
-const { createPersonalToolsAuthority } = require('./personal-tools-bridge.cjs');
-const { chatBasis, wellnessBasis, assertAgendaBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
+const { createPersonalToolsAuthority, createBackupImportCheck } = require('./personal-tools-bridge.cjs');
+const { chatBasis, wellnessBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
 
 // Set paths before acquiring the instance lock or opening either database.
 const desktopDataDirectory = process.versions?.electron
@@ -503,13 +504,7 @@ handlePersonalTools('import-backup', (_sender, request, legacyPatch) => {
   if (Object.hasOwn(legacyPatch, 'materials') || Object.hasOwn(legacyPatch, 'materialsRoot')) {
     throw new Error('备份导入不能直接替换托管文件或资料路径');
   }
-  const result = executeToolCommand(request, patch, () => {
-    assertAgendaBasis(personalStore, legacyPatch, Object.keys(patch));
-    if (Object.hasOwn(patch, 'materialCollections') &&
-        !require('node:util').isDeepStrictEqual(legacyPatch.baseMaterialCollections, personalStore.readState().materialCollections ?? [])) {
-      throw new Error('资料分类已变化，请重新核对备份');
-    }
-  });
+  const result = executeToolCommand(request, patch, createBackupImportCheck(personalStore, legacyPatch, patch));
   return { result, calendarRevision: personalStore.getRevision(), wellness: wellnessBasis(personalStore.readState()) };
 });
 
@@ -527,7 +522,7 @@ handleApplicationIpc('qishi:calendar:save-week', async (event, startDate, conten
   });
   if (choice.canceled || !choice.filePath) return false;
   if (path.extname(choice.filePath).toLowerCase() !== '.ics') throw new Error('请选择 .ics 文件');
-  await fs.writeFile(choice.filePath, content, 'utf8');
+  await writeExportFile(fs, choice.filePath, content);
   return true;
 });
 
