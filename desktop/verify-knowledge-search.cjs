@@ -44,6 +44,42 @@ async function fixture(run, extra = {}) {
   finally { await manager.close(); assert.equal(path.dirname(path.resolve(root)), workspace); fs.rmSync(root, { recursive: true, force: true }); }
 }
 
+
+void test('excerpt preview and copy require the exact search location even with duplicate content', () => fixture(async ctx => {
+  const text = '资料摘要';
+  const a = await ctx.add(text, '化学.txt');
+  const other = path.join(ctx.root, 'z-copy');
+  fs.mkdirSync(other);
+  const bPath = path.join(other, '光学.txt');
+  fs.writeFileSync(bPath, text);
+  const b = await ctx.manager.addFolder(other);
+  await ctx.manager.scanFolder(b.id);
+  const [hit] = (await ctx.search('资料', { folderId: b.id })).hits;
+  assert.equal(hit.path, bPath);
+  const citation = await ctx.manager.createCitation(hit.source, hit.location);
+  const inspect = () => ctx.manager.resolveCitation(citation, hit.location);
+  const preview = await inspect();
+  assert.equal(preview.file.filename, '光学.txt');
+  assert.equal(preview.file.path, bPath);
+  assert.equal(preview.fragment.text, text);
+  assert.equal(hit.location.folderId, b.id);
+  assert.equal((await ctx.manager.resolveCitation(citation, { ...hit.location, key: 'unregistered' })).valid, false);
+  const [globalHit] = (await ctx.search('资料')).hits;
+  assert.equal(globalHit.path, a.path);
+  assert.ok(globalHit.location);
+  fs.renameSync(bPath, bPath + '.moved');
+  const retry = await inspect();
+  assert.equal(retry.valid, false);
+  assert.equal(retry.fragment, null);
+  await assert.rejects(ctx.manager.createCitation(hit.source, hit.location), /无法创建引用/);
+  assert.equal((await ctx.manager.resolveCitation(citation)).file.path, a.path);
+  fs.renameSync(bPath + '.moved', bPath);
+  fs.renameSync(a.path, a.path + '.moved');
+  assert.equal((await ctx.manager.resolveCitation(citation, globalHit.location)).valid, false);
+  await ctx.restart();
+  assert.equal((await ctx.manager.resolveCitation(citation)).file.path, bPath);
+}, { executeDocument: undefined, parserWorkerPath: path.join(runtime, 'knowledge-parser-worker.cjs') }));
+
 void test('distant terms retain independent Unicode offsets and citations', () => fixture(async ctx => {
   const page = '起始词' + '星🌙'.repeat(200) + '\n' + '结尾词 相邻词';
   await ctx.add(page);
