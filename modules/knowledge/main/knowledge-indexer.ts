@@ -6,7 +6,7 @@ import type { KnowledgeLocation } from '../contracts/knowledge-types';
 
 export type IndexedLocation = KnowledgeLocation & { hash: string };
 export interface ScanDirectory { path: string; modifiedAt: string }
-export interface FolderScan { files: IndexedLocation[]; directories: ScanDirectory[]; skippedLinks: number }
+export interface FolderScan { files: IndexedLocation[]; directories: ScanDirectory[]; skippedLinks: number; excludedKeys: string[] }
 
 export function pathKey(value: string): string {
   const normalized = path.resolve(value);
@@ -49,9 +49,16 @@ export async function inspectKnowledgeFile(filename: string, sourceFolderId: str
 }
 
 /** A failure aborts the entire snapshot. The caller must never prune on an incomplete traversal. */
-export async function scanKnowledgeFolder(folderPath: string, folderId: string): Promise<FolderScan> {
+export async function scanKnowledgeFolder(folderPath: string, folderId: string, excludedDirectories: string[] = []): Promise<FolderScan> {
   const root = await resolveKnowledgeFolder(folderPath);
   if (pathKey(root) !== pathKey(folderPath)) throw new Error('资料目录已重定向，请移除索引后重新添加');
+  if (!Array.isArray(excludedDirectories) || excludedDirectories.length > 200) throw new Error('每次最多排除 200 个目录');
+  const excluded = new Set(excludedDirectories.map(item => {
+    if (typeof item !== 'string' || !item.trim() || item.length > 4096 || item.includes(':') || item.includes('\0')) throw new Error('请填写有效的相对目录');
+    const parts = item.split(/[\\/]/);
+    if (parts.some(part => !part || part === '.' || part === '..')) throw new Error('排除项须为根目录以内的相对子目录');
+    return pathKey(path.join(root, ...parts));
+  }));
   const rootStat = await lstat(root);
   const directories = [root], files: IndexedLocation[] = [], scannedDirectories: ScanDirectory[] = [];
   let skippedLinks = 0, visited = 0;
@@ -67,7 +74,10 @@ export async function scanKnowledgeFolder(folderPath: string, folderId: string):
       if (++visited > 100000) throw new Error('目录超过 100000 个条目，请选择更小的资料目录');
       if (entry.isSymbolicLink()) { skippedLinks++; continue; }
       const filename = path.join(directory, entry.name);
-      if (entry.isDirectory()) { directories.push(filename); continue; }
+      if (entry.isDirectory()) {
+        if (!excluded.has(pathKey(filename))) directories.push(filename);
+        continue;
+      }
       if (!entry.isFile()) continue;
       if (pathKey(await realpath(filename)) !== pathKey(filename)) throw new Error('文件路径已重定向，请重新扫描');
       files.push(await inspectKnowledgeFile(filename, folderId));
@@ -79,5 +89,5 @@ export async function scanKnowledgeFolder(folderPath: string, folderId: string):
   if (rootStat.dev !== finalRoot.dev || rootStat.ino !== finalRoot.ino || finalRoot.isSymbolicLink()) {
     throw new Error('资料目录已变化，请重新扫描');
   }
-  return { files, directories: scannedDirectories, skippedLinks };
+  return { files, directories: scannedDirectories, skippedLinks, excludedKeys: [...excluded] };
 }

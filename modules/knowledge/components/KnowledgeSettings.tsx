@@ -1,4 +1,5 @@
 'use client';
+import { useScanExclusions } from './ScanExclusions';
 
 import { folderLabel } from './folder-label';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -78,14 +79,17 @@ function KnowledgeAdvancedSettings({ api, taskActions }: { api?: KnowledgeDeskto
     catch (cause) { setError(errorMessage(cause)); }
     finally { lock.current = false; setBusy(false); setRevision(value => value + 1); }
   }
+  const exclusions = useScanExclusions();
   async function scan(id: string): Promise<string> {
-    const result = await api!.scanFolder(id);
+    if (!exclusions.confirmScan()) return '已取消扫描';
+    const result = await api!.scanFolder(id, exclusions.paths.length ? { excludedDirectories: exclusions.paths } : undefined);
     return `扫描完成：${result.folder.fileCount} 个不同文件，${result.scannedFiles} 个文件位置。${result.skippedLinks ? `已跳过 ${result.skippedLinks} 个符号链接。` : ''}`;
   }
 
   if (!api) return <section className="knowledge-panel"><h2>External Library · Indexed Folder</h2><p>外部目录索引仅在桌面应用中可用。请在桌面版添加资料目录。</p></section>;
   return <section className="knowledge-panel" aria-label="外部资料库设置" aria-busy={busy || loading}>
     <header><div><h2>External Library · Indexed Folder</h2><p>资料保留在原目录，按需提取文本并保存在本机。</p></div>
+      {exclusions.editor}
       <Button disabled={busy} onClick={() => void run(async () => {
         const folder = await api.addFolder();
         if (!folder) return '';

@@ -1,0 +1,23 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as User
+participant "索引服务" as Index
+database "位置索引" as Locations
+database "排除归属" as Owners
+User -> Index: 排除 A 的子目录并扫描
+Index -> Index: 校验路径，成功枚举未排除的内容
+group 同一快照事务
+  Index -> Owners: 记录 A 中即将隐藏的人工分类位置
+  Index -> Locations: 替换 A 的有效位置和浏览快照
+end
+User -> Index: 登记 B 的同内容副本
+Index -> Locations: 改选 B 为有效来源
+User -> Index: 修改 B 副本或移除 B
+Index -> Owners: 检查该哈希在所有根中的隐藏归属
+Owners --> Index: A 仍保留
+Index -> Locations: 无可用来源时保留分类和缓存
+User -> Index: 取消排除并重扫 A
+Index -> Owners: 释放本根已恢复的位置
+Index -> Locations: 按原哈希复用人工分类
+@enduml

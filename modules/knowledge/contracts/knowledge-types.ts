@@ -71,7 +71,7 @@ export interface KnowledgeDesktopApi {
   addFolder(): Promise<KnowledgeFolder | null>;
   removeFolder(id: string): Promise<void>;
   setFolderEnabled(id: string, enabled: boolean): Promise<KnowledgeFolder>;
-  scanFolder(id: string, options?: { recognize?: boolean }): Promise<KnowledgeScanResult>;
+  scanFolder(id: string, options?: { recognize?: boolean; excludedDirectories?: string[] }): Promise<KnowledgeScanResult>;
   listExplorerDirectories(folderId: string): Promise<ExplorerNode[]>;
   browseExplorer(options: ExplorerQuery): Promise<ExplorerResult>;
   getExplorerFile(folderId: string, key: string): Promise<KnowledgeFile>;
