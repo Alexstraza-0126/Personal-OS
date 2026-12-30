@@ -364,7 +364,10 @@ button { font: inherit; }
 .setting-row > span { display: flex; flex-direction: column; gap: 3px; }
 .setting-row b { color: var(--color-text); font-size: 11px; }
 .setting-row small { color: var(--color-text-secondary); font-size: 9px; }
-.data-dialog { max-width: 620px; }
+.qishi-dialog.data-dialog { display: flex; flex-direction: column; max-width: 620px; max-height: calc(100dvh - 32px); }
+.data-dialog .backup-scroll { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.data-dialog :is([data-slot="dialog-header"], [data-slot="dialog-footer"]) { flex-shrink: 0; }
+@media (max-height: 420px) { .qishi-dialog.data-dialog { overflow-y: auto; } .data-dialog .backup-scroll { flex-shrink: 0; } }
 .data-actions { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
 .data-actions > button { min-height: 82px; border: 1px solid var(--color-border); border-radius: 13px; background: var(--color-surface); padding: 10px; color: var(--color-text-secondary); display: flex; flex-direction: column; align-items: flex-start; gap: 7px; text-align: left; cursor: pointer; }
 .data-actions > button:hover { background: var(--color-hover); border-color: var(--color-border); transform: translateY(-1px); }
