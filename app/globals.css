@@ -79,7 +79,7 @@ button { font: inherit; }
 .avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--color-surface); color: var(--color-text); }
 .content-grid { height: calc(var(--shell-height, 100dvh) - 106px); min-height: 0; display: grid; grid-template-columns: minmax(680px, 1fr) 340px; }
 .calendar-panel { min-width: 0; min-height: 0; background: var(--color-surface); display: flex; flex-direction: column; }
-.calendar-toolbar { height: 62px; flex: 0 0 62px; padding: 11px 22px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--color-border); }
+.calendar-toolbar { min-height: 62px; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; padding: 11px 22px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--color-border); }
 .view-tabs { display: inline-flex; background: var(--color-surface-alt); padding: 3px; border-radius: 11px; }
 .view-tabs button { border: 0; padding: 7px 15px; border-radius: 8px; background: transparent; color: var(--color-text-secondary); cursor: pointer; font-size: 13px; font-weight: 650; }
 .view-tabs button.active { background: var(--color-tab-active); color: var(--color-text); box-shadow: 0 1px 4px color-mix(in srgb, var(--color-shadow) 11%, transparent); }

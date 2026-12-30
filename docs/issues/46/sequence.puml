@@ -1,0 +1,30 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "周课表" as p1
+participant "日历读模型" as p2
+participant "序列化器" as p3
+participant "文件保存" as p4
+participant "桌面打包器" as pack
+participant "暂存入口" as staged
+pack -> pack: 按桌面子项目清单匹配主进程文件
+pack -> staged: 加载清单指定的入口
+staged -> staged: 解析同目录导出模块并注册导出处理器
+staged --> pack: 缺少依赖则报告加载失败
+p0 -> p1: 导出所选教学周
+p1 -> p2: 查询周一到周日
+p2 -> p3: 返回课次与相交安排
+p3 -> p0: 展示范围、条数与排除项
+p0 -> p4: 确认并选择保存位置
+p4 -> p4: 在同目录独占写入、刷盘、关闭并回读
+alt 校验成功
+p4 -> p4: 以重命名替换日历文件
+else 写入、校验或发布失败
+p4 -> p4: 清理临时文件并保留旧目标
+end
+note over p1, p2
+日历工具栏随折行内容增高
+在 880 像素及更窄窗口检查星期栏起点
+end note
+@enduml

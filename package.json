@@ -108,6 +108,7 @@
     },
     "files": [
       "desktop/main.cjs",
+      "desktop/export-file.cjs",
       "desktop/dev-data-directory.cjs",
       "desktop/personal-tools-bridge.cjs",
       "desktop/knowledge-bridge.cjs",

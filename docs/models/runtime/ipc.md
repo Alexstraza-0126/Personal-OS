@@ -2,7 +2,7 @@
 
 [运行时模型](README.md) · [桥接源码](../../../desktop/preload.cjs) · [主进程装配](../../../desktop/main.cjs)
 
-按 preload 中声明的方向统计，共 124 个 invoke 和 5 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
+按 preload 中声明的方向统计，共 125 个 invoke 和 5 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
 
 ## 从渲染器发起的调用
 
@@ -13,6 +13,7 @@
 | qishi:personal-tools | read, execute, import-backup | [工具快照和联动导入](../personal-tools/README.md) |
 | qishi:data | export, import, backup | [JSON 文件](../storage/README.md) |
 | qishi:calendar | planning-facts | 规划所需的日程、课程及批注 |
+| qishi:calendar | save-week | 日历窗口的主框架提交周起始日和 ICS 内容。主进程校验格式及大小，通过另存为对话框选择 .ics 路径，取消时不写文件，也不修改日程。 |
 | qishi:course-import | select, drop, start, status, cancel, preview, apply | [导入作业](../../../desktop/course-import/bridge.cjs) |
 | qishi:course-metadata | preview, update | [课程信息](../calendar/README.md) |
 | qishi:personal | models, activity, backup | 个人读模型、专注记录、单库备份 |

@@ -2,6 +2,7 @@
 const { app, BrowserWindow, dialog, ipcMain, net, Notification, safeStorage, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { writeExportFile } = require('./export-file.cjs');
 const aiDefaults = require('./ai-defaults.json');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
 const { createPersonalToolsAuthority, createBackupImportCheck } = require('./personal-tools-bridge.cjs');
@@ -520,6 +521,24 @@ handlePersonalTools('import-backup', (_sender, request, legacyPatch) => {
   }
   const result = executeToolCommand(request, patch, createBackupImportCheck(personalStore, legacyPatch, patch));
   return { result, calendarRevision: personalStore.getRevision(), wellness: wellnessBasis(personalStore.readState()) };
+});
+
+handleApplicationIpc('qishi:calendar:save-week', async (event, startDate, content) => {
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  if (!owner || owner.isDestroyed() || event.senderFrame !== owner.webContents.mainFrame) throw new Error('请从日历窗口导出');
+  if (typeof startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+      typeof content !== 'string' || content.length > 8000000 ||
+      !content.startsWith('BEGIN:VCALENDAR\r\n') || !content.endsWith('END:VCALENDAR\r\n')) {
+    throw new Error('日历内容无效或过大');
+  }
+  const choice = await dialog.showSaveDialog(owner, {
+    title: '保存本周日历', defaultPath: path.join(app.getPath('documents'), `汐刻周日历-${startDate}.ics`),
+    filters: [{ name: 'iCalendar', extensions: ['ics'] }],
+  });
+  if (choice.canceled || !choice.filePath) return false;
+  if (path.extname(choice.filePath).toLowerCase() !== '.ics') throw new Error('请选择 .ics 文件');
+  await writeExportFile(fs, choice.filePath, content);
+  return true;
 });
 
 handleApplicationIpc('qishi:calendar:planning-facts', async () => {
