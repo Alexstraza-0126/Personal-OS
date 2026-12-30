@@ -877,7 +877,7 @@ handleApplicationIpc('qishi:data:export', async (_event, data) => {
   const serialized = validateBackup(data);
   const result = await dialog.showSaveDialog({ title: '导出 persona 日程', defaultPath: path.join(app.getPath('documents'), `persona-日程-${shanghaiDisplayTime().slice(0, 10)}.json`), filters: [{ name: 'persona 日程 JSON', extensions: ['json'] }] });
   if (result.canceled || !result.filePath) return { ok: false, canceled: true };
-  await fs.writeFile(result.filePath, serialized, 'utf8');
+  await writeExportFile(fs, result.filePath, serialized);
   return { ok: true, path: result.filePath };
 });
 
@@ -897,8 +897,8 @@ handleApplicationIpc('qishi:data:backup', async (_event, data) => {
   await fs.mkdir(backupDirectory, { recursive: true });
   const stamp = shanghaiDisplayTime().replace(/[:T]/g, '-');
   const target = path.join(backupDirectory, `persona-备份-${stamp}.json`);
-  await fs.writeFile(target, serialized, 'utf8');
-  return { ok: true, path: target };
+  const published = await writeExportFile(fs, target, serialized, { unique: true });
+  return { ok: true, path: published };
 });
 
 handleApplicationIpc('qishi:notify', (_event, title, body) => {

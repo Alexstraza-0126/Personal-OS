@@ -1,0 +1,23 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "数据面板" as p1
+participant "文件端口" as p2
+participant "桌面打包器" as pack
+participant "暂存入口" as staged
+pack -> pack: 按桌面子项目清单匹配主进程文件
+pack -> staged: 加载清单指定的入口
+staged -> staged: 解析同目录导出模块并注册导出处理器
+staged --> pack: 缺少依赖则报告加载失败
+p0 -> p1: 请求导出或兼容备份
+p1 -> p2: 提交只读快照
+p2 -> p2: 在同目录独占写入、刷盘、关闭并回读
+alt 校验成功
+p2 -> p2: 替换导出目标或独占发布重名备份
+else 写入、校验或发布失败
+p2 -> p2: 清理临时文件并保留旧目标
+end
+p2 -> p1: 返回结果或抛出异常
+p1 -> p0: 提示结果，取消时保持安静
+@enduml
