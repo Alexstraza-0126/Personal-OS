@@ -9,6 +9,10 @@ export function prepareTraining(raw: WorkoutSession, place: boolean, linkedWorko
   const validation = validateWorkout(workout);
   if (validation) throw new Error(validation);
   const existing = linkedWorkouts.find((item) => item.id === workout.id);
+  if (existing && (existing.recordKind === 'actual' || ['completed', 'partial'].includes(workoutStatus(existing)))
+      && !['completed', 'partial'].includes(workoutStatus(workout))) {
+    throw new Error('训练已记录实绩，不能用旧计划覆盖。请重新打开历史记录核对。');
+  }
   const oldEvent = customEvents.find((item) => item.id === existing?.scheduleEventId);
   const changedTime = existing && (existing.date !== workout.date || existing.startTime !== workout.startTime || existing.duration !== workout.duration);
   if (oldEvent?.fixed && (changedTime || existing?.title !== workout.title)) throw new Error('该训练日程已固定，请先在日程详情中解锁');
