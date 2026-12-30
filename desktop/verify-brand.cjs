@@ -18,6 +18,9 @@ assert.match(read('desktop/index.html'), /<title>persona<\/title>/);
 assert.match(read('app/layout.tsx'), /title: 'persona · /);
 assert.match(read('app/page.tsx'), /className="brand-name">persona<\/span>/);
 assert.match(read('tooling/module-dev/index.html'), /<title>persona · 模块预览<\/title>/);
+for (const file of ['app/page.tsx', 'desktop/main.cjs']) {
+  assert.ok(read(file).includes('persona-周日历-${startDate}.ics'), file);
+}
 
 // Rendering the initial web response must not evaluate browser-only Home state.
 const ts = require('typescript');

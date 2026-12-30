@@ -532,7 +532,7 @@ handleApplicationIpc('qishi:calendar:save-week', async (event, startDate, conten
     throw new Error('日历内容无效或过大');
   }
   const choice = await dialog.showSaveDialog(owner, {
-    title: '保存本周日历', defaultPath: path.join(app.getPath('documents'), `汐刻周日历-${startDate}.ics`),
+    title: '保存本周日历', defaultPath: path.join(app.getPath('documents'), `persona-周日历-${startDate}.ics`),
     filters: [{ name: 'iCalendar', extensions: ['ics'] }],
   });
   if (choice.canceled || !choice.filePath) return false;

@@ -2062,7 +2062,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       }
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }));
-      link.download = `汐刻周日历-${startDate}.ics`;
+      link.download = `persona-周日历-${startDate}.ics`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } catch { showNotice('日历导出失败，请核对日程时间和保存目录后重试。'); }
