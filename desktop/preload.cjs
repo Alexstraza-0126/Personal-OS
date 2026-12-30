@@ -154,6 +154,7 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
       return () => ipcRenderer.removeListener('qishi:personal-tools:changed', receive);
     },
   },
+  saveWeekCalendar: (startDate, content) => ipcRenderer.invoke('qishi:calendar:save-week', startDate, content),
   getPlanningCalendar: () => ipcRenderer.invoke('qishi:calendar:planning-facts'),
   getPersonalModels: () => ipcRenderer.invoke('qishi:personal:models'),
   createPlanProposal: (actions, taskId, expectedRevision, basis, newTask) => ipcRenderer.invoke('qishi:personal:proposal:create', actions, taskId, expectedRevision, basis, newTask),
