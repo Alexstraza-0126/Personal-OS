@@ -44,6 +44,7 @@ import {
 import { shanghaiClock } from '../../shared/time/clock';
 import { clearWorkoutDraft, readWorkoutDraft, writeWorkoutDraft } from './workout-draft';
 import { WorkoutRecordEditor } from './workout-record-editor';
+import { candidateRows, groupLog, logTarget, mergeLog, type MergeAction, type MergeChoices, type MergeTargets } from './merge-log';
 import { slotPrefill, trainingWindows } from './slot-prefill';
 import { WorkoutHistory } from './workout-history';
 import { isActualWorkout } from './workout-records';
@@ -136,7 +137,10 @@ export function HealthPanel({
   const [recommendation, setRecommendation] =
     useState<TrainingRecommendation | null>(null);
   const [mode, setMode] = useState<TrainingMode>('full');
-  const [busy, setBusy] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [parsing, setParsing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const busy = generating || parsing || submitting;
   const [message, setMessage] = useState(draftStart.recovered ? '已恢复上次未保存的训练草稿，请核对后继续' : '');
   const [preferences, setPreferences] = useState<CoachPreferences>(
     input.health.preferences,
@@ -147,9 +151,23 @@ export function HealthPanel({
         date: today,
       },
   );
-  const [parsedLog, setParsedLog] = useState<Awaited<
+  const [parsedLog, setParsedLog] = useState<(Awaited<
     ReturnType<typeof interpretTrainingLog>
-  > | null>(null);
+  > & { id: string; raw: string; token: number; rows: string }) | null>(null);
+  const [choices, setChoices] = useState<MergeChoices>({});
+  const [targets, setTargets] = useState<MergeTargets>({});
+  const currentRows = candidateRows(draft?.exerciseEntries);
+  useLayoutEffect(() => {
+    if (parsedLog && parsedLog.rows !== currentRows) {
+      setParsedLog(null);
+      setChoices({});
+      setTargets({});
+      setMessage('动作列表已变化，请重新解析并核对目标行。');
+    }
+  }, [currentRows, parsedLog]);
+  const unresolved = (parsedLog && parsedLog.rows !== currentRows) || parsedLog?.entries.some(entry =>
+    logTarget(draft?.exerciseEntries ?? [], exerciseKey(entry.exercise), targets).unresolved,
+  );
   const [percent, setPercent] = useState('100');
   const [feedback, setFeedback] = useState({
     fatigue: '',
@@ -196,9 +214,9 @@ export function HealthPanel({
     setDraft(value);
   };
   const open = (workout: WorkoutSession) => {
+    if (busy) return;
     if (isActualWorkout(workout)) { setRecordEditor({ initial: workout }); setTab('history'); return; }
     generation.current++;
-    setBusy(false);
     const normalized = normalizeWorkout(workout);
     const persisted = input.workouts.some((item) => item.id === normalized.id);
     savedDraft.current = persisted ? JSON.stringify(normalized) : '';
@@ -227,8 +245,9 @@ export function HealthPanel({
       });
   };
   const generate = async () => {
+    if (busy) return;
     const token = ++generation.current;
-    setBusy(true);
+    setGenerating(true);
     setMessage('正在综合空闲时段、恢复和训练历史…');
     const result = await recommendTraining(
       { ...input, now: new Date() },
@@ -240,13 +259,13 @@ export function HealthPanel({
       latest.current.input.workouts !== input.workouts ||
       latest.current.input.blocks !== input.blocks
     ) {
-      setBusy(false);
+      setGenerating(false);
       setMessage('生成期间相关数据发生变化，请重新生成以使用最新状态');
       return;
     }
     setRecommendation(result);
     setMode('full');
-    setBusy(false);
+    setGenerating(false);
     setMessage(result.warning || '建议已生成，尚未写入日程');
     void saveHealth({
       ...input.health,
@@ -296,7 +315,8 @@ export function HealthPanel({
     open(next);
   };
   const save = async (place: boolean, start = false) => {
-    if (!draft) return;
+    if (!draft || busy) return;
+    const token = generation.current;
     const value = {
       ...draft,
       exercises:
@@ -310,7 +330,12 @@ export function HealthPanel({
         ? { startedAt: draft.startedAt || new Date().toISOString() }
         : {}),
     };
-    if (await onSave(value, place)) {
+    setSubmitting(true);
+    let saved = false;
+    try { saved = await onSave(value, place); }
+    catch (error) { setMessage(error instanceof Error ? error.message : '保存失败，请重试'); }
+    finally { setSubmitting(false); }
+    if (saved && latest.current.draft === draft && token === generation.current) {
       acceptSavedDraft(value);
       setRecommendation(null);
       setMessage(
@@ -321,17 +346,11 @@ export function HealthPanel({
     }
   };
   const parseLog = async () => {
-    if (!draft?.rawLog?.trim()) return;
+    if (busy || !draft?.rawLog?.trim()) return;
     const token = ++generation.current;
-    setBusy(true);
+    setParsing(true);
     setParsedLog(null);
-    setMessage('正在整理记录，原文保留在训练中…');
-    if (!await onSave(draft, false)) {
-      setBusy(false);
-      setMessage('原文尚未保存，请先修正训练数据后重新解析');
-      return;
-    }
-    acceptSavedDraft(draft);
+    setMessage('正在整理记录，确认前不会写入训练…');
     try {
       const result = await interpretTrainingLog(
         draft.rawLog,
@@ -339,9 +358,11 @@ export function HealthPanel({
       );
       if (
         token === generation.current &&
-        latest.current.draft?.rawLog === draft.rawLog
+        latest.current.draft?.id === draft.id && latest.current.draft.rawLog === draft.rawLog
       ) {
-        setParsedLog(result);
+        setChoices({});
+        setTargets({});
+        setParsedLog({ ...result, rows: candidateRows(draft.exerciseEntries), entries: groupLog(result.entries), id: draft.id, raw: draft.rawLog, token });
         setMessage(`${result.source}解析完成，请核对再应用。`);
       } else if (token === generation.current)
         setMessage('原文已修改，请重新解析；旧结果未应用');
@@ -351,13 +372,14 @@ export function HealthPanel({
           error instanceof Error ? error.message : '解析失败，请手动记录',
         );
     } finally {
-      if (token === generation.current) setBusy(false);
+      if (token === generation.current) setParsing(false);
     }
   };
   const complete = async () => {
     if (!draft) return;
     if (busy) return;
-    setBusy(true);
+    const token = generation.current;
+    setSubmitting(true);
     try {
       const value = finishWorkout(draft, {
         percent: Number(percent),
@@ -372,9 +394,10 @@ export function HealthPanel({
       });
       if (isActualWorkout(value)) {
         await onRecordSave(value);
+        if (token !== generation.current || latest.current.draft !== draft) return;
         savedDraft.current = ''; clearWorkoutDraft(); setDraft(null); setTab('history');
         setMessage('实际锻炼已保存，可在历史中查看和编辑');
-      } else if (await onSave(value, false)) {
+      } else if (await onSave(value, false) && token === generation.current && latest.current.draft === draft) {
         acceptSavedDraft(value);
         setRecommendation(null);
         setMessage('训练反馈已保存');
@@ -382,7 +405,7 @@ export function HealthPanel({
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '请检查填写内容');
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
   const windows = trainingWindows(today, input.blocks, input.now);
@@ -533,7 +556,7 @@ export function HealthPanel({
           <div className="health-heading">
             <h2>训练执行</h2>
             <div className="health-actions">
-              {draft && <Button variant="ghost" onClick={() => { clearWorkoutDraft(); setDraft(null); savedDraft.current = ''; setMessage('已放弃当前表单中的未保存修改'); }}>放弃当前草稿</Button>}
+              {draft && <Button variant="ghost" disabled={busy} onClick={() => { generation.current++; setParsedLog(null); clearWorkoutDraft(); setDraft(null); savedDraft.current = ''; setMessage('已放弃当前表单中的未保存修改'); }}>放弃当前草稿</Button>}
               <Button variant="outline" onClick={() => create()} disabled={busy}>
                 <Plus />
                 手动新建
@@ -556,13 +579,14 @@ export function HealthPanel({
                 ))}
             </section>
           ) : (
-            <>
+            <fieldset disabled={submitting} aria-label="训练编辑" style={{ display: 'contents' }}>
               <section className="health-section">
                 <div className="health-form-grid">
                   <label>
                     训练名称
                     <Input
                       value={draft.title}
+                      disabled={submitting}
                       onChange={(e) =>
                         setDraft({ ...draft, title: e.target.value })
                       }
@@ -628,8 +652,8 @@ export function HealthPanel({
                   </label>
                 </div>
                 <div className="health-actions">
-                  <Button onClick={() => save(true)}>加入 / 更新日程</Button>
-                  <Button variant="outline" onClick={() => save(true, true)}>
+                  <Button disabled={busy} onClick={() => save(true)}>加入 / 更新日程</Button>
+                  <Button variant="outline" disabled={busy} onClick={() => save(true, true)}>
                     开始训练
                   </Button>
                   <Button
@@ -685,9 +709,15 @@ export function HealthPanel({
                   用一句话记训练
                   <Textarea
                     value={draft.rawLog || ''}
-                    onChange={(e) =>
-                      setDraft({ ...draft, rawLog: e.target.value })
-                    }
+                    disabled={submitting || generating}
+                    onChange={(e) => {
+                      if (submitting || generating) return;
+                      generation.current++;
+                      if (parsedLog || parsing) setMessage('原文已修改，请重新解析');
+                      setParsedLog(null);
+                      setParsing(false);
+                      setDraft({ ...draft, rawLog: e.target.value });
+                    }}
                     placeholder="卧推60公斤三组，8、8、7，最后一组RPE 9"
                   />
                 </label>
@@ -701,6 +731,36 @@ export function HealthPanel({
                 </Button>
                 {parsedLog && (
                   <div className="health-log-preview">
+                    {parsedLog.entries.map(entry => {
+                      const key = exerciseKey(entry.exercise);
+                      const { matches, target } = logTarget(draft.exerciseEntries ?? [], key, targets);
+                      const count = target?.sets.length ?? 0;
+                      if (matches.length < 2 && !count) return null;
+                      return <fieldset key={key} disabled={busy}>
+                        <legend>{entry.exercise} · 本次 {entry.sets.length} 组</legend>
+                        {matches.length > 1 && <label>
+                          选择要更新的同名动作
+                          <select value={target?.id ?? ''} onChange={event => {
+                            setTargets({ ...targets, [key]: event.target.value });
+                            setChoices({ ...choices, [key]: 'keep' });
+                          }}>
+                            <option value="">请选择动作行</option>
+                            {matches.map(item => <option key={item.id} value={item.id}>
+                              第 {item.order + 1} 行 · {item.name} · 已有 {item.sets.length} 组
+                            </option>)}
+                          </select>
+                        </label>}
+                        {count > 0 && <label>
+                          已有 {count} 组
+                          <select value={Object.hasOwn(choices, key) ? choices[key] : 'keep'}
+                            onChange={event => setChoices({ ...choices, [key]: event.target.value as MergeAction })}>
+                            <option value="keep">保留原记录</option>
+                            <option value="append">追加到已有组次</option>
+                            <option value="replace">替换已有组次</option>
+                          </select>
+                        </label>}
+                      </fieldset>;
+                    })}
                     {parsedLog.entries.map((entry) => (
                       <p key={entry.exercise}>
                         {entry.exercise}：
@@ -713,28 +773,36 @@ export function HealthPanel({
                       </p>
                     ))}
                     <Button
+                      disabled={busy || unresolved}
                       onClick={async () => {
-                        const entries = [...(draft.exerciseEntries || [])];
-                        for (const record of parsedLog.entries) {
-                          const index = entries.findIndex(
-                            (item) =>
-                              exerciseKey(item.name) ===
-                              exerciseKey(record.exercise),
-                          );
-                          const target =
-                            index >= 0
-                              ? entries[index]
-                              : exercise(record.exercise, entries.length);
-                          const next = {
-                            ...target,
-                            sets: record.sets,
-                            done: true,
-                          };
-                          if (index >= 0) entries[index] = next;
-                          else entries.push(next);
+                        if (busy || unresolved) return;
+                        if (parsedLog.rows !== candidateRows(latest.current.draft?.exerciseEntries) || parsedLog.token !== generation.current || parsedLog.id !== latest.current.draft?.id ||
+                            parsedLog.raw !== latest.current.draft.rawLog) {
+                          setParsedLog(null);
+                          setMessage('原文已修改，请重新解析');
+                          return;
+                        }
+                        let entries;
+                        try { entries = mergeLog(draft.exerciseEntries ?? [], parsedLog.entries, choices, targets); }
+                        catch (error) {
+                          setMessage(error instanceof Error ? error.message : '请核对组次');
+                          return;
+                        }
+                        if (entries.every((entry, i) => entry === draft.exerciseEntries?.[i])) {
+                          setMessage('已保留原记录');
+                          setParsedLog(null);
+                          return;
                         }
                         const next = { ...draft, exerciseEntries: entries };
-                        if (await onSave(next, false)) {
+                        setSubmitting(true);
+                        let saved = false;
+                        try { saved = await onSave(next, false); }
+                        catch (error) {
+                          setMessage(error instanceof Error ? error.message : '保存失败，请重试');
+                          return;
+                        } finally { setSubmitting(false); }
+                        if (latest.current.draft !== draft || generation.current !== parsedLog.token) return;
+                        if (saved) {
                           acceptSavedDraft(next);
                           setParsedLog(null);
                           setMessage('已应用记录，可在下方逐组修改');
@@ -746,7 +814,7 @@ export function HealthPanel({
                     >
                       确认应用到训练
                     </Button>
-                    <Button variant="ghost" onClick={() => setParsedLog(null)}>
+                    <Button variant="ghost" disabled={busy} onClick={() => setParsedLog(null)}>
                       取消
                     </Button>
                   </div>
@@ -921,7 +989,7 @@ export function HealthPanel({
                   >
                     添加动作
                   </Button>
-                  <Button variant="outline" onClick={() => save(false)}>
+                  <Button variant="outline" disabled={busy} onClick={() => save(false)}>
                     保存进度
                   </Button>
                 </div>
@@ -998,7 +1066,7 @@ export function HealthPanel({
                 </p>
                 <Button disabled={busy} onClick={() => void complete()}>保存训练结果与反馈</Button>
               </section>
-            </>
+            </fieldset>
           )}
         </>
       )}

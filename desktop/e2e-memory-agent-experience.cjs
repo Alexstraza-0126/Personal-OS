@@ -81,6 +81,8 @@ const checked = snapshot => ({ userConfirmed: true, expectedVersion: { generatio
       await toggle.waitFor();
     };
     await openMemory();
+    await panel.getByRole('article', { name: '任务偏好' })
+      .getByText('排期缺少时长时，启用后可在对话中回复“采用专注时长”。', { exact: true }).waitFor();
     const schedule = panel.getByRole('article', { name: '日程偏好' });
     await schedule.getByRole('button', { name: '编辑' }).click();
     const reload = panel.getByRole('button', { name: '重新载入' });

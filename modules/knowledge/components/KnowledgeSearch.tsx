@@ -36,19 +36,19 @@ function SearchHit({ hit, api, folderId }: { hit: KnowledgeSearchHit; api: Knowl
     {hit.additional?.map(part => <details key={part.fragment.fragmentId}>
       <summary>展开本页另一处命中 · {part.term}</summary>
       <PageSnippet hit={part} />
-      <KnowledgeCitationSourceButton api={api} source={part.source} />
+      <KnowledgeCitationSourceButton api={api} location={hit.location} source={part.source} />
     </details>)}
     <p className="knowledge-path">上次索引位置：{source?.path ?? hit.path}</p>
     <div className="knowledge-actions"><span>{hit.locationCount} 个已索引位置</span>
       <Button size="sm" variant="outline" disabled={checking} onClick={() => {
         const current = generation.current; setChecking(true); setError('');
-        void api.checkDocumentSource(hit.fileHash, folderId).then(info => { if (current === generation.current) setSource(info); })
+        void api.checkDocumentSource(hit.fileHash, folderId, hit.location).then(info => { if (current === generation.current) setSource(info); })
           .catch(cause => { if (current === generation.current) setError(message(cause)); })
           .finally(() => { if (current === generation.current) setChecking(false); });
       }}>{checking ? '正在检查…' : '检查来源'}</Button>
       {source && <span className={source.status === 'available' ? 'knowledge-source-available' : 'knowledge-parse-error'}>{sourceLabels[source.status]}</span>}
     </div>
-    <KnowledgeCitationSourceButton key={hit.fragment.fragmentId} api={api} source={hit.source} />
+    <KnowledgeCitationSourceButton key={hit.fragment.fragmentId} api={api} location={hit.location} source={hit.source} />
     {error && <p className="knowledge-error" role="alert">{error}</p>}
   </li>;
 }

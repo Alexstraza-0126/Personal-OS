@@ -2,11 +2,12 @@ import path from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
 import type { KnowledgeFile, KnowledgeFolder } from '../../contracts/knowledge-types';
 import { pathKey } from '../knowledge-indexer';
-import type { KnowledgeSourceInfo, KnowledgeSourceStatus } from '../../contracts/search/search-types';
+import type { SearchLocation, KnowledgeSourceInfo, KnowledgeSourceStatus } from '../../contracts/search/search-types';
 
 /** Metadata-only check. Never opens a document in another application or reads its contents. */
-export async function checkSearchSource(hash: string, file: KnowledgeFile | null, folders: KnowledgeFolder[], folderId = ''): Promise<KnowledgeSourceInfo> {
-  const locations = file?.locations.filter(item => !folderId || item.sourceFolderId === folderId) ?? [];
+export async function checkSearchSource(hash: string, file: KnowledgeFile | null, folders: KnowledgeFolder[], folderId = '', location?: SearchLocation): Promise<KnowledgeSourceInfo> {
+  const locations = file?.locations.filter(item => (!folderId || item.sourceFolderId === folderId)
+    && (location === undefined || (item.sourceFolderId === location?.folderId && pathKey(item.path) === location.key))) ?? [];
   if (!locations.length) return { fileHash: hash, status: 'not_indexed', path: null };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const inspect = async (): Promise<KnowledgeSourceInfo> => {
