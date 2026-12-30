@@ -238,7 +238,7 @@ function parseBackup(raw: unknown, fields: Set<string>): QishiBackup {
   const value = typeof raw === 'string'
     ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''))
     : raw;
-  if (!value || typeof value !== 'object' || (value as { schema?: unknown }).schema !== 'qishi.schedule') throw new Error('不是有效的汐刻日程数据');
+  if (!value || typeof value !== 'object' || (value as { schema?: unknown }).schema !== 'qishi.schedule') throw new Error('不是有效的 persona 日程数据');
   validateBackupEntities(value);
   for (const name of Object.keys(value)) fields.add(name);
   const data = value as Partial<QishiBackup>;
@@ -913,7 +913,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     register({
       name: 'get_week_schedule',
       title: '读取本周日程',
-      description: '读取汐刻当前周的课程和个人日程，用于分析空闲与负荷。',
+      description: '读取 persona 当前周的课程和个人日程，用于分析空闲与负荷。',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       annotations: { readOnlyHint: true, untrustedContentHint: true },
       execute: (value: unknown) => {
@@ -925,7 +925,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     register({
       name: 'stage_schedule_event',
       title: '准备新建日程',
-      description: '用给定内容预填汐刻的新建日程窗口，等待用户确认后再真正保存。',
+      description: '用给定内容预填 persona 的新建日程窗口，等待用户确认后再真正保存。',
       inputSchema: {
         type: 'object',
         properties: {
@@ -956,7 +956,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     register({
       name: 'draw_random_choice',
       title: '随机抽取',
-      description: '从给定选项中公平随机抽取一个结果，并显示在汐刻中。',
+      description: '从给定选项中公平随机抽取一个结果，并显示在 persona 中。',
       inputSchema: {
         type: 'object',
         properties: { options: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 2, maxItems: 50 } },
@@ -1461,7 +1461,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         const snapshot = await window.qishiDesktop.backupData(current);
         if (!snapshot.ok) throw new Error('导入前备份失败，未修改现有数据');
       } else {
-        downloadBackup(current, `汐刻导入前备份-${shanghaiClock().date}.json`);
+        downloadBackup(current, `persona-导入前备份-${shanghaiClock().date}.json`);
       }
       if (desktopTools) {
         const request = makeToolRequest(importTools, backupToolsBasis.current);
@@ -1497,7 +1497,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setBodyProfile(importPatch.bodyProfile);
       setImportText('');
       setPendingImport(null);
-      showNotice(window.qishiDesktop ? '数据已导入，原数据已保存到“文档/汐刻备份”' : '数据已导入，原数据备份已下载');
+      showNotice(window.qishiDesktop ? '数据已导入，原数据已保存到“文档/persona 备份”' : '数据已导入，原数据备份已下载');
     } finally {
       backupImportLock.current = false;
       setImportBusy(false);
@@ -1509,7 +1509,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       const desktop = window.qishiDesktop;
       const data = { ...makeBackup(), ...(await tools.refresh()).values };
       if (!desktop) {
-        downloadBackup(data, `汐刻日程-${shanghaiClock().date}.json`);
+        downloadBackup(data, `persona-日程-${shanghaiClock().date}.json`);
         showNotice('已发起下载，请核对浏览器下载记录');
         return;
       }
@@ -1518,7 +1518,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         : await desktop.backupData(data);
       if (result.canceled) return;
       if (!result.ok) throw new Error('未能保存文件');
-      showNotice(mode === '导出兼容日程' ? '导出成功' : '已备份到“文档/汐刻备份”');
+      showNotice(mode === '导出兼容日程' ? '导出成功' : '已备份到“文档/persona 备份”');
     } catch (error) {
       const reason = error instanceof Error ? error.message : '无法读写文件';
       showNotice(`${mode}失败：${reason}。请检查数据大小、目录权限和磁盘空间后再次点击“${mode}”。`);
@@ -1546,7 +1546,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     try {
       await saveQueue.current.catch(() => {});
       const result = await window.qishiDesktop.backupPersonalOs();
-      if (result.ok) showNotice(saveError ? '已备份上次成功保存的数据；当前未保存修改不在备份中' : 'Personal OS 数据库已备份；资料文件请单独备份');
+      if (result.ok) showNotice(saveError ? '已备份上次成功保存的数据；当前未保存修改不在备份中' : 'persona 数据库已备份。请单独备份资料文件');
     } catch (error) { showNotice(error instanceof Error ? error.message : '数据库备份失败'); }
   };
 
@@ -1558,7 +1558,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setOpenAtLogin(result.enabled);
       if (result.error) showNotice(`开机启动设置失败：${result.error}`);
       else if (result.enabled === enabled) showNotice(result.enabled ? '已开启开机启动' : '已关闭开机启动');
-      else showNotice('系统没有保存开机启动设置，请把汐刻放到固定位置后重试');
+      else showNotice('系统没有保存开机启动设置，请把 persona 放到固定位置后重试');
     } catch (error) {
       showNotice(error instanceof Error ? error.message : '开机启动设置失败');
     } finally {
@@ -2075,7 +2075,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       }
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }));
-      link.download = `汐刻周日历-${startDate}.ics`;
+      link.download = `persona-周日历-${startDate}.ics`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } catch { showNotice('日历导出失败，请核对日程时间和保存目录后重试。'); }
@@ -2127,9 +2127,9 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     <main inert={devRestart.locked || undefined} className={`app-shell ${view === 'day' ? 'focus-home' : ''}`}>
       {saveError && <div className="save-error" role="alert"><span>{saveError}</span><button onClick={() => setSaveRetry((value) => value + 1)}>重试保存</button><button onClick={() => setModal('data')}>导出备份</button></div>}
       <aside className="sidebar">
-        <div className="brand" aria-label="汐刻">
-          <span className="brand-mark"><span /></span>
-          <span className="brand-name">汐刻</span>
+        <div className="brand" role="img" aria-label="persona">
+          <span className="brand-mark" aria-hidden="true" />
+          <span className="brand-name">persona</span>
         </div>
         <nav className="primary-nav" aria-label="主导航">
           <div className="nav-group"><small>计划</small><div className="nav-grid">
@@ -2163,7 +2163,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           <div>
             <p className="eyebrow">{view === 'materials' ? '本地资料文件 · 自由分类' : viewedSemester?.name || '个人课程与日程'}</p>
             <div className="month-row">
-              <h1>{standalonePage ? standalonePage.title : view === 'review' ? '每日复盘' : view === 'health' ? '健康与训练' : view === 'ai' ? '汐刻 AI' : view === 'materials' ? '资料库' : view === 'day' ? `${Number(todayIso.slice(5, 7))}月${Number(todayIso.slice(8, 10))}日` : view === 'agenda' ? `${weekDates[selectedDay - 1].month}月${weekDates[selectedDay - 1].date}日` : monthLabel}</h1>
+              <h1>{standalonePage ? standalonePage.title : view === 'review' ? '每日复盘' : view === 'health' ? '健康与训练' : view === 'ai' ? 'persona AI' : view === 'materials' ? '资料库' : view === 'day' ? `${Number(todayIso.slice(5, 7))}月${Number(todayIso.slice(8, 10))}日` : view === 'agenda' ? `${weekDates[selectedDay - 1].month}月${weekDates[selectedDay - 1].date}日` : monthLabel}</h1>
               {!standalonePage && view !== 'day' && view !== 'materials' && view !== 'ai' && view !== 'health' && view !== 'review' && <><span className="week-pill">第 {viewedWeek} 周</span><button className="icon-btn" aria-label="上一周" onClick={() => changeWeek(-1)}><ChevronLeft size={18} /></button><button className="icon-btn" aria-label="下一周" onClick={() => changeWeek(1)}><ChevronRight size={18} /></button><button className="today-btn" onClick={() => { setWeekNumber(livePosition.week); setSelectedDay(livePosition.day); setView('day'); }}>回到今天</button></>}
             </div>
           </div>
@@ -2204,7 +2204,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
                       <div className="ai-response"><p>可以直接问我“这次作业要交什么，什么时候截止？”我会从资料库里查找依据。</p></div>
                     </div> : chatMessages.map((message, index) => <div key={message.knowledgeTurnId ? `${message.knowledgeTurnId}-${message.role}` : index} className={`chat-message ${message.role}`}>
                       <span aria-hidden="true">{message.role === 'assistant' ? <CharacterAvatar /> : <CircleUserRound />}</span>
-                      {message.role === 'assistant' ? <div className="ai-response"><span className="ai-response-label">汐刻</span><ChatMessageTime createdAt={message.createdAt} /><p>{message.knowledgeSession || message.butler ? message.text : cleanAssistantText(message.text)}</p>
+                      {message.role === 'assistant' ? <div className="ai-response"><span className="ai-response-label">persona</span><ChatMessageTime createdAt={message.createdAt} /><p>{message.knowledgeSession || message.butler ? message.text : cleanAssistantText(message.text)}</p>
                         {message.citations?.length && knowledgeApi ? <AnswerSources api={knowledgeApi} sources={message.citations} /> : null}</div> : <div className="chat-message-content"><ChatMessageTime createdAt={message.createdAt} />{questionContent(message)}</div>}
                     </div>)}
                     {chatBusy && <output>{knowledgeSession ? knowledgeProgress || '正在查阅资料…' : '正在思考…'}</output>}{taskCaptureCard}{proposalCards}
@@ -2216,7 +2216,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
                     } catch { showNotice('模块摘要读取失败'); }
                   }}>{context.title}</Button>)}
                   {assistantModes}
-                  <div className="chat-compose">{generationControl}<Textarea aria-label="AI 消息" value={chatInput} onFocus={characterReaction.inputStarted} onBlur={characterReaction.inputEnded} onChange={(event) => setChatInput(event.target.value)} onKeyDown={event => handleComposerKey(event, sendChat)} placeholder={butler.enabled ? "交代新任务，或补充已有任务…" : knowledgeSession ? "向资料库提问，退出后可继续排程…" : "和汐刻聊聊，或安排后续任务…"} /><Button disabled={chatBusy || proposalBusy || !chatInput.trim()} onClick={() => void sendChat()}><Send />发送</Button></div>
+                  <div className="chat-compose">{generationControl}<Textarea aria-label="AI 消息" value={chatInput} onFocus={characterReaction.inputStarted} onBlur={characterReaction.inputEnded} onChange={(event) => setChatInput(event.target.value)} onKeyDown={event => handleComposerKey(event, sendChat)} placeholder={butler.enabled ? "交代新任务，或补充已有任务…" : knowledgeSession ? "向资料库提问，退出后可继续排程…" : "和 persona 聊聊，或安排后续任务…"} /><Button disabled={chatBusy || proposalBusy || !chatInput.trim()} onClick={() => void sendChat()}><Send />发送</Button></div>
                 </div>
               </div>
             </section>}
@@ -2359,7 +2359,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         {shownModal === 'pomodoro' && <FocusTimerDialog {...timer} />}
 
         {shownModal === 'ai' && <DialogContent className="qishi-dialog ai-dialog">
-          <DialogHeader><div className="ai-title-row"><div className="detail-icon ai"><Sparkles /></div><div><DialogTitle>汐刻 AI</DialogTitle><DialogDescription>{aiReady ? `已接入 ${aiConfig.model}` : aiNeedsKey ? 'DeepSeek 已预设 · 填写 API Key 后启用' : '本地模式 · 可手动创建安排和假期标注'}</DialogDescription></div><button type="button" onClick={() => setModal('config')}><Settings />设置</button></div></DialogHeader>
+          <DialogHeader><div className="ai-title-row"><div className="detail-icon ai"><Sparkles /></div><div><DialogTitle>persona AI</DialogTitle><DialogDescription>{aiReady ? `已接入 ${aiConfig.model}` : aiNeedsKey ? 'DeepSeek 已预设 · 填写 API Key 后启用' : '本地模式 · 可手动创建安排和假期标注'}</DialogDescription></div><button type="button" onClick={() => setModal('config')}><Settings />设置</button></div></DialogHeader>
           <ChatLog count={chatMessages.length} busy={chatBusy} lastRole={chatMessages.at(-1)?.role}>{chatMessages.map((message, index) => <div key={message.knowledgeTurnId ? `${message.knowledgeTurnId}-${message.role}` : index} className={`chat-message ${message.role}`}><span>{message.role === 'assistant' ? <Sparkles /> : <CircleUserRound />}</span><div className="chat-message-content"><ChatMessageTime createdAt={message.createdAt} />{message.role === 'user' ? questionContent(message) : <p>{message.knowledgeSession || message.butler ? message.text : cleanAssistantText(message.text)}</p>}{message.citations?.length && knowledgeApi ? <AnswerSources api={knowledgeApi} sources={message.citations} /> : null}</div></div>)}{chatBusy && <div className="chat-message assistant"><span><Sparkles /></span>{knowledgeSession ? <output>{knowledgeProgress}</output> : <p className="typing"><i /><i /><i /></p>}</div>}{taskCaptureCard}{proposalCards}</ChatLog>
           <div>{assistantModes}{!butler.enabled && !knowledgeSession && <div className="chat-presets"><button onClick={() => void sendChat('帮我找本周的空闲时间')}>找空闲</button><button onClick={() => void sendChat('请把待复习内容做成草案，但先不要写入日程')}>复习草案</button><button onClick={() => void sendChat('分析一下本周的课程负荷')}>负荷分析</button></div>}</div>
           <div className="chat-compose">{generationControl}<Textarea autoFocus value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={event => handleComposerKey(event, sendChat)} placeholder={butler.enabled ? "交代新任务，或补充已有任务…" : knowledgeSession ? "向资料库提问…" : "例如：帮我找两小时连续空闲…"} /><Button aria-label="发送" onClick={() => void sendChat()} disabled={!chatInput.trim() || chatBusy}><Send /></Button></div>
@@ -2372,7 +2372,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           {settingsSection === 'appearance' && <ThemeSettings />}
           {settingsSection === 'connection' && <form onSubmit={saveAiConfig}>
             <div className="provider-presets"><button type="button" className={configForm.model === aiDefaults.model ? 'active' : ''} onClick={() => setConfigForm({ ...deepSeekDefault, apiKey: configForm.apiKey })}><Sparkles /><span><b>DeepSeek Flash</b><small>推荐 · 日常排程更快</small></span></button><button type="button" className={configForm.model === 'deepseek-v4-pro' ? 'active' : ''} onClick={() => setConfigForm({ endpoint: deepSeekDefault.endpoint, model: 'deepseek-v4-pro', apiKey: configForm.apiKey })}><WandSparkles /><span><b>DeepSeek Pro</b><small>复杂规划能力更强</small></span></button></div>
-            <div className="form-stack"><label>接口地址<Input value={configForm.endpoint} onChange={(e) => { setConfigForm({ ...configForm, endpoint: e.target.value }); setConnectionStatus({ state: 'idle', message: '' }); }} placeholder="https://api.deepseek.com" /></label><label>DeepSeek API Key<Input type="password" value={configForm.apiKey} onChange={(e) => { setConfigForm({ ...configForm, apiKey: e.target.value }); setConnectionStatus({ state: 'idle', message: '' }); }} placeholder={isDesktop && aiConfig.hasApiKey ? "已保存密钥；留空保留，输入可替换" : "sk-…"} /></label><label>模型<Input value={configForm.model} onChange={(e) => { setConfigForm({ ...configForm, model: e.target.value }); setConnectionStatus({ state: 'idle', message: '' }); }} placeholder={aiDefaults.model} /></label><div className="connection-test"><Button type="button" variant="outline" onClick={() => void testAiConnection()} disabled={connectionStatus.state === 'testing'}>{connectionStatus.state === 'testing' ? <LoaderCircle className="spin" /> : <Sparkles />}{connectionStatus.state === 'testing' ? '测试中' : '测试连接'}</Button>{connectionStatus.message && <span className={connectionStatus.state}>{connectionStatus.message}</span>}</div><a className="api-key-link" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">前往 DeepSeek 开放平台创建 API Key <ExternalLink /></a><div className="setting-row"><span><b>开机自动启动</b><small>{startupBusy ? '正在向 Windows 写入设置…' : '登录 Windows 后自动打开汐刻；请先将程序放在固定位置'}</small></span><Switch checked={openAtLogin} onCheckedChange={(checked) => void toggleStartup(checked)} disabled={!isDesktop || startupBusy} /></div><p className="privacy-note">{isDesktop ? '密钥由 Windows 系统加密后保存在本机。连接失败时，上方会显示具体状态码与原因。' : '设置仅保存在当前浏览器；请勿在公共设备上保存个人密钥。'}</p></div>
+            <div className="form-stack"><label>接口地址<Input value={configForm.endpoint} onChange={(e) => { setConfigForm({ ...configForm, endpoint: e.target.value }); setConnectionStatus({ state: 'idle', message: '' }); }} placeholder="https://api.deepseek.com" /></label><label>DeepSeek API Key<Input type="password" value={configForm.apiKey} onChange={(e) => { setConfigForm({ ...configForm, apiKey: e.target.value }); setConnectionStatus({ state: 'idle', message: '' }); }} placeholder={isDesktop && aiConfig.hasApiKey ? "已保存密钥；留空保留，输入可替换" : "sk-…"} /></label><label>模型<Input value={configForm.model} onChange={(e) => { setConfigForm({ ...configForm, model: e.target.value }); setConnectionStatus({ state: 'idle', message: '' }); }} placeholder={aiDefaults.model} /></label><div className="connection-test"><Button type="button" variant="outline" onClick={() => void testAiConnection()} disabled={connectionStatus.state === 'testing'}>{connectionStatus.state === 'testing' ? <LoaderCircle className="spin" /> : <Sparkles />}{connectionStatus.state === 'testing' ? '测试中' : '测试连接'}</Button>{connectionStatus.message && <span className={connectionStatus.state}>{connectionStatus.message}</span>}</div><a className="api-key-link" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">前往 DeepSeek 开放平台创建 API Key <ExternalLink /></a><div className="setting-row"><span><b>开机自动启动</b><small>{startupBusy ? '正在向 Windows 写入设置…' : '登录 Windows 后自动打开 persona。请先将程序放在固定位置'}</small></span><Switch checked={openAtLogin} onCheckedChange={(checked) => void toggleStartup(checked)} disabled={!isDesktop || startupBusy} /></div><p className="privacy-note">{isDesktop ? '密钥由 Windows 系统加密后保存在本机。连接失败时，上方会显示具体状态码与原因。' : '设置仅保存在当前浏览器；请勿在公共设备上保存个人密钥。'}</p></div>
             <DialogFooter><Button type="button" variant="outline" onClick={() => void switchToLocalAi()}>使用本地模式</Button><Button type="submit">保存设置</Button></DialogFooter>
           </form>}
           {settingsSection === 'memory' && <MemorySettings api={typeof window !== 'undefined' ? window.qishiDesktop?.memory : undefined} />}
@@ -2391,9 +2391,9 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           intro={<details className="holiday-info"><summary>中国节假日安排 · 2026</summary><p>包含官方放假及调休上班标记。学校调课以校方通知为准，本功能不改动课程；2027 年安排尚未内置，不推算调休。</p>{holidayPeriods.map((holiday) => <p key={holiday.name}><strong>{holiday.name}</strong> · {holiday.start} 至 {holiday.end}</p>)}<p>调休上班：1/4、2/14、2/28、5/9、9/20、10/10。</p><a href={holidaySource} target="_blank" rel="noreferrer">查看官方通知</a></details>} />}
 
         {shownModal === 'data' && <DialogContent className="qishi-dialog data-dialog">
-          <DialogHeader><div className="detail-icon ai"><Download /></div><DialogTitle>导入、导出与备份</DialogTitle><DialogDescription>日程 JSON 用于旧版兼容导入；Personal OS 数据库备份包含任务、日程、假期标注及修改记录、专注会话和复盘，资料文件需单独备份。</DialogDescription></DialogHeader>
+          <DialogHeader><div className="detail-icon ai"><Download /></div><DialogTitle>导入、导出与备份</DialogTitle><DialogDescription>日程 JSON 可用于导入旧版数据。persona 数据库备份包含任务、日程、假期标注及修改记录、专注会话和复盘，资料文件需单独备份。</DialogDescription></DialogHeader>
           <div className="backup-scroll" role="region" aria-label="备份操作和导入预览" tabIndex={0}>
-          <div className="data-actions"><button onClick={() => void exportSchedule()}><Download /><span><b>导出兼容日程</b><small>旧版 JSON，不含假期标注、专注会话和复盘</small></span></button><button disabled={choosingBackup || importBusy} onClick={() => void importScheduleFile()}><Upload /><span><b>从文件导入</b><small>重新选择会撤销上次预览，取消选择也需重新校验</small></span></button><button onClick={() => void backupSchedule()}><Archive /><span><b>兼容格式备份</b><small>保存到“文档/汐刻备份”</small></span></button><button onClick={() => void backupPersonalOs()}><Download /><span><b>备份 Personal OS 数据库</b><small>包含假期修改记录、执行记录与复盘</small></span></button></div>
+          <div className="data-actions"><button onClick={() => void exportSchedule()}><Download /><span><b>导出兼容日程</b><small>旧版 JSON，不含假期标注、专注会话和复盘</small></span></button><button disabled={choosingBackup || importBusy} onClick={() => void importScheduleFile()}><Upload /><span><b>从文件导入</b><small>重新选择会撤销上次预览，取消选择也需重新校验</small></span></button><button onClick={() => void backupSchedule()}><Archive /><span><b>兼容格式备份</b><small>保存到“文档/persona 备份”</small></span></button><button onClick={() => void backupPersonalOs()}><Download /><span><b>备份 persona 数据库</b><small>包含假期修改记录、执行记录与复盘</small></span></button></div>
           <label className="import-code">粘贴旧版日程备份 JSON<Textarea disabled={choosingBackup || importBusy} value={importText} onChange={(e) => { setImportText(e.target.value); setPendingImport(null); }} placeholder={'支持 schema 为 qishi.schedule 的备份。粘贴后先校验预览；原课程记录必须保持一致。'} /></label>
           {pendingImport && <section className="import-preview">
             <strong>导入预览 · 当前 → 导入后</strong>

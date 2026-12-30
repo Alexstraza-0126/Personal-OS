@@ -1,8 +1,8 @@
 {
-  "name": "personal-os-collaboration",
+  "name": "persona-collaboration",
   "packageManager": "pnpm@12.11.2",
   "version": "1.25.0",
-  "description": "汐刻：带 AI 排程、课后任务、番茄钟、健身与自定义资料库的个人专注桌面应用",
+  "description": "persona · 日程、任务、专注与个人资料库",
   "private": true,
   "main": "desktop/main.cjs",
   "engines": {
@@ -95,7 +95,7 @@
   "type": "module",
   "build": {
     "appId": "cn.qishi.collaboration",
-    "productName": "汐刻协作开发版",
+    "productName": "persona",
     "asar": true,
     "compression": "maximum",
     "electronLanguages": [
@@ -143,7 +143,7 @@
           ]
         }
       ],
-      "artifactName": "Xike-${version}-portable.${ext}"
+      "artifactName": "persona-${version}-portable.${ext}"
     }
   }
 }

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
 
 (async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-engineering-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-engineering-'));
   const target = path.join(root, 'qishi-state.json');
   const source = await fs.readFile(path.join(__dirname, 'main.cjs'), 'utf8');
   const stores = [];
@@ -73,7 +73,7 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
     console.log('PASS: invalid legacy protection, SQLite revisions and rollback, secret isolation, failed file move and serialization');
   } finally {
     for (const store of stores) store.close();
-    assert(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(root).startsWith('xike-engineering-'), 'Unsafe cleanup');
+    assert(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(root).startsWith('persona-engineering-'), 'Unsafe cleanup');
     await fs.rm(root, { recursive: true, force: true });
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

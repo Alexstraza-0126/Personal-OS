@@ -34,9 +34,10 @@ export function weekIcs(calendar: ReturnType<typeof queryCalendar>, courses: rea
     })),
     ...calendar.events.map(event => ({ entry: event, uid: 'event-' + event.id, location: undefined })),
   ];
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Xike//Weekly Calendar//ZH', 'CALSCALE:GREGORIAN'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//persona//Weekly Calendar//ZH', 'CALSCALE:GREGORIAN'];
   for (const { entry, uid, location } of rows) {
     const { start, end } = interval(entry);
+    // Keep previously imported events identifiable across the product rename.
     lines.push('BEGIN:VEVENT', `UID:${encodeURIComponent(uid)}@xike.local`, `DTSTAMP:${timestamp(now)}`,
       `DTSTART:${timestamp(start)}`, `DTEND:${timestamp(end)}`, `SUMMARY:${text(entry.title)}`);
     if (location) lines.push(`LOCATION:${text(location)}`);

@@ -13,7 +13,7 @@ function formatDiagnosticSummary(snapshot, input) {
   const s = snapshot ?? {}, build = s.build ?? {}, runtime = s.runtime ?? {}, data = s.data ?? {};
   const restart = s.restart ?? {}, renderer = input?.renderer ?? {}, hmr = input?.hmr ?? {};
   const rows = [
-    '# Personal OS — Developer Diagnostic Summary', '', 'Schema: 1',
+    '# persona — Developer Diagnostic Summary', '', 'Schema: 1',
     `Captured at (UTC): ${timestamp(s.capturedAt)}`, '', '## Build',
     `Mode: ${oneOf(build.mode, ['dev', 'prod'])}`,
     `Renderer version: ${version(renderer.version)}`,
@@ -62,7 +62,7 @@ function createDiagnosticExporter({ getSnapshot, showSaveDialog, writeFile, run,
     try {
       return await run(async () => {
         const report = formatDiagnosticSummary(getSnapshot(), input);
-        const result = await showSaveDialog(owner, { title: '导出诊断摘要', defaultPath: 'Personal-OS-diagnostics.md',
+        const result = await showSaveDialog(owner, { title: '导出诊断摘要', defaultPath: 'persona-diagnostics.md',
           filters: [{ name: 'Markdown 诊断摘要', extensions: ['md'] }], properties: ['showOverwriteConfirmation'] });
         if (result.canceled || !result.filePath) return { status: 'cancelled' };
         await writeFile(result.filePath, report, 'utf8');

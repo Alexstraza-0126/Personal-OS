@@ -78,9 +78,9 @@ void test('schedule export retains previous bytes after disk, readback and publi
 
 void test('same-second backups never replace each other or an earlier backup', async t => {
   const h = await launch(t);
-  const dir = path.join(h.root, '汐刻备份');
+  const dir = path.join(h.root, 'persona 备份');
   await fs.mkdir(dir);
-  const old = path.join(dir, '汐刻备份-2026-12-30-02-03-04.json');
+  const old = path.join(dir, 'persona-备份-2026-12-30-02-03-04.json');
   const bytes = Buffer.from(JSON.stringify(data));
   await fs.writeFile(old, bytes);
   const backup = events => h.call('qishi:data:backup', { ...data, events });

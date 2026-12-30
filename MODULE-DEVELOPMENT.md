@@ -1,4 +1,4 @@
-# Personal OS 协作开发
+# persona 协作开发
 
 支持 Node.js `>=24.21.0 <25`，推荐与 Windows CI 一致的 Node.js 24.21.0 和 pnpm 12.11.2。预览前运行 `node --version` 和 `pnpm --version` 核对版本。如需安装 pnpm，运行 `npm install --global pnpm@12.11.2`。
 

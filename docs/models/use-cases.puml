@@ -1,10 +1,10 @@
 @startuml
-title 汐刻 · 用户目标和外部协作者
+title persona · 用户目标和外部协作者
 left to right direction
 skinparam packageStyle rectangle
 actor "使用者" as User
 actor "开发者" as Dev
-rectangle "Personal OS" {
+rectangle "persona" {
   usecase "导入课程与调整日程" as Calendar
   usecase "记录任务与跟踪截止" as Task
   usecase "启动专注并查看复盘" as Focus

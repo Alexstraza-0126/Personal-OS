@@ -10,11 +10,11 @@ Knowledge 与集成负责人复核托管文件发布、断电、移除分类和�
 
 ## 模块内任务
 
-Assistant 梳理草案回调。Knowledge 复核异常暂存提示。Dashboard 扩展合成卡片场景。Character 负责人确认素材共享许可。
+Assistant 梳理草案回调。Knowledge 复核异常暂存提示。Dashboard 扩展合成卡片场景。Character 负责人在引入新素材时核对共享许可。
 
-## 素材许可待确认
+## 素材与图标
 
-下列文件仅在本地保留。远程共享前逐项核对权属、授权范围及来源元数据。第三方运行资源另按锁文件中各包的许可证审查。
+persona 图标以 `desktop/icon.svg` 为源文件，生成方式见 [README](README.md)。角色素材沿用原文件与共享范围。第三方运行资源另按锁文件中各包的许可证审查。
 
 - `desktop/icon.png`
 - `desktop/icon.svg`

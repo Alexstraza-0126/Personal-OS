@@ -532,7 +532,7 @@ handleApplicationIpc('qishi:calendar:save-week', async (event, startDate, conten
     throw new Error('日历内容无效或过大');
   }
   const choice = await dialog.showSaveDialog(owner, {
-    title: '保存本周日历', defaultPath: path.join(app.getPath('documents'), `汐刻周日历-${startDate}.ics`),
+    title: '保存本周日历', defaultPath: path.join(app.getPath('documents'), `persona-周日历-${startDate}.ics`),
     filters: [{ name: 'iCalendar', extensions: ['ics'] }],
   });
   if (choice.canceled || !choice.filePath) return false;
@@ -708,7 +708,7 @@ function shanghaiDisplayTime(now = new Date()) {
 handleApplicationIpc('qishi:personal:backup', async () => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  const result = await dialog.showSaveDialog({ title: '备份 Personal OS 数据库', defaultPath: path.join(app.getPath('documents'), `汐刻-Personal-OS-${shanghaiDisplayTime().slice(0, 10)}.sqlite`), filters: [{ name: 'SQLite 数据库', extensions: ['sqlite'] }] });
+  const result = await dialog.showSaveDialog({ title: '备份 persona 数据库', defaultPath: path.join(app.getPath('documents'), `persona-数据库-${shanghaiDisplayTime().slice(0, 10)}.sqlite`), filters: [{ name: 'SQLite 数据库', extensions: ['sqlite'] }] });
   if (result.canceled || !result.filePath) return { ok: false, canceled: true };
   await personalStore.backupTo(result.filePath);
   return { ok: true, path: result.filePath };
@@ -833,7 +833,7 @@ handleApplicationIpc('qishi:ai-test', async (_event, input) => {
 });
 
 function validateBackup(input) {
-  if (!input || input.schema !== 'qishi.schedule' || !Array.isArray(input.events) || !Array.isArray(input.courses) || !Array.isArray(input.milestones) || !Array.isArray(input.picker)) throw new Error('不是有效的汐刻日程文件');
+  if (!input || input.schema !== 'qishi.schedule' || !Array.isArray(input.events) || !Array.isArray(input.courses) || !Array.isArray(input.milestones) || !Array.isArray(input.picker)) throw new Error('不是有效的 persona 日程文件');
   const serialized = JSON.stringify(input, null, 2);
   if (serialized.length > 2_000_000) throw new Error('日程文件过大');
   return serialized;
@@ -875,14 +875,14 @@ require('../modules/knowledge/main.cjs').registerManagedMaterials({
 
 handleApplicationIpc('qishi:data:export', async (_event, data) => {
   const serialized = validateBackup(data);
-  const result = await dialog.showSaveDialog({ title: '导出汐刻日程', defaultPath: path.join(app.getPath('documents'), `汐刻日程-${shanghaiDisplayTime().slice(0, 10)}.json`), filters: [{ name: '汐刻日程 JSON', extensions: ['json'] }] });
+  const result = await dialog.showSaveDialog({ title: '导出 persona 日程', defaultPath: path.join(app.getPath('documents'), `persona-日程-${shanghaiDisplayTime().slice(0, 10)}.json`), filters: [{ name: 'persona 日程 JSON', extensions: ['json'] }] });
   if (result.canceled || !result.filePath) return { ok: false, canceled: true };
   await writeExportFile(fs, result.filePath, serialized);
   return { ok: true, path: result.filePath };
 });
 
 handleApplicationIpc('qishi:data:import', async () => {
-  const result = await chooseLocalFiles({ title: '导入汐刻日程', properties: ['openFile'], filters: [{ name: '汐刻日程 JSON', extensions: ['json'] }] });
+  const result = await chooseLocalFiles({ title: '导入 persona 日程', properties: ['openFile'], filters: [{ name: 'persona 日程 JSON', extensions: ['json'] }] });
   if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
   const raw = await fs.readFile(result.filePaths[0], 'utf8');
   if (raw.length > 2_000_000) throw new Error('日程文件过大');
@@ -893,17 +893,17 @@ handleApplicationIpc('qishi:data:import', async () => {
 
 handleApplicationIpc('qishi:data:backup', async (_event, data) => {
   const serialized = validateBackup(data);
-  const backupDirectory = path.join(app.getPath('documents'), '汐刻备份');
+  const backupDirectory = path.join(app.getPath('documents'), 'persona 备份');
   await fs.mkdir(backupDirectory, { recursive: true });
   const stamp = shanghaiDisplayTime().replace(/[:T]/g, '-');
-  const target = path.join(backupDirectory, `汐刻备份-${stamp}.json`);
+  const target = path.join(backupDirectory, `persona-备份-${stamp}.json`);
   const published = await writeExportFile(fs, target, serialized, { unique: true });
   return { ok: true, path: published };
 });
 
 handleApplicationIpc('qishi:notify', (_event, title, body) => {
   if (!Notification.isSupported()) return { ok: false };
-  const safeTitle = typeof title === 'string' ? title.slice(0, 80) : '汐刻提醒';
+  const safeTitle = typeof title === 'string' ? title.slice(0, 80) : 'persona 提醒';
   const safeBody = typeof body === 'string' ? body.slice(0, 240) : '';
   new Notification({ title: safeTitle, body: safeBody, icon: path.join(__dirname, 'icon.png') }).show();
   return { ok: true };
@@ -923,6 +923,7 @@ function createWindow() {
   const developerUrl = developerRendererUrl();
   const rendererDirectory = path.join(__dirname, '..', 'desktop-dist');
   const window = new BrowserWindow({
+    title: 'persona',
     width: 1440,
     height: 920,
     minWidth: 1060,

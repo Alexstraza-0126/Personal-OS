@@ -139,7 +139,7 @@ test('new messages store real timestamps; legacy messages remain explicitly unda
 });
 
 test('chat timestamps survive SQLite reopen without migrating old records', async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xike-clock-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-clock-'));
   const filename = path.join(root, 'fixture.sqlite'); let store;
   t.after(() => { store?.close(); assert(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep)); fs.rmSync(root, { recursive: true, force: true }); });
   store = await new PersonalOsStore(filename).open(path.join(root, 'legacy.json'), { courses: [], tasks: [], events: [], chatHistory: [] });

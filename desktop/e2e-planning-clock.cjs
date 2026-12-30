@@ -10,7 +10,7 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
 
 (async () => {
   const output = path.resolve(__dirname, '../work/planning-clock'); await fs.mkdir(output, { recursive: true });
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-clock-ui-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-clock-ui-'));
   const stores = [], handlers = new Map(), errors = [], counts = {};
   let responseDate = '2026-10-02', lastMessages, browser;
   class TrackedStore extends PersonalOsStore { constructor(...args) { super(...args); stores.push(this); } }

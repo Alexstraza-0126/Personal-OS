@@ -1,16 +1,21 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { BrowserContent } from './browser-content';
 import { ThemeBootstrap } from '@/lib/theme/ThemeBootstrap';
 
 export const metadata: Metadata = {
-  title: '汐刻 · 个人时间与专注',
-  description: '为大学生活设计的 AI 日程与随机决策工具',
+  title: 'persona · 个人时间与专注',
+  description: '用 persona 安排课程与任务，记录专注时间，整理学习资料。',
+  icons: { icon: '/favicon.svg' },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="zh-CN">
-      <body><ThemeBootstrap />{children}</body>
+      <body>
+        <ThemeBootstrap />
+        <BrowserContent>{children}</BrowserContent>
+      </body>
     </html>
   );
 }

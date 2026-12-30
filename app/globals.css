@@ -50,9 +50,9 @@ button { font: inherit; }
 
 .app-shell { min-height: 100vh; display: flex; background: var(--color-bg); overflow: hidden; }
 .sidebar { width: 92px; flex: 0 0 92px; min-height: 100vh; background: var(--color-sidebar-bg); color: var(--color-sidebar-text); display: flex; flex-direction: column; align-items: center; padding: 22px 12px 18px; position: relative; z-index: 4; }
-.brand { display: flex; flex-direction: column; align-items: center; gap: 7px; color: var(--color-sidebar-text); font-weight: 750; letter-spacing: .16em; font-size: 14px; }
-.brand-mark { width: 36px; height: 36px; border-radius: 12px 12px 12px 4px; background: var(--color-accent); display: grid; place-items: center; transform: rotate(-3deg); }
-.brand-mark span { width: 14px; height: 14px; border-radius: 50% 50% 50% 18%; background: var(--color-primary); box-shadow: 7px -5px 0 -2px var(--color-shadow); }
+.brand { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--color-sidebar-text); }
+.brand-mark { flex: 0 0 34px; height: 34px; background: url("../desktop/icon.svg") center / contain no-repeat; }
+.brand-name { font: 700 21px/1.2 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.045em; }
 .primary-nav { display: flex; flex-direction: column; width: 100%; gap: 8px; margin-top: 45px; }
 .nav-item { width: 100%; height: 58px; border: 0; background: transparent; color: var(--color-sidebar-muted); border-radius: 16px; display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; cursor: pointer; transition: .22s ease; font-size: 11px; }
 .nav-item:hover { color: var(--color-sidebar-text); background: var(--color-sidebar-hover); transform: translateY(-1px); }
@@ -427,12 +427,10 @@ button { font: inherit; }
   .ai-dialog { height: calc(100vh - 20px); }
 }
 
-/* 汐刻：清透潮汐主题与专注首页 */
+/* persona：清透潮汐主题与专注首页 */
 html, body { background: radial-gradient(circle at 18% 0%, var(--color-bg) 0, transparent 34%), linear-gradient(135deg,var(--color-bg) 0%,var(--color-bg) 50%,var(--color-bg) 100%); }
 .app-shell { background: transparent; }
 .sidebar { background: linear-gradient(180deg,var(--color-sidebar-bg) 0%,var(--color-sidebar-bg) 54%,var(--color-sidebar-bg) 100%); box-shadow: 12px 0 36px color-mix(in srgb, var(--color-shadow) 13%, transparent); }
-.brand-mark { background: linear-gradient(145deg,var(--color-accent),var(--color-accent)); box-shadow: 0 10px 22px color-mix(in srgb, var(--color-shadow) 24%, transparent); }
-.brand-mark span { background: var(--color-primary); box-shadow: 7px -5px 0 -2px var(--color-shadow); }
 .nav-item { color: var(--color-sidebar-muted); font-size: 12px; }
 .nav-item:hover { background: var(--color-sidebar-hover); }
 .nav-item.active { background: var(--color-sidebar-active); box-shadow: inset 3px 0 var(--color-primary); }
@@ -587,9 +585,6 @@ button:active:not(:disabled) { transform: scale(.965); transition-duration: .12s
 /* 1.4：深海石板蓝、分组导航与课程资料库 */
 html, body { background: radial-gradient(circle at 72% -10%,var(--color-bg) 0,transparent 38%), linear-gradient(145deg,var(--color-bg) 0%,var(--color-bg) 48%,var(--color-bg) 100%); }
 .sidebar { width: 154px; flex-basis: 154px; align-items: stretch; padding: 22px 13px 16px; background: linear-gradient(180deg,var(--color-sidebar-bg) 0%,var(--color-sidebar-bg) 58%,var(--color-sidebar-bg) 100%); box-shadow: 12px 0 32px color-mix(in srgb, var(--color-shadow) 16%, transparent); }
-.brand { flex-direction: row; justify-content: center; gap: 10px; letter-spacing: .12em; }
-.brand-mark { width: 34px; height: 34px; flex: 0 0 34px; background: linear-gradient(145deg,var(--color-accent),var(--color-accent)); }
-.brand-mark span { background: var(--color-primary); box-shadow: 7px -5px 0 -2px var(--color-shadow); }
 .primary-nav { margin-top: 28px; gap: 18px; }
 .nav-group { display: flex; flex-direction: column; gap: 7px; }
 .nav-group > small { padding-left: 6px; color: var(--color-sidebar-muted); font-size: 11px; font-weight: 700; letter-spacing: .14em; }
@@ -1000,7 +995,7 @@ button svg { flex-shrink: 0; }
 .quick-parse-row { display: flex; gap: 10px; align-items: flex-end; }
 .quick-parse-row label { flex: 1; min-width: 0; }
 .quick-parse-hint { display: block; margin-top: 6px; color: var(--color-text); font-size: 13px; line-height: 1.5; }
-/* Personal OS daily review */
+/* persona daily review */
 .daily-review-panel { padding: 28px; display: grid; gap: 22px; color: var(--foreground, var(--color-text)); }
 .daily-review-heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
 .daily-review-heading h2 { font-size: 28px; font-weight: 700; margin: 4px 0 8px; }

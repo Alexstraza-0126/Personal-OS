@@ -226,7 +226,7 @@ test('adapters do not mutate input, expose private fields or return mutable alia
 });
 
 test('real SQLite readState/listModels snapshots adapt without changing records, proposals or revisions', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xike-agent-context-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-agent-context-'));
   let store;
   try {
     const legacyFile = path.join(root, 'legacy.json');

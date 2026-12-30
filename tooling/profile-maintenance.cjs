@@ -122,7 +122,7 @@ async function backupProfile(profile, destination) {
   await regular(profile, 'directory');
   await regular(path.dirname(destination), 'directory');
   if (inside(profile, destination) || !await absent(destination)) throw new Error('备份目标必须是档案外的新目录');
-  const staging = await fs.mkdtemp(path.join(path.dirname(destination), '.xike-backup-'));
+  const staging = await fs.mkdtemp(path.join(path.dirname(destination), '.persona-backup-'));
   const locks = [];
   const sources = [];
   try {
@@ -204,7 +204,7 @@ async function restoreProfile(source, destination, { replace = false, publish = 
   if (existing && !replace) throw new Error('恢复目标已存在');
   if (existing) await regular(destination, 'directory');
   const manifest = await checkBundle(source);
-  const staging = await fs.mkdtemp(path.join(parent, '.xike-restore-'));
+  const staging = await fs.mkdtemp(path.join(parent, '.persona-restore-'));
   const previous = path.join(parent, path.basename(staging) + '-previous');
   for (const name of databases) {
     const target = path.join(staging, name);

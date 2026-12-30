@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
 (async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-health-store-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-health-store-'));
   const target = path.join(root, 'qishi-state.json');
   const old = { events: [{ id: 'old-event', title: '历史', date: '2026-09-24', startTime: '09:00', endTime: '10:00', week: 4, day: 4, row: 1 }], meals: [{ id: 'old-meal', calories: 400 }], workouts: [{ id: 'old-workout', exercises: 'legacy', completed: false }], ai: { encryptedKey: 'preserved-not-a-real-key' } };
   await fs.writeFile(target, JSON.stringify(old));
@@ -24,7 +24,7 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
   assert.equal(saved.ai.encryptedKey, old.ai.encryptedKey);
   assert.deepEqual(JSON.parse(await fs.readFile(`${target}.pre-personal-os.bak`, 'utf8')), old);
   assert.equal((await handlers.get('qishi:state:load')()).bodyProfile.weight, '65');
-  if (!path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) || !path.basename(root).startsWith('xike-health-store-')) throw new Error('Unsafe test cleanup');
+  if (!path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep) || !path.basename(root).startsWith('persona-health-store-')) throw new Error('Unsafe test cleanup');
   for (const store of stores) store.close();
   await fs.rm(root, { recursive: true, force: true });
   console.log('PASS: legacy data preservation, additive health persistence, profile storage and pre-upgrade backup');

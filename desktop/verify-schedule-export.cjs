@@ -16,7 +16,7 @@ for (const [mode, port] of [['导出兼容日程', 'exportData'], ['兼容格式
     };
     const save = require('node:vm').runInNewContext(ts.transpile(fn, { target: ts.ScriptTarget.ES2022 }) + '\nsaveScheduleFile', scope);
     await save(mode);
-    assert.deepEqual(files, ['汐刻日程-2027-01-01.json']);
+    assert.deepEqual(files, ['persona-日程-2027-01-01.json']);
     assert.deepEqual(notices, ['已发起下载，请核对浏览器下载记录']);
     scope.downloadBackup = () => { throw new Error('无法下载'); };
     await save(mode);

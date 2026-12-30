@@ -130,7 +130,7 @@ async function verify() {
         await stage.locator('.character-ambient').waitFor({ state: 'detached' });
         await ambient.click();
         await stage.locator('.character-ambient').waitFor();
-        const pane = page.getByRole('button', { name: '和汐刻互动' });
+        const pane = page.getByRole('button', { name: '和 persona 互动' });
         await pane.hover();
         await page.waitForFunction(() => document.querySelector('.character-motion-stage')?.getAttribute('data-attention-level') === '1');
         await pane.click();

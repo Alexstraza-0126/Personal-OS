@@ -91,7 +91,7 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     if (typeof storedPath !== 'string' || !storedPath) throw new Error('资料路径无效');
     const root = path.resolve(materialsRoot());
     const target = path.resolve(storedPath);
-    if (target === root || !relativeWithin(root, target)) throw new Error('只能访问汐刻课程资料库中的文件');
+    if (target === root || !relativeWithin(root, target)) throw new Error('只能访问 persona 课程资料库中的文件');
     return target;
   }
   

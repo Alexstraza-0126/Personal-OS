@@ -471,7 +471,7 @@ test('H: read-only intent, invented save claims and independent model actions ca
 });
 
 test('H: real Store remains unchanged through multi-turn generation and cancellation; only successful apply writes', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xike-continuity-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'persona-continuity-'));
   const store = new PersonalOsStore(path.join(root, 'fixture.sqlite'));
   try {
     const legacy = path.join(root, 'seed.json');

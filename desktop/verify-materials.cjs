@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
 
 (async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-library-check-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-library-check-'));
   const handlers = new Map();
   const stores = [];
   class TrackedStore extends PersonalOsStore { constructor(...args) { super(...args); stores.push(this); } }

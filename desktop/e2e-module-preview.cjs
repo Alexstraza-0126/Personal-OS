@@ -36,7 +36,7 @@ async function verify() {
     let ready = false;
     for (let attempt = 0; attempt < 60 && server.exitCode === null; attempt++) {
       const response = await fetch(previewUrl, { signal: AbortSignal.timeout(500) }).catch(() => null);
-      if (response?.ok && (await response.text()).includes('重要日模块预览')) {
+      if (response?.ok && (await response.text()).includes('<title>persona · 模块预览</title>')) {
         ready = true;
         break;
       }
@@ -134,7 +134,7 @@ async function verify() {
     assert.equal(await stage.getAttribute('data-motion-preset'), 'thinking');
     await page.getByLabel('模拟缺少思考素材').uncheck();
     await page.getByLabel('模拟角色模块加载失败').check();
-    await page.getByText('汐刻角色 · 暂时无法加载').waitFor();
+    await page.getByText('persona 角色 · 暂时无法加载').waitFor();
     await page.getByLabel('模拟角色模块加载失败').uncheck();
     await stage.waitFor();
     await press('模拟完整对话');

@@ -8,7 +8,7 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
 const { courseOccurrences, effectiveCourses, dailySegments, validateEventWrites, normalizedBlock } = require('./calendar-domain.mjs');
 
 (async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'xike-plan-experience-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'persona-plan-experience-'));
   const legacyPath = path.join(root, 'legacy.json');
   const dbPath = path.join(root, 'calendar.sqlite');
   const now = new Date('2026-09-28T08:01:33Z');

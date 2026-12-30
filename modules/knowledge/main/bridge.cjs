@@ -116,7 +116,7 @@ function registerKnowledgeBridge({
     whenIdle: () => manager?.whenIdle() ?? Promise.resolve(),
     registeredRoots: async () => manager || existsSync(path.join(app.getPath('userData'), 'qishi-knowledge.sqlite'))
       ? (await getManager().listFolders()).map(folder => folder.path) : [],
-    // Only the Knowledge DB is closed here; the existing Personal OS lifecycle remains independent.
+    // Only the Knowledge DB is closed here; the existing persona lifecycle remains independent.
     close: () => closing ??= manager?.close() ?? Promise.resolve(),
     isInitialized: () => Boolean(manager),
   };
