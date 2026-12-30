@@ -104,14 +104,45 @@ export function parseTrainingLog(
     };
   });
 }
+function collectLogSets(records: ReturnType<typeof parseTrainingLog>) {
+  const actions = new Map<string, (typeof records)[number]>();
+  for (const record of records) {
+    const key = exerciseKey(record.exercise);
+    const prior = actions.get(key);
+    const sets = [...(prior?.sets ?? []), ...record.sets];
+    if (sets.length > HEALTH_RULES.training.maxSets) throw new Error('同名动作组数过多，请拆行核对，原文已保留');
+    actions.set(key, { exercise: prior?.exercise ?? record.exercise, sets });
+  }
+  return [...actions.values()];
+}
+
 export function localTrainingLog(raw: string) {
+  const segments = raw.trim().replace(/^今天\s*[，,]\s*/, '').split(/[，,；;。\n、]+(?=\s*[^\d，,；;。\n、]+?\s*\d+(?:\.\d+)?\s*(?:kg|公斤|千克))/i);
+  if (segments.length > HEALTH_RULES.training.maxExercises) throw new Error('动作数量过多，请拆行核对');
+  try {
+    return collectLogSets(segments.flatMap(parseSingleExercise));
+  } catch (error) {
+    if (segments.length > 1) throw new Error('多个动作的数据不完整，请拆行核对，原文已保留');
+    throw error;
+  }
+}
+
+function parseSingleExercise(raw: string) {
+  const weights = raw.match(/\d+(?:\.\d+)?\s*(?:kg|公斤|千克)/gi);
+  if (weights?.length !== 1) throw new Error('请每次填写一个动作及其重量，拆行核对，原文已保留');
   const match = raw.match(
-    /(?:今天)?\s*([^\d，,。]+?)\s*(\d+(?:\.\d+)?)\s*(?:kg|公斤|千克)/i,
+    /^\s*(?:今天)?\s*([^\d，,。;；\n、]+?)\s*(\d+(?:\.\d+)?)\s*(?:kg|公斤|千克)/i,
   );
   if (!match) throw new Error('请手动填写动作和每组数据，原文已保留');
-  const repeated = raw.match(/(\d+)\s*[×x*]\s*(\d+)/i);
-  const listed = raw.match(/\d+(?:\s*[、,，/]\s*\d+)+/);
-  const count = raw.match(/([一二三四五六七八1-8])\s*组/);
+  // A second named activity without a mass must never supply sets or RPE.
+  // Inspect and consume the same measurements, including those inside parentheses.
+  const measurements = raw.slice(match[0].length).replace(/[（()）]/g, ' ');
+  const details = measurements.replace(/最后(?:一?组)?|末组|[一二三四五六七八]组|都完成了|大概|每组|次数|完成|共|做了|次|组/gi, ' ');
+  const otherMovement = /[\p{Script=Han}a-z]\s*[，,、:：]?\s*(?=\d+\s*(?:[×x*]|[、,，/]\s*\d)|RPE\s*\d)/iu;
+  if (otherMovement.test(details)) throw new Error('请将多个动作拆行核对，原文已保留');
+  const repeated = measurements.match(/(\d+)\s*[×x*]\s*(\d+)/i);
+  const listed = measurements.match(/\d+(?:\s*[、,，/]\s*\d+)+/);
+  const count = measurements.match(/([一二三四五六七八1-8])\s*组/);
   if (
     repeated &&
     (Number(repeated[1]) < 1 ||
@@ -132,7 +163,7 @@ export function localTrainingLog(raw: string) {
           : Number(count[1])))
   )
     throw new Error('次数不完整，请手动填写，原文已保留');
-  const rpe = raw.match(/RPE\s*(\d+(?:\.\d+)?)/i);
+  const rpe = measurements.match(/RPE\s*(\d+(?:\.\d+)?)/i);
   return parseTrainingLog(
     JSON.stringify({
       exercise: match[1].trim(),
@@ -468,11 +499,11 @@ export async function interpretTrainingLog(
   try {
     if (!request) throw new Error('未启用AI');
     return {
-      entries: parseTrainingLog(
+      entries: collectLogSets(parseTrainingLog(
         await request(
           `将以下训练记录转换成JSON，保留中文动作名称，不补造未提供的组数、重量、次数或RPE。schema: {"exercises":[{"exercise":"卧推","sets":[{"weight":60,"reps":8,"rpe":9}]}]}。只输出JSON。记录：${raw.slice(0, 3000)}`,
         ),
-      ),
+      )),
       source: 'AI',
     };
   } catch {
