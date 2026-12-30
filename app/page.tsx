@@ -8,7 +8,7 @@ import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
 import { resolveSearchShortcutAction } from './shortcut-guard';
 import { registeredPlanningFacts } from '@/application/module-registry';
-import { sendAssistantTurn } from '@/modules/assistant';
+import { sendAssistantTurn, type TurnPorts } from '@/modules/assistant';
 import { ButlerPanel, useButler, handleComposerKey, ChatLog, KnowledgeControls, KnowledgeQuestion, AnswerSources, type KnowledgeSession } from '@/modules/assistant/renderer';
 import { createAgentModel } from '@/shared/ai-provider/agent-model';
 import { AiEmptyState } from '@/components/ai/AiEmptyState';
@@ -182,13 +182,13 @@ declare global {
       previewCourseMetadata: (rules: CourseMetadataRules) => Promise<CourseMetadataResult<CourseMetadataPreview>>;
       updateCourseMetadata: (request: CourseMetadataPreview) => Promise<CourseMetadataResult<{ courses: Course[]; calendarRevision: number }>>;
       createPlanProposal: (actions: AiScheduleAction[], taskId?: string | null, expectedRevision?: number, basis?: AgentProposalBasis, newTask?:TaskDraft|null) => Promise<PlanProposalRecord>;
-      listPlanProposals: () => Promise<PlanProposalRecord[]>;
+      listPlanProposals: () => Promise<Array<PlanProposalRecord & { memoryReplanRequired?: boolean }>>;
       updatePlanProposal: (id: string, actions: AiScheduleAction[]) => Promise<PlanProposalRecord>;
       rejectPlanProposal: (id: string) => Promise<{ ok: boolean }>;
       previewPlanProposal: (id: string, indices?: number[]) => Promise<ProposalOverlapPreview>;
       applyPlanProposal: (id: string, indices?: number[], basis?: AgentProposalBasis, overlapConfirmation?: ProposalOverlapConfirmation) => Promise<{ workouts?: WorkoutPlan[]; workoutVersion?: string; changes: CustomEvent[]; events: CustomEvent[]; tasks:StudyTask[]; annotations: HolidayAnnotation[]; remainingActions: PlanAction[]; revision: number }>;
       recordActivity: (command: { type: 'start' | 'pause' | 'resume' | 'finish' | 'cancel'; id?: string; sessionId?: string; taskId?: string; blockId?: string; source?: string }) => Promise<{ id: string; status: string; activeSeconds?: number }>;
-      previewDailyReview: (date: string) => Promise<DailyReviewFacts>;
+      previewDailyReview: (date: string) => Promise<DailyReviewFacts & { hasFocusRecord?: boolean }>;
       captureDailyPlan: (date: string) => Promise<{ date: string; capturedAt: string }>;
       generateDailyReview: (date: string, narrative?: string, expectedFacts?: DailyReviewFacts) => Promise<DailyReviewRecord>;
       listDailyReviews: () => Promise<DailyReviewRecord[]>;
@@ -259,6 +259,26 @@ export default function Home() {
   const [hydrated, setHydrated] = useState(false);
   const [view, setView] = useState<ViewMode>('day');
   const standalonePage = standaloneEntries.flatMap(entry => entry.pages).find(page => page.route === view);
+  const [characterCollapsed, setCharacterCollapsed] = useState(false);
+  const conversationPane = useRef<HTMLDivElement>(null);
+  const readingAnchor = useRef<{ node: Element; offset: number } | null>(null);
+  function toggleCharacterPane() {
+    const log = conversationPane.current?.querySelector('.chat-log');
+    if (log && log.scrollHeight - log.scrollTop - log.clientHeight > 48) {
+      const top = log.getBoundingClientRect().top;
+      const node = Array.from(log.children).find(item => item.getBoundingClientRect().bottom > top);
+      if (node) readingAnchor.current = { node, offset: node.getBoundingClientRect().top - top };
+    }
+    setCharacterCollapsed(value => !value);
+  }
+  useLayoutEffect(() => {
+    const anchor = readingAnchor.current;
+    readingAnchor.current = null;
+    const log = conversationPane.current?.querySelector('.chat-log');
+    if (log && anchor && log.contains(anchor.node)) {
+      log.scrollTop += anchor.node.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+    }
+  }, [characterCollapsed]);
   const { source: characterSource, reaction: characterReaction } = useCharacter(hydrated, view === 'ai');
   const characterDisplay = useCharacterDisplay();
   const materialImportLock = useRef(false);
@@ -277,6 +297,7 @@ export default function Home() {
   const [eventLibrary, setEventLibrary] = useState(() => localStorage.getItem('qishi-last-library') || '');
   const [taskDraftDirty,setTaskDraftDirty]=useState(false);
   const [taskBoardFilter,setTaskBoardFilter]=useState<TaskBoardFilter>('unfinished');
+  const calendarPage = useRef<NonNullable<TurnPorts['calendarPage']>['current']>(undefined);
   const planningDialogue = useRef<PlanningDialogue | null>(null);
   const capturedTaskId = useRef<string | null>(null);
   const taskReferenceUnclear = useRef(false);
@@ -360,6 +381,18 @@ export default function Home() {
   const [importBusy, setImportBusy] = useState(false);
   const backupImportLock = useRef(false);
   const [choosingBackup, setChoosingBackup] = useState(false);
+  const canLeaveDialog = () => {
+    if (modal === 'data' && (choosingBackup || importBusy)) return false;
+    if (modal === 'course-metadata' && courseMetadataLock.current) return false;
+    if (modal === 'course-import' && courseImportLock.current) return false;
+    if (modal !== 'todos' || !taskDraftDirty) return true;
+    if (!window.confirm('任务尚未保存。确定放弃修改并离开？取消可继续编辑。')) return false;
+    setTaskDraftDirty(false);
+    return true;
+  };
+  const openTodayAgenda = () => {
+    if (canLeaveDialog()) setModal('tasks');
+  };
   const [openAtLogin, setOpenAtLogin] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [isDesktop, setIsDesktop] = useState(false);
@@ -565,6 +598,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           if (nativeTools) {
             const ownership = await nativeTools.read();
             if (!(ownership.ownedKeys.includes('milestones') && ownership.ownedKeys.includes('picker')) || ownership.generation !== state.profileGeneration) throw new Error('工具写入方不一致');
+            calendarPage.current = undefined;
             profileGeneration.current = ownership.generation;
           }
           if (!active) return;
@@ -592,6 +626,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           const pendingPlans = await window.qishiDesktop.listPlanProposals();
           if (active && pendingPlans[0]?.actions.length) {
             setBatchActions(pendingPlans[0].actions);
+            if (pendingPlans[0].memoryReplanRequired) setProposalError('偏好草案依据已变化或无法核验，请放弃该草案后重新规划。');
             setPendingProposalId(pendingPlans[0].id);
             setAiSchedulingTaskId(pendingPlans[0].taskId);
             setProposalTaskDraft(pendingPlans[0].newTask??null);
@@ -715,6 +750,87 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       if (generation === saveGeneration.current) setSaveError('自动保存失败，当前修改尚未保存。请导出备份并检查磁盘空间：' + (error instanceof Error ? error.message : '存储不可用'));
     });
   }, [hydrated, importBusy, courseEntries, courseMaterials, materialCollections, meals, nutritionGoals, customEvents, reviews, studyTasks, linkedWorkouts, healthData, bodyProfile, chatMessages, annotations, saveRetry]);
+
+  const acceptWindowFacts = useEffectEvent((state: Awaited<ReturnType<NonNullable<Window['qishiDesktop']>['loadState']>>) => {
+    const revision = state.calendarRevision;
+    if (!state.profileGeneration || state.profileGeneration !== profileGeneration.current ||
+        revision === undefined || !Number.isSafeInteger(revision) || revision < calendarRevision.current ||
+        unresolvedAgenda.current || backupImportLock.current || importBusy || saveError) return;
+
+    const changed = revision !== calendarRevision.current;
+    const updatedReviews = JSON.stringify(state.reviews ?? []) !== JSON.stringify(reviews);
+    // Pure task commits use a task snapshot as their basis and do not advance the calendar.
+    const incomingTasks = state.tasks;
+    const updatedTasks = Array.isArray(incomingTasks) && JSON.stringify(incomingTasks) !== JSON.stringify(studyTasks);
+    const changedHealth = state.baseWellness && Object.entries(state.baseWellness)
+      .some(([key, value]) => healthBasis.current[key] !== value);
+    const holdAgenda = view === 'health' || modal === 'add' || modal === 'custom' || modal === 'post-class' ||
+      modal === 'data' || taskCapture || pendingTaskAction;
+    if (holdAgenda && (changed || updatedReviews || updatedTasks)) {
+      showNotice('其他窗口已更新日程或任务，当前草稿已保留，请关闭编辑后核对。');
+    } else if (changed || updatedReviews) {
+      if (!Array.isArray(state.events) || !Array.isArray(state.tasks)) return;
+      calendarRevision.current = revision;
+      dataEpoch.current += 1;
+      setCustomEvents(migrateLegacyWorkoutEvents(state.events, state.workouts ?? []));
+      setStudyTasks(state.tasks);
+      setAnnotations(state.annotations ?? []);
+      setCourseEntries(state.courses ?? defaultCourses);
+      setReviews(state.reviews ?? []);
+    } else if (updatedTasks) {
+      dataEpoch.current += 1;
+      setStudyTasks(incomingTasks);
+    }
+    if (!holdAgenda && modal !== 'meals' && changedHealth && state.baseWellness) {
+      healthBasis.current = state.baseWellness;
+      setWorkouts(state.workouts ?? []);
+      setMeals(state.meals ?? []);
+      if (state.health) setHealthData(normalizeHealth(state.health));
+      if (state.bodyProfile) setBodyProfile(state.bodyProfile);
+      if (state.nutritionGoals) setNutritionGoals(state.nutritionGoals);
+    }
+    if (!chatBusy && state.baseChat && state.baseChat !== savedChat.current.basis && state.chatHistory &&
+        JSON.stringify(chatMessages.slice(-1000)) === savedChat.current.content) {
+      savedChat.current = { basis: state.baseChat, content: JSON.stringify(state.chatHistory) };
+      setChatMessages(state.chatHistory);
+    }
+  });
+
+  useEffect(() => {
+    const desktop = window.qishiDesktop;
+    if (!hydrated || !desktop?.agenda?.subscribe || importBusy || proposalBusy || chatBusy) return;
+    let serial = 0, disposed = false;
+    let retry: number | undefined;
+    const refresh = () => {
+      if (disposed || document.hidden) return;
+      const request = ++serial;
+      const queue = saveQueue.current;
+      void queue.catch(() => {}).then(async () => {
+        if (disposed || request !== serial) return;
+        const state = await desktop.loadState();
+        if (disposed || request !== serial) return;
+        if (queue !== saveQueue.current || completionSaveLock.current || courseMetadataLock.current || courseImportLock.current) {
+          window.clearTimeout(retry);
+          retry = window.setTimeout(refresh, 150);
+          return;
+        }
+        acceptWindowFacts(state);
+      }).catch(() => {
+        if (!disposed && request === serial) showNotice('其他窗口的数据暂时无法读取，保留当前内容，重新激活后重试。');
+      });
+    };
+    const unsubscribe = desktop.agenda.subscribe(refresh);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
+    return () => {
+      disposed = true;
+      window.clearTimeout(retry);
+      unsubscribe();
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [hydrated, modal, view, importBusy, proposalBusy, chatBusy, Boolean(taskCapture), Boolean(pendingTaskAction)]);
 
   const persistCore = async (operation: AgendaOperation) => {
     const basis = { reconcileWorkouts: setWorkouts, baseWellness: { ...healthBasis.current }, acknowledgeWellness: (changes: Record<string,string>) => Object.assign(healthBasis.current, changes), generation: profileGeneration.current, revision: calendarRevision.current, tasks: studyTasks, reviews };
@@ -1173,6 +1289,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       if (patch.bodyProfile) setBodyProfile(patch.bodyProfile);
       if (patch.nutritionGoals) setNutritionGoals(patch.nutritionGoals);
     },
+    shareTraining: healthData.preferences.shareHealth,
     trainingContext: nutritionTrainingContext(linkedWorkouts, now), model: aiConfig.model, showNotice, createRecordId,
     openAiWithPrompt: prompt => openAiWithPrompt(prompt),
     request: aiReady ? async (prompt) => {
@@ -1536,8 +1653,11 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     if (butler.enabled && !preset && !edit) {
       if (!chatBusy && !proposalBusy && chatInput.trim()) {
         if (chatInput.trim().length > 6000) showNotice('请将单条消息控制在 6000 字以内。');
-        else if (butler.send(chatInput)) setChatInput('');
-        else showNotice('请稍后再发送，输入已保留。');
+        else if (butler.send(chatInput)) {
+          // Butler bypasses sendAssistantTurn, which normally invalidates an earlier day query.
+          calendarPage.current = undefined;
+          setChatInput('');
+        } else showNotice('请稍后再发送，输入已保留。');
       }
       return;
     }
@@ -1550,6 +1670,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       return;
     }
     return sendAssistantTurn({
+      calendarPage,
       knowledgeTurn: session && desktop?.knowledge ? {
         session: session.id, knowledge: desktop.knowledge, edit: edit && { ...edit, inline: true },
         readChatMessages: () => latestChatMessages.current,
@@ -1569,6 +1690,14 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
       showNotice,
       desktop: desktop && { getPlanningMemoryContext: desktop.getPlanningMemoryContext, rejectPlanProposal: desktop.rejectPlanProposal },
+      readFocusPreference: async () => {
+        const memory = await desktop?.memory?.getSnapshot().catch(() => null);
+        if (!memory?.ok || !memory.snapshot.enabled) return null;
+        const item = memory.snapshot.memories.find(record => record.enabled && record.key === 'preferred_focus_minutes');
+        const { generation, revision } = memory.snapshot;
+        return item?.category === 'task_preference' && generation
+          ? { minutes: item.value, basis: { generation, revision, preferenceId: item.id } } : null;
+      },
       readDetail: async () => {
         const memory = await desktop?.memory?.getSnapshot().catch(() => null);
         return readResponseDetail(memory?.ok ? memory.snapshot : null);
@@ -2018,11 +2147,15 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
             {view === 'health' && <HealthPanel key={healthWorkoutId || 'overview'} input={{ now, blocks: healthBlocks, workouts: linkedWorkouts, meals: meals.map(({ id, date, calories, protein, carbs, fat }) => ({ id, date, calories, protein, carbs, fat })), base: nutritionGoals, health: healthData, profile: { goal: bodyProfile.goal, eligible: bodyProfile.eligible, age: bodyProfile.age, activity: bodyProfile.activity } }} request={healthRequest} initialWorkoutId={healthWorkoutId} onSave={saveHealthWorkout} onRecordSave={saveActualWorkout} onRecordDelete={deleteActualWorkout} onHealth={updateHealthData} onMeal={openMealsForDate} />}
             {view === 'review' && <DailyReviewPanel today={todayIso} desktop={window.qishiDesktop} ai={aiReady ? aiConfig : undefined} />}
             {view === 'ai' && <section className="ai-page">
-              <header><span>{butler.enabled ? '管家可并行处理多项任务，关闭应用后仅保留聊天记录' : knowledgeSession ? '资料问答保存在本机，点击回答下方的引用可查看原文' : '对话保存在本机，请求包含相关事项名称和时段'}</span><CharacterDisplayOptions {...characterDisplay}><Button variant="outline" onClick={() => setModal('config')}><Settings />连接设置</Button></CharacterDisplayOptions></header>
-              <div className="ai-body">
+              <header><span>{butler.enabled ? '管家可并行处理多项任务，关闭应用后仅保留聊天记录' : knowledgeSession ? '资料问答保存在本机，点击回答下方的引用可查看原文' : '对话保存在本机，请求包含相关事项名称和时段'}</span>
+                <button type="button" aria-expanded={!characterCollapsed} onClick={toggleCharacterPane}>
+                  {characterCollapsed ? '展开角色栏' : '折叠角色栏'}
+                </button>
+                <CharacterDisplayOptions {...characterDisplay}><Button variant="outline" onClick={() => setModal('config')}><Settings />连接设置</Button></CharacterDisplayOptions></header>
+              <div className={characterCollapsed ? "ai-body is-collapsed" : "ai-body"}>
                 <CharacterPane source={characterSource} ambientEnabled={characterDisplay.ambientEnabled}
                   onEnter={characterReaction.hover} onLeave={characterReaction.leave} onInteract={characterReaction.interact} />
-                <div className="ai-conversation-pane">
+                <div ref={conversationPane} className="ai-conversation-pane">
                   {isInitialChat && !butler.enabled && !knowledgeSession && !chatBusy && !proposalBusy && batchActions.length === 0 ? <AiEmptyState onPromptSelect={setChatInput}
                     suggestionPreview={<SuggestionPreview api={typeof window !== 'undefined' ? window.qishiDesktop?.proactive : undefined}
                       refreshKey={shownModal} canStart={hydrated && !saveError && !chatBusy && !proposalBusy && !pendingProposalId && batchActions.length === 0 && !chatInput.trim() && !shownModal}
@@ -2141,7 +2274,13 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         </div>
       </section>
 
-      <Dialog open={modal !== null} disablePointerDismissal={modal === 'todos'} onOpenChange={(open) => { if (!open) { if ((modal === 'course-metadata' && courseMetadataLock.current) || (modal === 'course-import' && courseImportLock.current)) return; if (modal === 'data' && (choosingBackup || importBusy)) return; if (modal === 'data') setPendingImport(null); setModal(null); setEditingEventId(null); setAiSchedulingTaskId(null); } }}>
+      <Dialog open={modal !== null} disablePointerDismissal={modal === 'todos'} onOpenChange={open => {
+        if (open || !canLeaveDialog()) return;
+        if (modal === 'data') setPendingImport(null);
+        setModal(null);
+        setEditingEventId(null);
+        setAiSchedulingTaskId(null);
+      }}>
         {shownModal === 'course-import' && window.qishiDesktop?.courseImport && <CourseScheduleImport api={window.qishiDesktop.courseImport} courses={courseEntries} busy={courseImportBusy} onPreview={previewCourseImport} onConfirm={applyCourseImport} onCancel={() => setModal(null)} requestAi={aiReady ? prompt => requestAiJson(aiConfig, prompt) : undefined} provider={importProvider} />}
         {shownModal === 'course-metadata' && <CourseMetadataEditor key={courseMetadataInitialName} courses={courseEntries} initialName={courseMetadataInitialName} busy={courseMetadataBusy} onPreview={previewCourseMetadata} onConfirm={applyBatchCourseEdit} onCancel={() => setModal(null)} />}
 {shownModal === 'batch-schedule' && <DialogContent className="qishi-dialog batch-schedule-dialog"><DialogHeader><DialogTitle>核对安排</DialogTitle><DialogDescription>可修改卡片内容，先确认信息完整的事项。</DialogDescription></DialogHeader>{proposalCards}{!batchActions.length && <p>草案已处理。</p>}</DialogContent>}
@@ -2233,10 +2372,14 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         {shownModal === 'todos' && <DialogContent className="qishi-dialog task-dialog quest-dialog">
           <DialogHeader><DialogTitle>待办箱 · 任务板</DialogTitle><DialogDescription>先接取目标，再安排时间。日程完成与任务完成分别记录；排期后任务继续保留。</DialogDescription></DialogHeader>
           <TaskBoard tasks={studyTasks} events={customEvents} filter={taskBoardFilter} onFilterChange={changeTaskBoardFilter} sourceApi={window.qishiDesktop?.assignmentTasks} focusedTaskId={focusedTaskId} courses={taskCourses} onSave={saveQuestTask} onComplete={toggleStudyTaskCompletion} onSchedule={scheduleStudyTask} onDirty={setTaskDraftDirty}
-            onViewEvent={id=>{const event=customEvents.find(item=>item.id===id);if(event)openCustom(event);}}
-            onLibrary={task=>{const key=task.courseKey||courseMaterialKey(courseEntries.find(course=>course.name===task.source)!);openCourseLibrary(key,task.source);}}
+            onViewEvent={id=>{const event=customEvents.find(item=>item.id===id);if(event && canLeaveDialog())openCustom(event);}}
+            onLibrary={task=>{if (!canLeaveDialog()) return; const key=task.courseKey||courseMaterialKey(courseEntries.find(course=>course.name===task.source)!);openCourseLibrary(key,task.source);}}
             onDelete={task=>commitQuestTasks(studyTasks.filter(item=>item.id!==task.id))} />
-          <DialogFooter><Button variant="outline" onClick={() => {setTaskDraftDirty(false);setModal(null);}}>关闭</Button><Button variant="outline" onClick={()=>setModal('tasks')}>今日安排</Button><Button onClick={() => { setEditingEventId(null); setModal('add'); }}><Plus />新建日程</Button></DialogFooter>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { if (canLeaveDialog()) setModal(null); }}>关闭</Button>
+            <Button variant="outline" onClick={openTodayAgenda}>今日安排</Button>
+            <Button onClick={() => { if (!canLeaveDialog()) return; setEditingEventId(null); setModal('add'); }}><Plus />新建日程</Button>
+          </DialogFooter>
         </DialogContent>}
 
         {shownModal === 'search' && <DialogContent className="qishi-dialog search-dialog">
