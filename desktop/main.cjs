@@ -2,10 +2,11 @@
 const { app, BrowserWindow, dialog, ipcMain, net, Notification, safeStorage, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { writeExportFile } = require('./export-file.cjs');
 const aiDefaults = require('./ai-defaults.json');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
-const { createPersonalToolsAuthority } = require('./personal-tools-bridge.cjs');
-const { chatBasis, wellnessBasis, assertAgendaBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
+const { createPersonalToolsAuthority, createBackupImportCheck } = require('./personal-tools-bridge.cjs');
+const { chatBasis, wellnessBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
 
 // Set paths before acquiring the instance lock or opening either database.
 const desktopDataDirectory = process.versions?.electron
@@ -34,6 +35,16 @@ const personalTools = createPersonalToolsAuthority(['milestones', 'picker'], () 
 const toolReaders = new Set();
 const agendaOwner = createAgendaOwner(personalTools.generation);
 
+// Never let a renderer lifecycle error turn a successful transaction into a failed command.
+function invalidateAgenda(sender) {
+  for (const window of BrowserWindow?.getAllWindows?.() ?? []) {
+    try {
+      const target = window.webContents;
+      if (target && target !== sender && !target.isDestroyed()) target.send('qishi:agenda:invalidated');
+    } catch { /* A closing window will hydrate its next instance normally. */ }
+  }
+}
+
 const courseImporter = require('./course-import/bridge.cjs').registerCourseImport({ app, handle: handleApplicationIpc, BrowserWindow, dialog,
   preview: request => {
     const pending = writeQueue.catch(() => {}).then(async () => { await loadStateFile(); return personalStore.previewCourseImport(request); });
@@ -44,6 +55,7 @@ const courseImporter = require('./course-import/bridge.cjs').registerCourseImpor
       await loadStateFile();
       const result = personalStore.applyCourseImport(input, acceptConflicts);
       stateCache = null; stateLoadPromise = undefined;
+      if (result.count) invalidateAgenda();
       return result;
     });
     writeQueue = pending; return pending;
@@ -285,6 +297,7 @@ for (const operation of ['prepare','create','resolve','open']) {
         const result=await knowledge.withAssignmentTaskSource(input.source,source=>personalStore.createAssignmentTask(
           {...assignmentTaskDraft(source,personalStore.readState().courses??[]),...input.draft},source,input.allowDuplicate));
         stateCache=null;stateLoadPromise=undefined;
+        if (result.created) invalidateAgenda(event.sender);
         if (commandId) assignmentReceipts.set(commandId, { signature, result: { created: result.created, task: result.task }, expires: issuedAt + assignmentRetryWindowMs });
         return result;
       }
@@ -451,7 +464,7 @@ handleApplicationIpc('qishi:agenda:commit', (event, request) => {
     try { committed = agendaOwner.execute(personalStore, request, sanitizeStatePatch); }
     catch (error) { return { ok: false, message: error instanceof Error ? error.message : '保存未通过' }; }
     const { state, result } = committed;
-    if (state) refreshStateCache(state);
+    if (state) { refreshStateCache(state); invalidateAgenda(sender); }
     return result;
   });
   writeQueue = pending;
@@ -484,7 +497,10 @@ handlePersonalTools('read', sender => {
 });
 function executeToolCommand(request, extraPatch, checkExtra) {
   return personalTools.execute(personalStore, request, {
-    extraPatch, checkExtra, committed: refreshStateCache, publish: change => {
+    extraPatch, checkExtra, committed: state => {
+      refreshStateCache(state);
+      if (extraPatch) invalidateAgenda();
+    }, publish: change => {
       for (const target of toolReaders) {
         try { if (!target.isDestroyed()) target.send('qishi:personal-tools:changed', change); }
         catch { /* The commit is independent of renderer lifecycle. */ }
@@ -503,14 +519,26 @@ handlePersonalTools('import-backup', (_sender, request, legacyPatch) => {
   if (Object.hasOwn(legacyPatch, 'materials') || Object.hasOwn(legacyPatch, 'materialsRoot')) {
     throw new Error('备份导入不能直接替换托管文件或资料路径');
   }
-  const result = executeToolCommand(request, patch, () => {
-    assertAgendaBasis(personalStore, legacyPatch, Object.keys(patch));
-    if (Object.hasOwn(patch, 'materialCollections') &&
-        !require('node:util').isDeepStrictEqual(legacyPatch.baseMaterialCollections, personalStore.readState().materialCollections ?? [])) {
-      throw new Error('资料分类已变化，请重新核对备份');
-    }
-  });
+  const result = executeToolCommand(request, patch, createBackupImportCheck(personalStore, legacyPatch, patch));
   return { result, calendarRevision: personalStore.getRevision(), wellness: wellnessBasis(personalStore.readState()) };
+});
+
+handleApplicationIpc('qishi:calendar:save-week', async (event, startDate, content) => {
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  if (!owner || owner.isDestroyed() || event.senderFrame !== owner.webContents.mainFrame) throw new Error('请从日历窗口导出');
+  if (typeof startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+      typeof content !== 'string' || content.length > 8000000 ||
+      !content.startsWith('BEGIN:VCALENDAR\r\n') || !content.endsWith('END:VCALENDAR\r\n')) {
+    throw new Error('日历内容无效或过大');
+  }
+  const choice = await dialog.showSaveDialog(owner, {
+    title: '保存本周日历', defaultPath: path.join(app.getPath('documents'), `汐刻周日历-${startDate}.ics`),
+    filters: [{ name: 'iCalendar', extensions: ['ics'] }],
+  });
+  if (choice.canceled || !choice.filePath) return false;
+  if (path.extname(choice.filePath).toLowerCase() !== '.ics') throw new Error('请选择 .ics 文件');
+  await writeExportFile(fs, choice.filePath, content);
+  return true;
 });
 
 handleApplicationIpc('qishi:calendar:planning-facts', async () => {
@@ -533,7 +561,7 @@ for (const [operation, method] of [['preview', 'previewCourseMetadata'], ['updat
       try {
         await loadStateFile();
         const value = personalStore[method](input);
-        if (operation === 'update') { stateCache = null; stateLoadPromise = undefined; }
+        if (operation === 'update') { stateCache = null; stateLoadPromise = undefined; invalidateAgenda(event.sender); }
         return { ok: true, value };
       } catch (error) {
         const { CourseMetadataError } = require('./course-metadata.mjs');
@@ -567,8 +595,16 @@ function assertProposalBasis(basis, taskId, actions) {
     }
   }
   if (basis.memory !== undefined) {
-    const context = getPlanningMemoryContext();
-    memoryCore.assertPlanningMemoryCurrent(basis.memory, context);
+    const snapshot = getMemoryService().getSnapshot();
+    const expected = memoryCore.validatePlanningMemoryBasis(basis.memory);
+    const record = snapshot.memories.find(item => item.id === expected.preferenceId);
+    if (record?.category === 'task_preference' && record.key === 'preferred_focus_minutes') {
+      // A single document revision covers both focus minutes and any planning window.
+      if (!snapshot.enabled || !record.enabled || snapshot.generation !== expected.generation || snapshot.revision !== expected.revision)
+        throw new Error('专注时长偏好已修改或关闭，请重新规划');
+    } else {
+      memoryCore.assertPlanningMemoryCurrent(expected, getPlanningMemoryContext());
+    }
   }
 }
 
@@ -584,7 +620,15 @@ handleApplicationIpc('qishi:personal:proposal:create', async (_event, actions, t
 handleApplicationIpc('qishi:personal:proposal:list', async () => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.listProposals();
+  return personalStore.listProposals().map(proposal => {
+    try {
+      assertStoredProposalMemory(proposal.id);
+      return proposal;
+    } catch {
+      // Keep stale drafts discoverable for inspection or rejection. Apply checks again.
+      return { ...proposal, memoryReplanRequired: true };
+    }
+  });
 });
 
 handleApplicationIpc('qishi:personal:proposal:update', async (_event, id, actions) => {
@@ -620,6 +664,7 @@ handleApplicationIpc('qishi:personal:proposal:apply', async (_event, id, indices
   stateCache = null;
   stateLoadPromise = undefined;
   const after = personalStore.readState();
+  invalidateAgenda(_event?.sender);
   const version = wellnessBasis(after).workouts;
   return previous === version ? result : { ...result, workouts: after.workouts, workoutVersion: version };
 });
@@ -639,7 +684,8 @@ handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate,
 handleApplicationIpc('qishi:personal:review:preview', async (_event, localDate) => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.factsForDay(localDate);
+  const facts = personalStore.factsForDay(localDate);
+  return { ...facts, hasFocusRecord: facts.focusSeconds > 0 || personalStore.focusReview.hasFocusRecord(localDate) };
 });
 
 handleApplicationIpc('qishi:personal:plan:capture', async (_event, localDate) => {
@@ -831,7 +877,7 @@ handleApplicationIpc('qishi:data:export', async (_event, data) => {
   const serialized = validateBackup(data);
   const result = await dialog.showSaveDialog({ title: '导出汐刻日程', defaultPath: path.join(app.getPath('documents'), `汐刻日程-${shanghaiDisplayTime().slice(0, 10)}.json`), filters: [{ name: '汐刻日程 JSON', extensions: ['json'] }] });
   if (result.canceled || !result.filePath) return { ok: false, canceled: true };
-  await fs.writeFile(result.filePath, serialized, 'utf8');
+  await writeExportFile(fs, result.filePath, serialized);
   return { ok: true, path: result.filePath };
 });
 
@@ -851,8 +897,8 @@ handleApplicationIpc('qishi:data:backup', async (_event, data) => {
   await fs.mkdir(backupDirectory, { recursive: true });
   const stamp = shanghaiDisplayTime().replace(/[:T]/g, '-');
   const target = path.join(backupDirectory, `汐刻备份-${stamp}.json`);
-  await fs.writeFile(target, serialized, 'utf8');
-  return { ok: true, path: target };
+  const published = await writeExportFile(fs, target, serialized, { unique: true });
+  return { ok: true, path: published };
 });
 
 handleApplicationIpc('qishi:notify', (_event, title, body) => {

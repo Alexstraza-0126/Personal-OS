@@ -25,7 +25,9 @@ export type AgendaOperation =
   | { scope: 'fitness'; patch: { workouts?: WorkoutSession[]; health?: HealthData } }
   | { scope: 'nutrition'; patch: Partial<import('../../modules/nutrition').NutritionData> }
   | { scope: 'training'; patch: { events: CalendarEvent[]; workouts: WorkoutSession[]; health: HealthData } };
-export type AgendaPort = { commit: (command: AgendaCommit) => Promise<
+export type AgendaPort = {
+  subscribe?: (listener: () => void) => () => void;
+  commit: (command: AgendaCommit) => Promise<
   { ok: true; calendarRevision: number; baseChat?: string; workouts?: WorkoutSession[]; wellness?: Record<string, string> } | { ok: false; message: string }> };
 
 export class AgendaOutcomeUnknown extends Error {

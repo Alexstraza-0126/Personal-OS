@@ -48,6 +48,24 @@ test('ignore hides active item, keeps history and durable dedupe', async t => {
   assert.equal(selectSuggestions(f.service.getSnapshot(), false, f.clock()).length, 0); assert.equal(selectSuggestions(f.service.getSnapshot(), true, f.clock())[0].status, 'dismissed');
   const output = generateTaskRiskSuggestions(f.read(item, f.clock()).tasks, f.service, f.clock()); assert.equal(output.created.length, 0);
 });
+test('daily invitations cannot offer a time beyond expiry, and shorter policy restores same ID', async t => {
+  const f = await fixture(t);
+  f.setClock('2030-01-01T02:00:00.000Z');
+  f.enable();
+  f.store.savePatch({ tasks: [task('2030-01-02T02:00:00.000Z')] });
+  const item = generateDailyPlanningSuggestion(f.read({ type: 'daily_planning' }, f.clock()), f.service, f.clock()).created;
+  const until = '2030-01-01T03:00:00.000Z';
+  assert.throws(() => f.experience.snooze(item.id, until, checked(f.service)), /没有可用的恢复时间/);
+  assert.equal(f.service.getSuggestion(item.id).status, 'new');
+  f.service.updatePolicy({ cooldownMinutes: 30 }, checked(f.service));
+  f.experience.snooze(item.id, until, checked(f.service));
+  f.setClock(until);
+  const refreshed = f.experience.refresh(checked(f.service));
+  assert.equal(refreshed.suggestions[0].id, item.id);
+  assert.equal(refreshed.suggestions[0].status, 'new');
+  assert.equal(refreshed.ledger.length, 1);
+});
+
 test('snooze persists intent, waits for existing cooldown, refresh restores same ID only', async t => {
   const f = await fixture(t), item = f.seed(); f.service.updatePolicy({ cooldownMinutes: 60 }, checked(f.service));
   f.experience.snooze(item.id, new Date(Date.parse(f.clock()) + 30 * 60000).toISOString(), checked(f.service));
@@ -130,4 +148,18 @@ test('experience manages only its document; no Chat, Memory, business revisions 
 test('production experience contains no detector generation, timers, Planner or UI imports', () => {
   const file = fs.readFileSync(path.join(__dirname, '../modules/suggestions/experience/experience-service.ts'), 'utf8');
   assert.doesNotMatch(file, /generateTaskRiskSuggestions|generateDailyPlanningSuggestion|runPlanningAgent|setTimeout\(|setInterval\(|from ['"][^'"]*(?:planner|memory|character|components)/);
+});
+
+test('crossing the daily cooldown boundary in the write transaction leaves the snapshot unchanged', async t => {
+  const f = await fixture(t);
+  f.setClock('2030-01-01T02:00:00.000Z');
+  f.enable();
+  f.store.savePatch({ tasks: [task('2030-01-02T02:00:00.000Z')] });
+  const item = generateDailyPlanningSuggestion(f.read({ type: 'daily_planning' }, f.clock()), f.service, f.clock()).created;
+  f.service.updatePolicy({ cooldownMinutes: 30 }, checked(f.service));
+  const before = f.service.getSnapshot();
+  const experience = runtime.createProactiveExperience(f.service, f.read, () => false, () => '2030-01-01T15:29:59.999Z');
+  f.setClock('2030-01-01T15:30:00.000Z');
+  assert.throws(() => experience.snooze(item.id, '2030-01-01T15:31:00.000Z', checked(f.service)), /没有可用的恢复时间/);
+  assert.deepEqual(f.service.getSnapshot(), before);
 });

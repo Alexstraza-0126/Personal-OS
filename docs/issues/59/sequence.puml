@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "助理" as p1
+participant "日历端口" as p2
+p0 -> p1: 查看明天日程
+p1 -> p2: 读取版本及有序事件
+p1 -> p0: 显示首屏和继续口令
+p0 -> p1: 继续查看
+p1 -> p2: 重读并比较版本
+p1 -> p0: 展示下一页或提示重新查询
+@enduml
