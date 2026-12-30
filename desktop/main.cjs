@@ -745,15 +745,32 @@ handleApplicationIpc('qishi:ai-config:clear', async () => {
 });
 
 const pendingAi = new Map();
+function isDeepSeekEndpoint(endpoint) {
+  return new URL(endpoint).hostname === 'api.deepseek.com';
+}
+function parseAiJsonObject(body, message) {
+  let data;
+  try { data = JSON.parse(body); }
+  catch { throw new Error(message); }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(message);
+  return data;
+}
 handleApplicationIpc('qishi:ai-cancel', (event, id) => {
   const pending = pendingAi.get(id);
-  if (pending && event?.sender && pending.sender === event.sender) pending.controller.abort();
+  if (pending && event?.sender && pending.sender === event.sender) pending.cancel();
 });
 handleApplicationIpc('qishi:ai-chat', async (event, input) => {
   const controller = new AbortController();
+  let cancelled = false;
+  let timedOut = false;
+  const cancel = () => {
+    if (controller.signal.aborted) return;
+    cancelled = true;
+    controller.abort('user-cancelled');
+  };
   const id = input?.requestId;
   if (id !== undefined && (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || pendingAi.has(id))) throw Error('请求编号无效');
-  if (id) pendingAi.set(id, { sender: event?.sender, controller });
+  if (id) pendingAi.set(id, { sender: event?.sender, controller, cancel });
   let timeout;
   try {
     const config = await requestAiConfig(input);
@@ -767,7 +784,11 @@ handleApplicationIpc('qishi:ai-chat', async (event, input) => {
         JSON.stringify(tools).length > 65536)) throw new Error('工具定义无效');
     const base = config.endpoint.replace(/\/+$/, '');
     const target = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
-    timeout = setTimeout(() => controller.abort(), 180_000);
+    timeout = setTimeout(() => {
+      if (controller.signal.aborted) return;
+      timedOut = true;
+      controller.abort('timeout');
+    }, 180_000);
     // Keep the last access check synchronous with dispatch, after the async config lookup.
     controller.signal.throwIfAborted();
     if (input.knowledgeRevision !== undefined) {
@@ -780,24 +801,26 @@ handleApplicationIpc('qishi:ai-chat', async (event, input) => {
       body: JSON.stringify({
         model: config.model, messages: input.messages, max_tokens: 4096,
         ...(tools?.length ? { tools } : {}),
-        ...(new URL(config.endpoint).hostname === 'api.deepseek.com' ? { thinking: { type: 'disabled' } } : {}),
+        ...(isDeepSeekEndpoint(config.endpoint) ? { thinking: { type: 'disabled' } } : {}),
         ...(input.responseFormat === 'json' ? { response_format: { type: 'json_object' }, max_tokens: input.responseTokens === 4096 ? 4096 : 1024 } : {}),
       }),
       signal: controller.signal,
     });
     const body = await response.text();
+    controller.signal.throwIfAborted();
     if (!response.ok) {
       let detail = '';
       try { detail = JSON.parse(body)?.error?.message || ''; } catch { detail = body.slice(0, 180); }
       throw new Error(response.status === 401 ? '401：API Key 无效或已撤销，请在设置中更换有效密钥' : `AI 接口返回 ${response.status}${detail ? `：${detail}` : ''}`);
     }
-    const data = JSON.parse(body);
-    const message = data.choices?.[0]?.message;
+    const data = parseAiJsonObject(body, 'AI 接口返回了无效的响应格式（非 JSON 对象），请检查接口地址或网络代理后重试；当前安排未修改');
+    const message = Array.isArray(data.choices) ? data.choices[0]?.message : undefined;
     const hasCalls = tools?.length && Array.isArray(message?.tool_calls) && message.tool_calls.length;
     if (!hasCalls && (typeof message?.content !== 'string' || !message.content.trim())) throw new Error('接口已响应，但未返回完整正文；当前安排未修改，可以重试');
     return data;
   } catch (error) {
-    if (controller.signal.aborted || error?.name === 'AbortError') throw new Error('AI 生成超时（已等待 180 秒）。基础连接可能正常，但完整排程耗时较长或服务繁忙；请重试，或减少本次安排的事项。原日程未被修改。');
+    if (cancelled || controller.signal.reason === 'user-cancelled') throw new Error('AI 请求已取消');
+    if (timedOut || controller.signal.aborted || error?.name === 'AbortError') throw new Error('AI 生成超时（已等待 180 秒）。基础连接可能正常，但完整排程耗时较长或服务繁忙；请重试，或减少本次安排的事项。原日程未被修改。');
     throw error;
   } finally {
     if (id) pendingAi.delete(id);
@@ -806,29 +829,35 @@ handleApplicationIpc('qishi:ai-chat', async (event, input) => {
 });
 
 handleApplicationIpc('qishi:ai-test', async (_event, input) => {
+  let timedOut = false;
   try {
     const config = await requestAiConfig(input);
     if (!config.endpoint) return { ok: false, error: '请先填写接口地址' };
-    if (config.endpoint.includes('api.deepseek.com') && !config.apiKey) return { ok: false, error: '请先填写 DeepSeek API Key' };
+    const deepSeek = isDeepSeekEndpoint(config.endpoint);
+    if (deepSeek && !config.apiKey) return { ok: false, error: '请先填写 DeepSeek API Key' };
     const base = config.endpoint.replace(/\/+$/, '');
     const target = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20_000);
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort('timeout');
+    }, 20_000);
     try {
-      const response = await net.fetch(target, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) }, body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: '请只回复：连接成功' }], max_tokens: 64, ...(new URL(config.endpoint).hostname === 'api.deepseek.com' ? { thinking: { type: 'disabled' } } : {}) }), signal: controller.signal });
+      const response = await net.fetch(target, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) }, body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: '请只回复：连接成功' }], max_tokens: 64, ...(deepSeek ? { thinking: { type: 'disabled' } } : {}) }), signal: controller.signal });
       const body = await response.text();
+      controller.signal.throwIfAborted();
       if (!response.ok) {
         let detail = '';
         try { detail = JSON.parse(body)?.error?.message || ''; } catch { detail = body.slice(0, 180); }
         return { ok: false, error: `${response.status}${detail ? `：${detail}` : ''}` };
       }
-      const data = JSON.parse(body);
-      const content = data.choices?.[0]?.message?.content;
-      if (!content?.trim()) return { ok: false, error: '接口已响应，但未返回正文，请检查模型配置' };
-      return { ok: true, model: data.model || config.model, message: content };
+      const data = parseAiJsonObject(body, '接口返回了无效的响应格式（非 JSON 对象），请检查接口地址或网络代理');
+      const content = Array.isArray(data.choices) ? data.choices[0]?.message?.content : undefined;
+      if (typeof content !== 'string' || !content.trim()) return { ok: false, error: '接口已响应，但未返回正文，请检查模型配置' };
+      return { ok: true, model: typeof data.model === 'string' && data.model.trim() ? data.model : config.model, message: content };
     } finally { clearTimeout(timeout); }
   } catch (error) {
-    return { ok: false, error: error?.name === 'AbortError' ? '连接超时，请检查网络' : (error?.message || '连接失败') };
+    return { ok: false, error: timedOut || error?.name === 'AbortError' ? '连接超时，请检查网络' : (error?.message || '连接失败') };
   }
 });
 

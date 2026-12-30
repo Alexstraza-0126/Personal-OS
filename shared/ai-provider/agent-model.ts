@@ -71,6 +71,14 @@ function nativeModel(config: AiConfig): AgentModel {
   };
 }
 
+function parseHistoryArguments(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
 /** Text-only endpoints receive one transcript as data, with no native tool fields. */
 function jsonModel(config: AiConfig): AgentModel {
   return async (messages, tools, signal, knowledgeRevision) => {
@@ -84,7 +92,7 @@ function jsonModel(config: AiConfig): AgentModel {
     ].join('\n');
     const history = messages.filter(m => m.role !== 'system').map(m => {
       if (!m.tool_calls?.length) return m;
-      return { role: m.role, calls: m.tool_calls.map(call => ({ ...call, arguments: JSON.parse(call.arguments) })) };
+      return { role: m.role, calls: m.tool_calls.map(call => ({ ...call, arguments: parseHistoryArguments(call.arguments) })) };
     });
     let result: unknown;
     try {
@@ -103,8 +111,14 @@ function jsonModel(config: AiConfig): AgentModel {
       if (Object.keys(result).length !== 1) throw new Error('不能同时返回工具调用和答案');
       return { content: '', calls: callsFrom(result.calls, false, tools.length > 0) };
     }
-    // Some JSON-only models follow the business schema without the outer envelope.
-    const content = Object.keys(result).length === 1 && 'content' in result ? result.content : JSON.stringify(result);
+    // Some JSON-only models follow the business schema without the outer envelope,
+    // or embed a plain business object directly inside result.content.
+    const rawContent = Object.keys(result).length === 1 && 'content' in result ? result.content : result;
+    const content = typeof rawContent === 'string'
+      ? rawContent
+      : record(rawContent)
+        ? JSON.stringify(rawContent)
+        : null;
     if (typeof content !== 'string' || !content.trim()) throw new Error('模型没有返回有效答案');
     return { content, calls: [] };
   };

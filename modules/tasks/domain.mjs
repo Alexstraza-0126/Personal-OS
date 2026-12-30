@@ -21,11 +21,20 @@ export function normalizeTaskDraft(value) {
   const title = text('title',500); if (!title) throw new Error('请填写任务标题');
   const priority = value.priority ?? 'normal'; if (!['low','normal','high'].includes(priority)) throw new Error('任务优先级无效');
   const dueAt = value.dueAt ?? null;
-  if (dueAt !== null && (typeof dueAt !== 'string' || !validDate(dueAt.slice(0,10)) || !/(Z|[+-]\d{2}:\d{2})$/.test(dueAt) || !Number.isFinite(Date.parse(dueAt)))) throw new Error('任务截止日期无效');
+  let normalizedDueAt = null;
+  if (dueAt !== null) {
+    if (typeof dueAt !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(dueAt)
+      || Number(dueAt.slice(0, 4)) < 1
+      || !validDate(dueAt.slice(0, 10))
+      || !Number.isFinite(Date.parse(dueAt))) throw new Error('任务截止日期无效');
+    normalizedDueAt = new Date(dueAt).toISOString();
+    if (normalizedDueAt.length !== 24 || Number(normalizedDueAt.slice(0, 4)) < 1) throw new Error('任务截止日期无效');
+  }
   const estimatedMinutes = value.estimatedMinutes ?? null;
   if (estimatedMinutes !== null && (!Number.isInteger(estimatedMinutes) || estimatedMinutes < 1 || estimatedMinutes > 1440)) throw new Error('任务预计时长须为 1–1440 分钟');
   return { title, note:text('note',10000), source:text('source',160,'个人任务'), courseKey:text('courseKey',200), project:text('project',160),
-    dueAt:dueAt === null ? null : new Date(dueAt).toISOString(), priority, estimatedMinutes };
+    dueAt:normalizedDueAt, priority, estimatedMinutes };
 }
 export function matchTaskGoal(input, tasks) {
   const clean = value => value.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');

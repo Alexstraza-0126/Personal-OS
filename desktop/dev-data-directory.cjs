@@ -2,6 +2,36 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 
+const REDIRECT_ERROR = '开发目录经过重定向，已停止启动';
+
+function assertCanonicalPath(target) {
+  if (path.relative(fs.realpathSync(target), target)) {
+    throw new Error(REDIRECT_ERROR);
+  }
+}
+
+function assertPathNotRedirected(directory) {
+  let current = path.resolve(directory);
+  let previous = '';
+  while (current !== previous) {
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (error) {
+      if (error?.code === 'ELOOP') throw new Error(REDIRECT_ERROR);
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') {
+        previous = current;
+        current = path.dirname(current);
+        continue;
+      }
+      throw error;
+    }
+    if (stat.isSymbolicLink()) throw new Error(REDIRECT_ERROR);
+    assertCanonicalPath(current);
+    return;
+  }
+}
+
 function configureDeveloperDataDirectory(app, workspace = path.resolve(__dirname, '..')) {
   const identity = createHash('sha256').update(workspace).digest('hex').slice(0, 24);
   const root = path.join(app.getPath('appData'), 'PersonalOS-Development', identity);
@@ -16,9 +46,19 @@ function configureDeveloperDataDirectory(app, workspace = path.resolve(__dirname
     sessionData: path.join(profile, 'session'),
     documents: path.join(profile, 'documents'),
   };
-  for (const [name, directory] of Object.entries(paths)) {
+  const entries = Object.entries(paths);
+  for (const [, directory] of entries) {
+    assertPathNotRedirected(directory);
+  }
+  for (const [, directory] of entries) {
     fs.mkdirSync(directory, { recursive: true });
-    if (path.relative(fs.realpathSync(directory), directory)) throw Error('开发目录经过重定向，已停止启动');
+  }
+  for (const [, directory] of entries) {
+    const resolved = path.resolve(directory);
+    if (fs.lstatSync(resolved).isSymbolicLink()) throw new Error(REDIRECT_ERROR);
+    assertCanonicalPath(resolved);
+  }
+  for (const [name, directory] of entries) {
     app.setPath(name, directory);
   }
   return data;

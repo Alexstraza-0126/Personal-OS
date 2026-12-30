@@ -5,7 +5,8 @@ const runtimeFiles = [
   'modules/calendar/domain.mjs', 'modules/calendar/course-metadata.mjs',
   'modules/calendar/import/domain.mjs', 'modules/tasks/domain.mjs',
   'application/workflows/main/agenda-owner.cjs',
-  'modules/fitness/main.cjs', 'modules/nutrition/main.cjs', 'modules/knowledge/main/bridge.cjs', 'modules/knowledge/main/managed-materials.cjs',
+  'modules/focus-review/main.cjs', 'modules/fitness/main.cjs', 'modules/nutrition/main.cjs',
+  'modules/knowledge/main.cjs', 'modules/knowledge/main/bridge.cjs', 'modules/knowledge/main/managed-materials.cjs',
 ];
 
 function stageAgendaRuntime(destination) {

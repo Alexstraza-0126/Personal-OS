@@ -133,6 +133,177 @@ async function verify() {
   assert.deepEqual(required, []); assert.equal([...handlers.keys()].some(name => name.startsWith('qishi:dev-')), false);
   assert.equal(windows[0].webPreferences.additionalArguments, undefined);
   console.log('PASS: packaged production ignores developer environment and never loads diagnostic/restart code or adds developer flags');
+
+  const readOnlyChannels = [
+    'qishi:state:load',
+    'qishi:personal-tools:read',
+    'qishi:calendar:planning-facts',
+    'qishi:personal:models',
+    'qishi:course-import:preview',
+    'qishi:course-import:status',
+    'qishi:personal:assignment-task:prepare',
+    'qishi:personal:assignment-task:resolve',
+    'qishi:memory:snapshot',
+    'qishi:proactive:snapshot',
+  ];
+  const migratedWriteCases = [
+    {
+      channel: 'qishi:agenda:commit',
+      success: () => Promise.resolve({ ok: true, calendarRevision: 2 }),
+      failure: () => Promise.resolve({ ok: false, message: 'VERSION_CONFLICT' }),
+    },
+    {
+      channel: 'qishi:personal-tools:execute',
+      success: () => Promise.resolve({ ok: true, snapshot: {} }),
+      failure: () => Promise.resolve({ ok: false, error: { code: 'VERSION_CONFLICT' } }),
+    },
+    {
+      channel: 'qishi:personal-tools:import-backup',
+      success: () => Promise.resolve({ result: { ok: true, snapshot: {} }, calendarRevision: 2, wellness: {} }),
+      failure: () => Promise.resolve({ result: { ok: false, error: { code: 'VERSION_CONFLICT' } }, calendarRevision: 2, wellness: {} }),
+    },
+    {
+      channel: 'qishi:course-import:apply',
+      success: () => Promise.resolve({ courses: [], calendarRevision: 2, count: 1 }),
+      failure: () => Promise.reject(new Error('conflict')),
+    },
+    {
+      channel: 'qishi:personal:assignment-task:create',
+      success: () => Promise.resolve({ created: true, task: { id: 'task_1' }, tasks: [], calendarRevision: 2 }),
+      failure: () => Promise.reject(new Error('expired')),
+    },
+  ];
+  for (const { channel, success, failure } of migratedWriteCases) {
+    let channelClock = '2026-10-13T02:00:00.000Z', channelNotified = 0;
+    const channelService = createDiagnosticsService({
+      now: () => channelClock,
+      process: processFixture,
+      runtimeDirectory: fixture,
+      store: () => undefined,
+      paused: () => false,
+      resources: () => ({ memory: undefined, proactive: undefined, memoryLoaded: false, proactiveLoaded: false }),
+      restart: () => ({ phase: 'idle', status: 'waiting', requestId: null, reasons: [] }),
+      notify: () => { channelNotified++; },
+    });
+    assert.equal(channelService.getSnapshot().data.lastSaveStatus, 'unobserved');
+    assert.equal(channelService.getSnapshot().data.lastSavedAt, null);
+    for (const readChannel of readOnlyChannels) {
+      channelService.observe(readChannel, Promise.resolve({ ok: true }));
+    }
+    await tick();
+    assert.equal(channelService.getSnapshot().data.lastSaveStatus, 'unobserved');
+    assert.equal(channelService.getSnapshot().data.lastSavedAt, null);
+    assert.equal(channelNotified, 0);
+
+    channelService.observe(channel, success());
+    await tick();
+    assert.equal(channelService.getSnapshot().data.lastSaveStatus, 'confirmed', `${channel} should confirm save`);
+    assert.equal(channelService.getSnapshot().data.lastSavedAt, '2026-10-13T02:00:00.000Z', `${channel} should update lastSavedAt`);
+    assert.equal(channelNotified, 1, `${channel} should notify on confirmed save`);
+
+    channelClock = '2026-10-13T02:05:00.000Z';
+    channelService.observe(channel, failure());
+    await tick();
+    assert.equal(channelService.getSnapshot().data.lastSaveStatus, 'failed', `${channel} should mark failed save`);
+    assert.equal(channelService.getSnapshot().data.lastSavedAt, '2026-10-13T02:00:00.000Z', `${channel} failure should preserve prior lastSavedAt`);
+    assert.equal(channelNotified, 2, `${channel} should notify on failed save`);
+  }
+  console.log('PASS: migrated authoritative write channels update save diagnostics on success/failure while read-only channels stay ignored');
+
+  const devHandlers = new Map(), devWindows = [], observedInMain = [];
+  const devFrame = { url: frame.url };
+  class DevWindow {
+    static fromWebContents() { return null; }
+    static getAllWindows() { return devWindows; }
+    constructor(options) {
+      devWindows.push(this);
+      this.id = devWindows.length;
+      this.options = options;
+      this.webContents = {
+        mainFrame: devFrame,
+        getURL: () => devFrame.url,
+        isDestroyed: () => false,
+        setWindowOpenHandler() {},
+        on() {},
+        send() {},
+      };
+    }
+    isDestroyed() { return false; }
+    once() {}
+    loadURL() { return Promise.resolve(); }
+    loadFile() { return Promise.resolve(); }
+  }
+  const devApp = {
+    isPackaged: false,
+    getPath: () => fixture,
+    requestSingleInstanceLock: () => true,
+    setAppUserModelId() {},
+    on() {},
+    whenReady: () => Promise.resolve(),
+    quit() {},
+    exit() {},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), {
+    require: name => {
+      if (name === 'electron') {
+        return {
+          app: devApp,
+          BrowserWindow: DevWindow,
+          dialog: {},
+          ipcMain: { handle: (channel, callback) => devHandlers.set(channel, callback) },
+          net: {},
+          Notification: { isSupported: () => false },
+          safeStorage: { isEncryptionAvailable: () => false },
+          shell: {},
+        };
+      }
+      if (name === './dev-diagnostics/diagnostics-service.cjs') {
+        return {
+          createDiagnosticsService: deps => {
+            const inner = createDiagnosticsService(deps);
+            return {
+              ...inner,
+              observe: (channel, promise) => {
+                observedInMain.push(channel);
+                return inner.observe(channel, promise);
+              },
+            };
+          },
+        };
+      }
+      return require(name);
+    },
+    __dirname,
+    process: {
+      pid: 42,
+      platform: process.platform,
+      versions: { node: process.versions.node },
+      connected: true,
+      env: { QISHI_DESKTOP_DEV_URL: devFrame.url, QISHI_DEV_RESTART_SESSION: 'synthetic-session' },
+      on() {},
+      removeListener() {},
+    },
+    URL,
+    setTimeout() {},
+    setInterval: () => ({ unref() {} }),
+  });
+  await tick();
+  const readDevSnapshot = () => devHandlers.get('qishi:dev-diagnostics:snapshot')({ sender: devWindows[0].webContents, senderFrame: devFrame });
+  assert.equal(readDevSnapshot().data.lastSaveStatus, 'unobserved');
+  for (const readChannel of ['qishi:personal-tools:read', 'qishi:course-import:preview']) {
+    await assert.rejects(() => devHandlers.get(readChannel)({}));
+    await tick();
+    assert.equal(observedInMain.includes(readChannel), true, `${readChannel} should route through handleApplicationIpc`);
+    assert.equal(readDevSnapshot().data.lastSaveStatus, 'unobserved', `${readChannel} must remain ignored`);
+  }
+  for (const { channel } of migratedWriteCases) {
+    assert.equal(devHandlers.has(channel), true, `${channel} must be registered in main.cjs`);
+    await assert.rejects(() => devHandlers.get(channel)({}));
+    await tick();
+    assert.equal(observedInMain.includes(channel), true, `${channel} should route through handleApplicationIpc to diagnosticsService.observe`);
+  }
+  assert.equal(readDevSnapshot().data.lastSaveStatus, 'failed', 'migrated write channels routed via main.cjs must transition diagnostics away from unobserved');
+  console.log('PASS: desktop/main.cjs routes all migrated authoritative write channels through handleApplicationIpc to diagnostics observer');
 }
 
 verify().catch(error => { console.error(error); process.exitCode = 1; });

@@ -122,7 +122,8 @@ async function backupProfile(profile, destination) {
   await regular(profile, 'directory');
   await regular(path.dirname(destination), 'directory');
   if (inside(profile, destination) || !await absent(destination)) throw new Error('备份目标必须是档案外的新目录');
-  const staging = await fs.mkdtemp(path.join(path.dirname(destination), '.xike-backup-'));
+  let staging = '';
+  let published = false;
   const locks = [];
   const sources = [];
   try {
@@ -136,11 +137,19 @@ async function backupProfile(profile, destination) {
     }
     const personal = sources[0];
     const managedRoot = readDocument(personal, 'materialsRoot') || path.join(profile, managed);
-    if (typeof managedRoot !== 'string' || !path.isAbsolute(managedRoot) ||
-        samePath(managedRoot, path.parse(managedRoot).root) || samePath(managedRoot, profile) ||
-        inside(managedRoot, profile) || inside(managedRoot, staging)) throw new Error('托管根目录与档案或备份目录重叠');
+    if (typeof managedRoot !== 'string' || !path.isAbsolute(managedRoot)) {
+      throw new Error('托管根目录与档案或备份目录重叠');
+    }
+    const resolvedManagedRoot = path.resolve(managedRoot);
+    if (samePath(resolvedManagedRoot, path.parse(resolvedManagedRoot).root) ||
+        samePath(resolvedManagedRoot, profile) || inside(resolvedManagedRoot, profile) ||
+        samePath(resolvedManagedRoot, destination) || inside(resolvedManagedRoot, destination) ||
+        inside(destination, resolvedManagedRoot)) {
+      throw new Error('托管根目录与档案或备份目录重叠');
+    }
     const entries = await tree(managedRoot, true);
     validateReferences(personal, managedRoot, entries, managedRoot);
+    staging = await fs.mkdtemp(path.join(path.dirname(destination), '.xike-backup-'));
     const snapshots = [];
     for (const [index, name] of databases.entries()) {
       const version = inspect(sources[index], index);
@@ -160,10 +169,15 @@ async function backupProfile(profile, destination) {
     await fs.writeFile(path.join(staging, manifestName), JSON.stringify(manifest, null, 2), { flag: 'wx' });
     if (!await absent(destination)) throw new Error('备份目标已存在');
     await renameSettled(staging, destination);
+    published = true;
     return manifest;
   } finally {
-    for (const source of sources) source.close();
-    for (const lock of locks.reverse()) lock.close();
+    try {
+      for (const source of sources) source.close();
+      for (const lock of locks.reverse()) lock.close();
+    } finally {
+      if (staging && !published) await fs.rm(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 35 }).catch(() => {});
+    }
   }
 }
 
@@ -204,41 +218,48 @@ async function restoreProfile(source, destination, { replace = false, publish = 
   if (existing && !replace) throw new Error('恢复目标已存在');
   if (existing) await regular(destination, 'directory');
   const manifest = await checkBundle(source);
-  const staging = await fs.mkdtemp(path.join(parent, '.xike-restore-'));
-  const previous = path.join(parent, path.basename(staging) + '-previous');
-  for (const name of databases) {
-    const target = path.join(staging, name);
-    await fs.copyFile(path.join(source, name), target, constants.COPYFILE_EXCL);
-    if ((await checksum(target)).sha256 !== manifest.databases.find(entry => entry.name === name).sha256) throw new Error('暂存数据库校验失败');
-  }
-  await copyTree(path.join(source, managed), path.join(staging, managed), manifest.files);
-  const personal = new DatabaseSync(path.join(staging, databases[0]));
+  let staging = '';
+  let published = false;
   try {
-    const targetRoot = path.join(destination, managed);
-    const updated = validateReferences(personal, manifest.managedRoot, manifest.files, targetRoot);
-    if (!samePath(targetRoot, manifest.managedRoot)) {
-      const write = personal.prepare('UPDATE documents SET value = ? WHERE key = ?');
-      personal.exec('BEGIN IMMEDIATE');
-      try {
-        if (updated) write.run(JSON.stringify(updated), 'materials');
-        if (readDocument(personal, 'materialsRoot')) write.run(JSON.stringify(targetRoot), 'materialsRoot');
-        personal.exec('COMMIT');
-      } catch (error) { personal.exec('ROLLBACK'); throw error; }
+    staging = await fs.mkdtemp(path.join(parent, '.xike-restore-'));
+    const previous = path.join(parent, path.basename(staging) + '-previous');
+    for (const name of databases) {
+      const target = path.join(staging, name);
+      await fs.copyFile(path.join(source, name), target, constants.COPYFILE_EXCL);
+      if ((await checksum(target)).sha256 !== manifest.databases.find(entry => entry.name === name).sha256) throw new Error('暂存数据库校验失败');
     }
-    inspect(personal, 0);
-    personal.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-  } finally { personal.close(); }
-  if (existing) await renameSettled(destination, previous);
-  try {
-    await publish(staging, destination);
-  } catch (error) {
-    if (existing) {
-      try { await renameSettled(previous, destination); }
-      catch (rollback) { throw new AggregateError([error, rollback], `原档案保留于 ${previous}，请恢复目录后再启动`); }
+    await copyTree(path.join(source, managed), path.join(staging, managed), manifest.files);
+    const personal = new DatabaseSync(path.join(staging, databases[0]));
+    try {
+      const targetRoot = path.join(destination, managed);
+      const updated = validateReferences(personal, manifest.managedRoot, manifest.files, targetRoot);
+      if (!samePath(targetRoot, manifest.managedRoot)) {
+        const write = personal.prepare('UPDATE documents SET value = ? WHERE key = ?');
+        personal.exec('BEGIN IMMEDIATE');
+        try {
+          if (updated) write.run(JSON.stringify(updated), 'materials');
+          if (readDocument(personal, 'materialsRoot')) write.run(JSON.stringify(targetRoot), 'materialsRoot');
+          personal.exec('COMMIT');
+        } catch (error) { personal.exec('ROLLBACK'); throw error; }
+      }
+      inspect(personal, 0);
+      personal.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } finally { personal.close(); }
+    if (existing) await renameSettled(destination, previous);
+    try {
+      await publish(staging, destination);
+      published = true;
+    } catch (error) {
+      if (existing) {
+        try { await renameSettled(previous, destination); }
+        catch (rollback) { throw new AggregateError([error, rollback], `原档案保留于 ${previous}，请恢复目录后再启动`); }
+      }
+      throw error;
     }
-    throw error;
+    return { previous: existing ? previous : null, files: manifest.files };
+  } finally {
+    if (staging && !published) await fs.rm(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 35 }).catch(() => {});
   }
-  return { previous: existing ? previous : null, files: manifest.files };
 }
 
 if (require.main === module) {

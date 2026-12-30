@@ -56,6 +56,8 @@ async function verify() {
   } finally { await manager.close(); }
   const snapshots = target => names.map(name => logical(path.join(target, name)));
   const before = snapshots(source);
+  await assert.rejects(backupProfile(source, path.join(materialRoot, 'overlap-backup')), /托管根目录与档案或备份目录重叠/);
+  assert.deepEqual((await fs.readdir(materialRoot)).filter(name => name.startsWith('.xike-backup-')), []);
   const manifest = await backupProfile(source, bundle);
   assert.deepEqual(snapshots(bundle), before);
   assert.deepEqual(manifest.databases.map(row => row.version), [5, 8]);
@@ -85,6 +87,7 @@ async function verify() {
   }), /injected publish failure/);
   assert.deepEqual(snapshots(source), before);
   assert.equal(await fs.readFile(path.join(source, 'original-sentinel.txt'), 'utf8'), 'archive still active');
+  assert.deepEqual((await fs.readdir(dir)).filter(name => name.startsWith('.xike-restore-')), []);
   const tamperedFile = path.join(bundle, 'course-materials', managedRel);
   await fs.writeFile(tamperedFile, 'modified');
   await assert.rejects(restoreProfile(bundle, source, { replace: true }), /校验和/);

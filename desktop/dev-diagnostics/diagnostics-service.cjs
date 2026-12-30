@@ -3,8 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const saveChannels = new Set(['qishi:state:save', 'qishi:course-metadata:update', 'qishi:ai-config:save', 'qishi:ai-config:clear',
-  'qishi:personal:proposal:create', 'qishi:personal:proposal:update', 'qishi:personal:proposal:reject',
+const saveChannels = new Set(['qishi:state:save', 'qishi:agenda:commit', 'qishi:personal-tools:execute', 'qishi:personal-tools:import-backup',
+  'qishi:course-import:apply', 'qishi:course-metadata:update', 'qishi:ai-config:save', 'qishi:ai-config:clear',
+  'qishi:personal:assignment-task:create', 'qishi:personal:proposal:create', 'qishi:personal:proposal:update', 'qishi:personal:proposal:reject',
   'qishi:personal:proposal:apply', 'qishi:personal:activity', 'qishi:personal:plan:capture', 'qishi:personal:review:generate',
   ...['create', 'update', 'delete', 'disable', 'enabled'].map(name => `qishi:memory:${name}`),
   ...['check', 'refresh', 'policy', 'ignore', 'snooze', 'prepare'].map(name => `qishi:proactive:${name}`)]);
@@ -35,7 +36,7 @@ function createDiagnosticsService(deps) {
   }
   function record(result, failed) {
     if (result?.canceled) return;
-    lastSaveStatus = failed || result?.ok === false ? 'failed' : 'confirmed';
+    lastSaveStatus = failed || result?.ok === false || result?.result?.ok === false ? 'failed' : 'confirmed';
     if (lastSaveStatus === 'confirmed') lastSavedAt = now();
     try { deps.notify(); } catch { /* Diagnostics cannot affect a completed command. */ }
   }

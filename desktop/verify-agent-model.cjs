@@ -17,15 +17,31 @@ const withResults = ({ calls, content }) => [
 ];
 
 // Connect the real TypeScript adapter and Electron handlers with an in-memory provider.
-function fixture({ web = false, knowledge } = {}) {
+function fixture({
+  web = false,
+  knowledge,
+  endpoint = config.endpoint,
+  setTimeout: customSetTimeout = setTimeout,
+  clearTimeout: customClearTimeout = clearTimeout,
+} = {}) {
+  const effectiveConfig = { ...config, endpoint };
   const handlers = new Map(), sent = [], pending = [], requests = [], cancelled = [];
   const fetch = async (url, options) => {
-    assert.equal(url, config.endpoint + '/chat/completions');
+    const base = effectiveConfig.endpoint.replace(/\/+$/, '');
+    assert.equal(url, base.endsWith('/chat/completions') ? base : `${base}/chat/completions`);
     assert.equal(options.headers.Authorization, 'Bearer fixture-key');
     sent.push(JSON.parse(options.body));
     assert.ok(pending.length, 'unexpected extra provider request');
     const next = pending.shift();
     const data = typeof next === 'function' ? await next(options.signal) : next;
+    if (data && typeof data === 'object' && typeof data.rawText === 'string') {
+      return {
+        ok: data.ok ?? true,
+        status: data.status ?? 200,
+        text: async () => data.rawText,
+        json: async () => JSON.parse(data.rawText),
+      };
+    }
     return { ok: true, text: async () => JSON.stringify(data), json: async () => data };
   };
   const electron = {
@@ -35,7 +51,7 @@ function fixture({ web = false, knowledge } = {}) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), {
     require: name => name === 'electron' ? electron
       : knowledge && name === './knowledge-bridge.cjs' ? { registerKnowledgeBridge: () => knowledge } : require(name),
-    __dirname, process, Buffer, URL, AbortController, setTimeout, clearTimeout,
+    __dirname, process, Buffer, URL, AbortController, setTimeout: customSetTimeout, clearTimeout: customClearTimeout,
   });
   const event = { sender: {} };
   const desktop = {
@@ -56,11 +72,25 @@ function fixture({ web = false, knowledge } = {}) {
     }).outputText;
     const target = {};
     cache.set(name, target);
-    vm.compileFunction(code, ['require', 'exports', 'window', 'fetch'], { filename })(load, target, window, fetch);
+    vm.compileFunction(
+      code,
+      ['require', 'exports', 'window', 'fetch', 'setTimeout', 'clearTimeout'],
+      { filename },
+    )(load, target, window, fetch, customSetTimeout, customClearTimeout);
     return target;
   }
-  const model = mode => load('./agent-model').createAgentModel(config, mode);
-  return { model, pending, sent, requests, cancelled, desktop, requestAiJson: load('./ai-json').requestAiJson };
+  const model = mode => load('./agent-model').createAgentModel(effectiveConfig, mode);
+  return {
+    model,
+    pending,
+    sent,
+    requests,
+    cancelled,
+    desktop,
+    config: effectiveConfig,
+    requestAiJson: load('./ai-json').requestAiJson,
+    requestChatCompletion: load('./chat-transport').requestChatCompletion,
+  };
 }
 
 for (const web of [false, true]) {
@@ -187,3 +217,190 @@ for (const mode of ['native', 'json']) {
     assert.equal(sent.length, 0);
   });
 }
+
+void test('browser: relative proxy endpoint with tools (including empty tools) does not throw Invalid URL', async () => {
+  const { model, pending, sent, requestChatCompletion, config: relativeConfig } = fixture({ web: true, endpoint: '/api/ai' });
+  const invoke = model('native');
+  const { signal } = new AbortController();
+  pending.push(result(null, [command], 'tool_calls'), result(answer), result(answer));
+  const first = await invoke(messages, tools, signal);
+  assert.equal(first.calls.length, 1);
+  const final = await invoke(withResults(first), [], signal);
+  assert.deepEqual(final, { content: answer, calls: [] });
+  await requestChatCompletion({ ...relativeConfig, messages, tools: [] }, signal);
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent[0].tools, [{ type: 'function', function: tools[0] }]);
+  assert.equal(sent[0].thinking, undefined);
+  assert.equal(sent[1].tools, undefined);
+  assert.equal(sent[1].thinking, undefined);
+  assert.equal(sent[2].tools, undefined);
+  assert.equal(sent[2].thinking, undefined);
+});
+
+void test('browser: api.deepseek.com sends thinking disabled for both tool and non-tool calls', async () => {
+  const { model, pending, sent, requestAiJson, requestChatCompletion } = fixture({ web: true });
+  const { signal } = new AbortController();
+  pending.push(result(null, [command], 'tool_calls'), result(answer), result(answer));
+  await model('native')(messages, tools, signal);
+  await requestAiJson(config, 'question', 'system', signal);
+  await requestChatCompletion({ ...config, messages }, signal);
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent[0].thinking, { type: 'disabled' });
+  assert.deepEqual(sent[1].thinking, { type: 'disabled' });
+  assert.deepEqual(sent[2].thinking, { type: 'disabled' });
+});
+
+void test('browser: responseFormat json respects responseTokens parity with desktop', async () => {
+  const browser = fixture({ web: true });
+  const desk = fixture({ web: false });
+  browser.pending.push(result(answer), result(answer), result(answer));
+  desk.pending.push(result(answer), result(answer), result(answer));
+  await browser.requestChatCompletion({ ...config, messages, responseFormat: 'json' });
+  await browser.requestChatCompletion({ ...config, messages, responseFormat: 'json', responseTokens: 4096 });
+  await browser.requestChatCompletion({ ...config, messages });
+  await desk.requestChatCompletion({ ...config, messages, responseFormat: 'json' });
+  await desk.requestChatCompletion({ ...config, messages, responseFormat: 'json', responseTokens: 4096 });
+  await desk.requestChatCompletion({ ...config, messages });
+  assert.equal(browser.sent[0].max_tokens, 1024);
+  assert.equal(browser.sent[0].max_tokens, desk.sent[0].max_tokens);
+  assert.equal(browser.sent[1].max_tokens, 4096);
+  assert.equal(browser.sent[1].max_tokens, desk.sent[1].max_tokens);
+  assert.equal(browser.sent[2].max_tokens, 4096);
+  assert.equal(browser.sent[2].max_tokens, desk.sent[2].max_tokens);
+});
+
+void test('browser: preserves caller AbortSignal.reason on abort', async () => {
+  let cleared = 0;
+  const fakeSetTimeout = () => 42;
+  const fakeClearTimeout = id => {
+    if (id === 42) cleared++;
+  };
+  const { pending, requestChatCompletion } = fixture({
+    web: true,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+  });
+
+  // 1) Caller abort with string reason preserves reason on both fetch signal and rejection.
+  const stringCaller = new AbortController();
+  let observedSignal = null;
+  let started;
+  let ready = new Promise(resolve => { started = resolve; });
+  pending.push(signal => new Promise((_resolve, reject) => {
+    observedSignal = signal;
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    started();
+  }));
+  const stringReq = requestChatCompletion({ ...config, messages }, stringCaller.signal);
+  await ready;
+  stringCaller.abort('user-cancelled');
+  await assert.rejects(stringReq, reason => reason === 'user-cancelled');
+  assert.equal(observedSignal.reason, 'user-cancelled');
+  assert.equal(cleared, 1);
+
+  // 2) Caller abort with Error reason preserves exact Error instance.
+  const errorCaller = new AbortController();
+  const customError = new Error('manual stop');
+  ready = new Promise(resolve => { started = resolve; });
+  pending.push(signal => new Promise((_resolve, reject) => {
+    observedSignal = signal;
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    started();
+  }));
+  const errorReq = requestChatCompletion({ ...config, messages }, errorCaller.signal);
+  await ready;
+  errorCaller.abort(customError);
+  await assert.rejects(errorReq, err => err === customError);
+  assert.equal(observedSignal.reason, customError);
+  assert.equal(cleared, 2);
+});
+
+void test('browser: internal 180s timer throws explicit timeout error distinct from user abort', async () => {
+  let scheduledCallback = null;
+  let scheduledDelay = null;
+  let cleared = 0;
+  const fakeSetTimeout = (fn, ms) => {
+    scheduledCallback = fn;
+    scheduledDelay = ms;
+    return 43;
+  };
+  const fakeClearTimeout = id => {
+    if (id === 43) cleared++;
+  };
+  const { pending, requestChatCompletion } = fixture({
+    web: true,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+  });
+  const liveCaller = new AbortController();
+  let started;
+  const ready = new Promise(resolve => { started = resolve; });
+  pending.push(signal => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    started();
+  }));
+  const timedReq = requestChatCompletion({ ...config, messages }, liveCaller.signal);
+  await ready;
+  assert.equal(scheduledDelay, 180_000);
+  scheduledCallback();
+  await assert.rejects(
+    timedReq,
+    err => err instanceof Error && err.name !== 'AbortError' && /生成超时/.test(err.message),
+  );
+  assert.equal(liveCaller.signal.aborted, false);
+  assert.equal(cleared, 1);
+});
+
+void test('browser: HTTP 200 HTML response throws clean descriptive error instead of SyntaxError', async () => {
+  const { pending, requestChatCompletion, model } = fixture({ web: true });
+  const { signal } = new AbortController();
+  const html = '<html><body>502 Bad Gateway</body></html>';
+  pending.push({ rawText: html }, { rawText: html });
+  await assert.rejects(
+    requestChatCompletion({ ...config, messages }, signal),
+    err => err instanceof Error && !(err instanceof SyntaxError) && /非 JSON/.test(err.message),
+  );
+  await assert.rejects(
+    model('json')(messages, [], signal),
+    err => err instanceof Error && !(err instanceof SyntaxError) && /非 JSON/.test(err.message),
+  );
+});
+
+void test('json mode: stringifies plain-object content and still rejects arrays, null, primitives, and blank strings', async () => {
+  const { model, pending } = fixture({ web: true });
+  const invoke = model('json');
+  const { signal } = new AbortController();
+  pending.push(
+    result('{"content":{"answer":"ok","citations":[]}}'),
+    result('{"content":[]}'),
+    result('{"content":null}'),
+    result('{"content":"  "}'),
+    result('{"content":123}'),
+    result('{"content":true}'),
+  );
+  assert.deepEqual(
+    await invoke(messages, [], signal),
+    { content: '{"answer":"ok","citations":[]}', calls: [] },
+  );
+  await assert.rejects(invoke(messages, [], signal), /有效答案/);
+  await assert.rejects(invoke(messages, [], signal), /有效答案/);
+  await assert.rejects(invoke(messages, [], signal), /有效答案/);
+  await assert.rejects(invoke(messages, [], signal), /有效答案/);
+  await assert.rejects(invoke(messages, [], signal), /有效答案/);
+});
+
+void test('json mode: guards malformed history tool_calls arguments instead of throwing raw SyntaxError', async () => {
+  const { model, pending, sent } = fixture({ web: true });
+  const invoke = model('json');
+  const { signal } = new AbortController();
+  pending.push(result(JSON.stringify({ content: answer })));
+  const malformedHistory = [
+    ...messages,
+    { role: 'assistant', content: '', tool_calls: [{ id: 'call_bad', name: 'search', arguments: '{malformed' }] },
+    { role: 'tool', tool_call_id: 'call_bad', content: '{"error":"invalid"}' },
+  ];
+  assert.deepEqual(await invoke(malformedHistory, [], signal), { content: answer, calls: [] });
+  const sentHistory = JSON.parse(sent[0].messages[1].content);
+  assert.equal(sentHistory.at(-2).calls[0].arguments, '{malformed');
+});
+
