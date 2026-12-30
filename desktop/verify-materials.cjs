@@ -109,6 +109,106 @@ const { PersonalOsStore } = require('./personal-os-store.cjs');
   assert.deepEqual(await fs.readdir(failureRoot), []);
   assert.equal(await fs.readFile(original, 'utf8'), 'preserved');
   materialDb.exec('DROP TRIGGER m6_fail_material');
+  await mkdir(null, 'migration', '', 'week1');
+  await mkdir(null, 'migration', '', 'week2');
+  const canonicalLecturePath = path.join(libraryRoot, 'migration', 'week1', 'lecture.txt');
+  const nonCanonicalLecturePath = path.join(libraryRoot, 'migration', 'week1') + '//lecture.txt';
+  assert.notEqual(nonCanonicalLecturePath, canonicalLecturePath);
+  assert.equal(path.resolve(nonCanonicalLecturePath), canonicalLecturePath);
+  await fs.writeFile(canonicalLecturePath, 'week1 lecture');
+  const existingMaterials = stores[0].readState().materials;
+  await handlers.get('qishi:state:save')(null, {
+    materials: [
+      ...existingMaterials,
+      {
+        id: 'non-canonical-move',
+        courseId: 'migration',
+        name: 'lecture.txt',
+        folder: 'week1',
+        topic: '第1周',
+        storedPath: nonCanonicalLecturePath,
+        size: 13,
+        extension: 'txt',
+        addedAt: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+  await handlers.get('qishi:material:move')(null, nonCanonicalLecturePath, 'week2');
+  const expectedWeek2Path = path.join(libraryRoot, 'migration', 'week2', 'lecture.txt');
+  const movedNonCanonical = stores[0].readState().materials.find((entry) => entry.id === 'non-canonical-move');
+  assert(movedNonCanonical, 'Moved non-canonical record must remain in state');
+  assert.equal(movedNonCanonical.storedPath, expectedWeek2Path, 'Move must update non-canonical storedPath to new canonical path');
+  assert.equal(movedNonCanonical.folder, 'week2');
+  assert.equal(movedNonCanonical.topic, '第1周');
+  assert.equal(movedNonCanonical.addedAt, '2025-01-01T00:00:00.000Z', 'Move must preserve original addedAt');
+  assert.equal((await handlers.get('qishi:state:load')()).materials.find((entry) => entry.id === 'non-canonical-move')?.storedPath, expectedWeek2Path);
+  assert.equal(await fs.readFile(expectedWeek2Path, 'utf8'), 'week1 lecture');
+  await assert.rejects(() => fs.access(canonicalLecturePath), { code: 'ENOENT' });
+
+  const canonicalMoveSource = path.join(libraryRoot, 'migration', 'week2', 'canonical.txt');
+  await fs.writeFile(canonicalMoveSource, 'canonical lecture');
+  const legacyNoAddedAtSource = path.join(libraryRoot, 'migration', 'week1', 'no-added-at.txt');
+  await fs.writeFile(legacyNoAddedAtSource, 'legacy');
+  await handlers.get('qishi:state:save')(null, {
+    materials: [
+      ...stores[0].readState().materials,
+      {
+        id: 'canonical-move',
+        courseId: 'migration',
+        name: 'canonical.txt',
+        folder: 'week2',
+        topic: '第2周',
+        storedPath: canonicalMoveSource,
+        size: 17,
+        extension: 'txt',
+        addedAt: '2024-06-15T08:30:00.000Z',
+      },
+      {
+        id: 'legacy-no-added-at',
+        courseId: 'migration',
+        name: 'no-added-at.txt',
+        folder: 'week1',
+        storedPath: legacyNoAddedAtSource,
+        size: 6,
+        extension: 'txt',
+      },
+    ],
+  });
+  await handlers.get('qishi:material:move')(null, canonicalMoveSource, 'week1');
+  const movedCanonical = stores[0].readState().materials.find((entry) => entry.id === 'canonical-move');
+  assert.equal(movedCanonical.storedPath, path.join(libraryRoot, 'migration', 'week1', 'canonical.txt'));
+  assert.equal(movedCanonical.topic, '第2周');
+  assert.equal(movedCanonical.addedAt, '2024-06-15T08:30:00.000Z', 'Normal move must preserve original addedAt');
+  await assert.rejects(() => fs.access(canonicalMoveSource), { code: 'ENOENT' });
+  await handlers.get('qishi:material:move')(null, legacyNoAddedAtSource, 'week2');
+  const movedLegacy = stores[0].readState().materials.find((entry) => entry.id === 'legacy-no-added-at');
+  assert.equal(movedLegacy.storedPath, path.join(libraryRoot, 'migration', 'week2', 'no-added-at.txt'));
+  assert.equal(typeof movedLegacy.addedAt, 'string');
+  assert(!Number.isNaN(Date.parse(movedLegacy.addedAt)));
+
+  const reservedDotFile = path.join(root, '.qishi-import-notes.txt');
+  const reservedUpperFile = path.join(root, '.QISHI-IMPORT-upper.txt');
+  const normalNotesFile = path.join(root, 'normal-notes.txt');
+  await fs.writeFile(reservedDotFile, 'hidden note');
+  await fs.writeFile(reservedUpperFile, 'upper hidden note');
+  await fs.writeFile(normalNotesFile, 'visible note');
+  const beforeDotDrop = stores[0].readState().materials;
+  const dotOnly = await drop(null, 'migration', [reservedDotFile], '章节/复习');
+  assert.equal(dotOnly.ok, false);
+  assert.equal(dotOnly.materials.length, 0);
+  assert.equal(dotOnly.errors.length, 1);
+  assert.match(dotOnly.errors[0], /\.qishi-import-/);
+  assert.deepEqual(await fs.readdir(path.join(libraryRoot, 'migration', '章节', '复习')), []);
+  assert.deepEqual(stores[0].readState().materials, beforeDotDrop);
+  const mixedDrop = await drop(null, 'migration', [reservedDotFile, reservedUpperFile, normalNotesFile], '章节/复习');
+  assert.equal(mixedDrop.ok, true);
+  assert.equal(mixedDrop.materials.length, 1);
+  assert.equal(mixedDrop.materials[0].name, 'normal-notes.txt');
+  assert.equal(mixedDrop.errors.length, 2);
+  assert.deepEqual(await fs.readdir(path.join(libraryRoot, 'migration', '章节', '复习')), ['normal-notes.txt']);
+  result = await sync(result.collections);
+  assert(result.materials.some((entry) => entry.folder === '章节/复习' && entry.name === 'normal-notes.txt'));
+  assert(!result.materials.some((entry) => entry.name.toLowerCase().startsWith('.qishi-import-')));
   for (const store of stores) store.close();
   await fs.rm(root, { recursive: true, force: true });
   console.log('PASS: file sync, chat persistence, library relocation preserves originals and rejects occupied folders');

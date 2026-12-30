@@ -209,6 +209,7 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
         const stat = await fs.lstat(source);
         if (!stat.isFile() || stat.isSymbolicLink()) { errors.push(`${path.basename(source)}：仅支持普通文件，不支持文件夹或链接`); continue; }
         const id = crypto.randomUUID(), name = path.basename(source);
+        if (name.toLowerCase().startsWith('.qishi-import-')) { errors.push(`${name}：文件名不能以系统保留前缀 .qishi-import- 开头`); continue; }
         let storedPath, uncertainCopy = false;
         const staged = path.join(targetDirectory, '.qishi-import-' + id);
         try {
@@ -286,9 +287,9 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     const stagedFiles = [];
     const result = await importMaterialPaths(item.courseId, [source], folder, stagedFiles);
     if (!result.ok) throw new Error(result.errors.join('；'));
-    const updated = { ...item, ...result.materials[0], id: item.id, topic: item.topic };
+    const updated = { ...item, ...result.materials[0], id: item.id, topic: item.topic, addedAt: item.addedAt || result.materials[0].addedAt };
     try {
-      await persistState({ materials: state.materials.map((entry) => entry.storedPath === source ? updated : entry) });
+      await persistState({ materials: state.materials.map((entry) => entry.id === item.id && entry.storedPath === item.storedPath ? updated : entry) });
       try { await fs.unlink(source); }
       catch (error) {
         await persistState({ materials: state.materials });
