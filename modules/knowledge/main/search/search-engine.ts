@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { KnowledgeCategory } from '../../contracts/classification/classification-types';
 import type { ParserType } from '../../contracts/parser/document-types';
-import { highlightRanges, normalizeSearchQuery } from './search-query';
+import { asciiLower, highlightRanges, normalizeSearchQuery } from './search-query';
 import type { KnowledgeSearchQuery, KnowledgeSearchResult } from '../../contracts/search/search-types';
 import { contentFingerprint, createLocator, fragmentFromSource } from '../citation/citation-fragment';
 import { ANALYSIS_VERSION, type DocumentCategory } from '../../contracts/analysis/analysis-types';
@@ -64,17 +64,38 @@ export function searchDocumentPages(filename: string, options: KnowledgeSearchQu
         page_number: number; category: KnowledgeCategory | DocumentCategory | null; category_source: 'manual' | 'ai' | null;
         snippet: string; snippet_start: number; content_length: number; location_count: number;
       }[];
-    const location = db.prepare(`SELECT path,filename FROM knowledge_file_locations WHERE file_id=? AND folder_id=? ORDER BY path_key LIMIT 1`);
+    const location = db.prepare(`SELECT path,filename,folder_id,path_key FROM knowledge_file_locations
+      WHERE file_id=? AND (?='' OR folder_id=?) ORDER BY path_key, folder_id LIMIT 1`);
     const line = db.prepare(`SELECT 1+length(substr(content,1,?))-length(replace(substr(content,1,?),char(10),'')) AS start_line
       FROM knowledge_document_pages WHERE document_id=? AND page_number=?`);
+    const extra = db.prepare(`SELECT substr(content, max(1, instr(lower(content), lower(?1))-60), 240) AS snippet,
+      max(0, instr(lower(content), lower(?1))-61) AS offset
+      FROM knowledge_document_pages WHERE document_id=?2 AND page_number=?3`);
     const hits = rows.map(row => {
-      const scoped = folderId ? location.get(`knowledge_${row.file_hash}`, folderId) as { path: string; filename: string } : null;
+      const copy = location.get('knowledge_' + row.file_hash, folderId, folderId) as
+        { path: string; filename: string; folder_id: string; path_key: string };
+      if (!copy?.folder_id || !copy.path_key) throw new Error('没有可用的登记位置，请重新检索');
       const startOffset = row.snippet_start - 1;
       const startLine = row.parser_type === 'txt' || row.parser_type === 'markdown'
         ? (line.get(startOffset, startOffset, row.document_id, row.page_number) as { start_line: number }).start_line : 1;
       const source = { fileHash: row.file_hash, documentId: row.document_id, parserVersion: row.parser_version, pageNumber: row.page_number,
         locator: createLocator(row.parser_type, startOffset, row.snippet, startLine), contentFingerprint: contentFingerprint(row.snippet) };
-      return { source, fragment: fragmentFromSource(source), fileHash: row.file_hash, filename: scoped?.filename ?? row.filename, path: scoped?.path ?? row.path,
+      const additional = [];
+      const covered = [asciiLower(row.snippet)];
+      for (const term of terms.slice(1)) {
+        if (covered.some(text => text.includes(asciiLower(term)))) continue;
+        const part = extra.get({ '?1': term, '?2': row.document_id, '?3': row.page_number }) as { snippet: string; offset: number };
+        const firstLine = row.parser_type === 'txt' || row.parser_type === 'markdown'
+          ? (line.get(part.offset, part.offset, row.document_id, row.page_number) as { start_line: number }).start_line : 1;
+        const partSource = { ...source, locator: createLocator(row.parser_type, part.offset, part.snippet, firstLine),
+          contentFingerprint: contentFingerprint(part.snippet) };
+        additional.push({ term, source: partSource, fragment: fragmentFromSource(partSource),
+          snippet: part.snippet, highlights: highlightRanges(part.snippet, terms),
+          before: part.offset > 0, after: part.offset + Array.from(part.snippet).length < row.content_length });
+        covered.push(asciiLower(part.snippet));
+      }
+      return { source, fragment: fragmentFromSource(source), ...(additional.length ? { additional } : {}), fileHash: row.file_hash,
+        filename: copy.filename, path: copy.path, location: { folderId: copy.folder_id, key: copy.path_key },
         title: row.title, parserType: row.parser_type, parserVersion: row.parser_version, pageNumber: row.page_number,
         locationCount: row.location_count, category: row.category, categorySource: row.category_source,
         snippet: row.snippet, highlights: highlightRanges(row.snippet, terms), before: row.snippet_start > 1,

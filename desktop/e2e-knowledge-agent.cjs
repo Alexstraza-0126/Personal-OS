@@ -136,8 +136,46 @@ async function verify() {
     const button = name => page.getByRole('button', { name, exact: true });
     await page.reload();
     await button('AI 助理').click();
+    const draftInput = page.getByLabel('AI 消息', { exact: true });
+    const character = page.locator('.ai-character-pane');
+    const conversation = page.locator('.ai-conversation-pane');
+    async function checkCollapse(hint) {
+      const notice = page.locator('.ai-page > header').getByText(hint);
+      await notice.waitFor();
+      await draftInput.fill('界面重排保留草稿');
+      await character.waitFor({ state: 'visible' });
+      const before = await conversation.boundingBox();
+      await button('折叠角色栏').press('Enter');
+      assert.equal(await button('展开角色栏').getAttribute('aria-expanded'), 'false');
+      await character.waitFor({ state: 'hidden' });
+      assert.equal(await character.isVisible(), false);
+      await page.waitForFunction(({ width, height }) => {
+        const box = document.querySelector('.ai-conversation-pane')?.getBoundingClientRect();
+        return box && (box.width > width || box.height > height);
+      }, before);
+      const after = await conversation.boundingBox();
+      assert.ok(after.width > before.width || after.height > before.height);
+      assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
+      assert.ok(await notice.isVisible());
+      await button('展开角色栏').press('Space');
+      assert.equal(await button('折叠角色栏').getAttribute('aria-expanded'), 'true');
+      // The button state can update before the character has a visible layout box.
+      await character.waitFor({ state: 'visible' });
+      assert.equal(await character.isVisible(), true);
+      assert.equal(await draftInput.inputValue(), '界面重排保留草稿');
+      assert.ok(await notice.isVisible());
+    }
+
+    await checkCollapse('对话保存在本机');
+    await button('管家').click();
+    await checkCollapse('管家可并行处理多项任务');
+    await page.getByRole('region', { name: '管家任务' }).waitFor();
+    assert.equal(await page.locator('.ai-empty-state').count(), 0);
+    await button('退出管家模式').click();
     await button('问资料').click();
     await page.getByLabel('工具调用方式').waitFor();
+    await checkCollapse('资料问答保存在本机');
+    assert.equal(await application.evaluate(() => global.requests.length), 0);
     assert.equal(await page.locator('.knowledge-mode').getByRole('combobox').count(), 1);
     async function send(text) {
       await page.getByLabel('AI 消息', { exact: true }).fill(text);
@@ -153,9 +191,18 @@ async function verify() {
     const source = page.locator('.answer-sources button').filter({ hasText: '[E3]' });
     await source.click();
     await page.locator('.answer-sources blockquote').filter({ hasText: '交一份合成报告' }).waitFor();
+    await button('固定此引用').click();
+    await page.locator('.answer-sources button').filter({ hasText: '[E2]' }).click();
+    await page.locator('.answer-sources blockquote').filter({ hasText: '交付时间为周三' }).waitFor();
+    assert.equal(await page.locator('.answer-sources blockquote').count(), 2);
+    await button('取消固定').click();
+    assert.equal(await page.locator('.answer-sources blockquote').count(), 1);
     await page.getByLabel('工具调用方式').selectOption('json');
     await send('再检查一下要求');
     await page.getByText('已找到相关要求。[E1]', { exact: true }).waitFor();
+    await button('退出资料问答').click();
+    await button('问资料').click();
+    assert.equal(await page.getByLabel('工具调用方式').inputValue(), 'json');
     await button('退出资料问答').click();
     await send('你好');
     await page.getByText('普通对话已恢复', { exact: true }).waitFor();

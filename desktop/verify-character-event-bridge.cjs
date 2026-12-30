@@ -177,6 +177,45 @@ test('AI 回复期间真实保存反馈不会丢失，结束后 celebrating 优�
   assert.equal(rig.state().visualState, 'idle');
 });
 
+test('AI 思考或回复期间真实保存后请求失败，保留 celebrating 不被 surprised 覆盖', () => {
+  const rig = fixture();
+  rig.emit('thinking_start', 'a');
+  rig.emit('TaskCompleted');
+  assert.equal(rig.state().visualState, 'thinking');
+  rig.emit('request_failed', 'a');
+  assert.equal(rig.state().activity, 'idle');
+  assert.equal(rig.state().visualState, 'celebrating');
+  assert.equal(rig.state().mood, 'excited');
+  assert.equal(rig.state().remainingDuration, 5000);
+  rig.advance(4999);
+  assert.equal(rig.state().visualState, 'celebrating');
+  rig.advance(5000);
+  assert.equal(rig.state().visualState, 'idle');
+
+  const speaking = fixture();
+  speaking.emit('thinking_start', 'b');
+  speaking.emit('planning_success', 'b');
+  speaking.emit('response_start', 'b');
+  speaking.emit('AiScheduleSaved');
+  speaking.emit('request_failed', 'b');
+  assert.equal(speaking.state().visualState, 'celebrating');
+  assert.equal(speaking.state().remainingDuration, 5000);
+  speaking.advance(5000);
+  assert.equal(speaking.state().visualState, 'idle');
+
+  const failed = fixture();
+  failed.emit('thinking_start', 'c');
+  failed.emit('planning_success', 'c');
+  failed.emit('request_failed', 'c');
+  assert.equal(failed.state().visualState, 'surprised');
+  assert.equal(failed.state().mood, 'surprised');
+  assert.equal(failed.state().remainingDuration, 1600);
+  failed.advance(1599);
+  assert.equal(failed.state().visualState, 'surprised');
+  failed.advance(1600);
+  assert.equal(failed.state().visualState, 'idle');
+});
+
 test('Host routes acknowledged actions without sharing chat text or reviving disposed sessions', () => {
   const source = fs.readFileSync(path.join(__dirname, '../app/page.tsx'), 'utf8');
   const root = path.resolve(__dirname, '..');

@@ -12,7 +12,7 @@ import type { KnowledgeContextRequest, KnowledgeContextResult, KnowledgeToolRequ
 import { checkKnowledgeContext, runKnowledgeTool } from './retrieval';
 import { SearchService } from './search/search-service';
 import { checkSearchSource } from './search/search-source';
-import type { KnowledgeSearchQuery } from '../contracts/search/search-types';
+import type { KnowledgeSearchQuery, SearchLocation } from '../contracts/search/search-types';
 import { validateHash } from './parser/document-store';
 import { KnowledgeCitationResolver } from './citation/knowledge-citation-resolver';
 import type { KnowledgeCitation, KnowledgeCitationSource } from '../contracts/citation/citation-types';
@@ -60,7 +60,7 @@ export class KnowledgeManager {
     this.classificationProvider = options.classificationProvider ?? createClassificationProvider(
       options.getAiConfig ?? (() => Promise.resolve({ endpoint: '', model: '', apiKey: '' })), options.classificationFetch);
     this.classificationQueue = new ClassificationQueue(this.database.classifications, this.database.documents,
-      this.classificationProvider, options.classificationTimeoutMs);
+      this.classificationProvider, hash => this.database.hasActiveFile(hash), options.classificationTimeoutMs);
     this.searchService = new SearchService(filename, options.searchWorkerPath, options.searchTimeoutMs);
     this.citationResolver = new KnowledgeCitationResolver(this.database.citations, hash => this.database.getFile(hash), () => this.database.listFolders());
     this.getCourses = options.getCourses ?? (() => Promise.resolve([]));
@@ -141,15 +141,12 @@ export class KnowledgeManager {
     });
   }
   listExplorerDirectories(folderId: string) { this.database.getFolder(folderId); return this.database.explorer.directories(folderId); }
-  browseExplorer(options: ExplorerQuery): ExplorerResult {
-    if (!options || typeof options !== 'object') throw new Error('浏览参数无效');
-    const { folderId, directoryKey = '', query = '', category = '', course = '', sourceKey = '', pendingOnly = false, sort = 'name', direction = 'asc', limit = 25, offset = 0 } = options;
-    if (typeof folderId !== 'string') throw new Error('浏览参数无效');
-    const folder = folderId ? this.database.getFolder(folderId) : null;
-    if ([directoryKey, query, category, course, sourceKey].some(value => typeof value !== 'string' || value.length > 32768) || query.length > 500 || typeof pendingOnly !== 'boolean'
-      || !['name','extension','course','size','modifiedAt','status'].includes(sort) || !['asc','desc'].includes(direction)
-      || !Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0
-      || category && ![...DOCUMENT_CATEGORIES, 'assignments'].includes(category)) throw new Error('浏览参数无效');
+  private explorerCache?: {
+    revision: string;
+    value: ReturnType<KnowledgeManager['buildExplorerView']>;
+  };
+
+  private buildExplorerView() {
     const folders = this.database.listFolders(), sections = new Map<string, ReturnType<typeof this.database.assignments.getAssignmentSections>>();
     const global = folders.flatMap(root => this.database.explorer.snapshot(root.id).map(node => {
       const file = explorerView(node, folders, this.courses);
@@ -162,16 +159,8 @@ export class KnowledgeManager {
       file.hasAssignment = file.assignmentLocations.some(section => section.sectionType === 'assignment' && section.status === 'confirmed');
       return file;
     }));
-    const all = folderId ? global.filter(node => node.folderId === folderId) : global;
-    const files = all.filter(node => node.kind === 'file'), active = files.filter(node => !node.missing);
     const globalActive = global.filter(node => node.kind === 'file' && !node.missing);
-    const summary: ExplorerResult['summary'] = { files: active.length, types: {}, recognized: 0, pending: 0, failed: 0, unsupported: 0, missing: files.length - active.length };
-    const groups = new Map<string, { course: string; total: number; categories: Map<string, number>; sources: Map<string, { source: typeof active[number]['source']; total: number; categories: Map<string, number> }> }>();
-    for (const file of active) {
-      summary.types[file.extension || '无扩展名'] = (summary.types[file.extension || '无扩展名'] ?? 0) + 1;
-      if (file.category === 'unknown' || file.category === 'other' && file.categorySource !== 'user') summary.pending++; else summary.recognized++;
-      if (file.status === 'failed') summary.failed++; if (file.status === 'unsupported') summary.unsupported++;
-    }
+    const groups = new Map<string, { course: string; total: number; categories: Map<string, number>; sources: Map<string, { source: typeof globalActive[number]['source']; total: number; categories: Map<string, number> }> }>();
     for (const file of globalActive) {
       const name = file.course.courseName ?? '待确认', group = groups.get(name) ?? { course: name, total: 0, categories: new Map(), sources: new Map() }; group.total++;
       const key = file.category === 'course_material' ? 'lecture_slide' : file.category;
@@ -185,18 +174,52 @@ export class KnowledgeManager {
       group.sources.set(file.source.key, source);
       groups.set(name, group);
     }
+    return { global,
+      groups: [...groups.values()].sort((a,b) => a.course.localeCompare(b.course, 'zh-CN')).map(group => ({ course: group.course, total: group.total, categories: [...group.categories].map(([category, count]) => ({ category, count })),
+        sources: [...group.sources.values()].sort((a,b) => a.source.path.localeCompare(b.source.path, 'zh-CN')).map(source => ({ ...source, categories: [...source.categories].map(([category, count]) => ({ category, count })) })) })),
+      reviewCount: new Set(globalActive.filter(node => node.needsReview).map(node => node.hash)).size,
+    };
+  }
+  browseExplorer(options: ExplorerQuery): ExplorerResult {
+    if (!options || typeof options !== 'object') throw new Error('浏览参数无效');
+    const { folderId, directoryKey = '', query = '', category = '', course = '', sourceKey = '', pendingOnly = false, sort = 'name', direction = 'asc', limit = 25, offset = 0 } = options;
+    if (typeof folderId !== 'string') throw new Error('浏览参数无效');
+    const folder = folderId ? this.database.getFolder(folderId) : null;
+    if ([directoryKey, query, category, course, sourceKey].some(value => typeof value !== 'string' || value.length > 32768) || query.length > 500 || typeof pendingOnly !== 'boolean' || (options.failedOnly !== undefined && typeof options.failedOnly !== 'boolean')
+      || !['name','extension','course','size','modifiedAt','status'].includes(sort) || !['asc','desc'].includes(direction)
+      || !Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0
+      || category && ![...DOCUMENT_CATEGORIES, 'assignments'].includes(category)) throw new Error('浏览参数无效');
+    const revision = JSON.stringify([this.database.explorerRevision(), this.courses]);
+    if (this.explorerCache?.revision !== revision) {
+      this.explorerCache = { revision, value: this.buildExplorerView() };
+    }
+    const { global, groups, reviewCount } = this.explorerCache.value;
+    const all = folderId ? global.filter(node => node.folderId === folderId) : global;
+    const files = all.filter(node => node.kind === 'file'), active = files.filter(node => !node.missing);
+    const summary: ExplorerResult['summary'] = { files: active.length, types: {}, recognized: 0, pending: 0, failed: 0, unsupported: 0, missing: files.length - active.length };
+    for (const file of active) {
+      summary.types[file.extension || '无扩展名'] = (summary.types[file.extension || '无扩展名'] ?? 0) + 1;
+      if (file.category === 'unknown' || file.category === 'other' && file.categorySource !== 'user') summary.pending++; else summary.recognized++;
+      if (file.status === 'failed') summary.failed++; if (file.status === 'unsupported') summary.unsupported++;
+    }
     const current = directoryKey || (folder ? this.database.explorer.directories(folder.id).find(node => node.parentKey === '')?.key : '') || '';
-    let filtered = all.filter(node => node.key !== current && (!folder || query || category || course || sourceKey || pendingOnly ? node.kind === 'file' : node.parentKey === current)
+    let filtered = all.filter(node => node.key !== current && (!options.failedOnly || (!node.missing && node.status === 'failed')) && (!folder || options.failedOnly || query || category || course || sourceKey || pendingOnly ? node.kind === 'file' : node.parentKey === current)
       && (!query || `${node.name}\n${node.path}`.toLowerCase().includes(query.trim().toLowerCase()))
       && (!category || node.category === category || category === 'lecture_slide' && node.category === 'course_material' || (category === 'assignment' || category === 'assignments') && node.assignmentCount > 0 || category === 'solution' && node.assignmentLocations.some(section => section.sectionType === 'solution' || section.sectionType === 'mixed'))
       && (!course || (node.course.courseName ?? '待确认') === course) && (!sourceKey || node.source.key === sourceKey) && (!pendingOnly || node.needsReview));
     filtered.sort((a, b) => a.kind !== b.kind ? a.kind === 'directory' ? -1 : 1 : (direction === 'desc' ? -1 : 1) *
       (sort === 'size' ? a.size - b.size : String(sort === 'course' ? a.course.courseName ?? '' : a[sort]).localeCompare(String(sort === 'course' ? b.course.courseName ?? '' : b[sort]), 'zh-CN', { numeric: true })) || a.key.localeCompare(b.key));
     if (pendingOnly) filtered = [...new Map(filtered.map(node => [node.hash, node])).values()];
-    return { entries: filtered.slice(offset, offset + limit), total: filtered.length, summary,
-      groups: [...groups.values()].sort((a,b) => a.course.localeCompare(b.course, 'zh-CN')).map(group => ({ course: group.course, total: group.total, categories: [...group.categories].map(([category, count]) => ({ category, count })),
-        sources: [...group.sources.values()].sort((a,b) => a.source.path.localeCompare(b.source.path, 'zh-CN')).map(source => ({ ...source, categories: [...source.categories].map(([category, count]) => ({ category, count })) })) })),
-      reviewCount: new Set(globalActive.filter(node => node.needsReview).map(node => node.hash)).size,
+    const entries = structuredClone(filtered.slice(offset, offset + limit));
+    if (options.failedOnly) {
+      for (const entry of entries) {
+        if (!entry.hash) continue;
+        const status = this.database.documents.getStatus(entry.hash);
+        entry.failure = { code: status?.errorCode || '', reason: status?.errorMessage || '未能解析文件' };
+      }
+    }
+    return { entries, total: filtered.length, summary,
+      groups: structuredClone(groups), reviewCount,
       recognition: this.recognitionStates.get(folderId) ?? { running: false, processed: 0, total: 0 } };
   }
   getExplorerFile(folderId: string, key: string) {
@@ -330,18 +353,22 @@ export class KnowledgeManager {
     if (this.closed || revision !== this.accessRevision) throw new Error('资料库已变化，请重新提问。');
   }
   searchDocuments(options: KnowledgeSearchQuery) { return this.searchService.search(options); }
-  createCitation(source: KnowledgeCitationSource) { return this.enqueue(() => this.citationResolver.createCitation(source)); }
+  createCitation(source: KnowledgeCitationSource, location?: SearchLocation) {
+    return this.enqueue(() => this.citationResolver.createCitation(source, location));
+  }
   getCitation(id: string) { return this.database.citations.get(id); }
-  resolveCitation(citation: KnowledgeCitation) { return this.enqueue(() => this.citationResolver.resolveCitation(citation)); }
+  resolveCitation(citation: KnowledgeCitation, location?: SearchLocation) {
+    return this.enqueue(() => this.citationResolver.resolveCitation(citation, location));
+  }
   validateCitation(citation: KnowledgeCitation) { return this.enqueue(() => this.citationResolver.validateCitation(citation)); }
   getCitationSource(citation: KnowledgeCitation) { return this.enqueue(() => this.citationResolver.getCitationSource(citation)); }
   getSearchIndexInfo() { return this.database.search.getInfo(); }
   rebuildSearchIndex() { return this.enqueue(() => this.database.search.rebuild()); }
-  checkDocumentSource(fileHash: string, folderId = '') {
+  checkDocumentSource(fileHash: string, folderId = '', location?: SearchLocation) {
     if (this.closed) throw new Error('资料索引服务已关闭');
     validateHash(fileHash);
     if (typeof folderId !== 'string' || folderId.length > 100) throw new Error('资料目录 ID 无效');
-    return checkSearchSource(fileHash, this.database.getFile(fileHash), this.database.listFolders(), folderId);
+    return checkSearchSource(fileHash, this.database.getFile(fileHash), this.database.listFolders(), folderId, location);
   }
   async whenIdle() { await this.queue.catch(() => {}); await this.recognition.catch(() => {}); await Promise.all([this.parserQueue.whenIdle(), this.classificationQueue.whenIdle(), this.searchService.whenIdle(), this.analysisQueue.whenIdle()]); }
   close(): Promise<void> {

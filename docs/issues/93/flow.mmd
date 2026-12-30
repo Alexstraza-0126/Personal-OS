@@ -1,0 +1,15 @@
+flowchart TD
+    Open["打开重要日管理器"] --> Frame["限高并保留关闭和完成按钮"]
+    Frame --> Body["滚动区显示假期、表单与列表"]
+    Body --> Action{"用户操作"}
+    Action -->|搜索或切换状态| Match["按名称、备注和有效发生日匹配"]
+    Match --> Found{"有匹配记录？"}
+    Found -->|是| Rows["按原编号显示可见记录"]
+    Found -->|否| Empty["显示无匹配提示"]
+    Action -->|清除筛选| All["恢复全部记录"]
+    Rows -->|编辑| Edit["聚焦表单中的名称框"]
+    Edit --> Action
+    Rows --> Action
+    Empty --> Action
+    All --> Action
+    Action -->|关闭或完成| End["退出并保留原始数据"]

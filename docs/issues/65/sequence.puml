@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "排期对话" as p1
+participant "日期解析" as p2
+participant "空闲计算" as p3
+p0 -> p1: 询问今晚空闲
+p1 -> p2: 确定当天
+p1 -> p3: 限定晚上 18:00 至午夜
+p3 -> p0: 返回当前时刻以后的空闲
+@enduml

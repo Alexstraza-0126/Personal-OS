@@ -1,0 +1,13 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "周课表" as p1
+participant "课程选择器" as p2
+participant "搜索" as p3
+p0 -> p1: 切换教学周
+p1 -> p2: 按学期起点获取本周课程
+p0 -> p3: 输入名称
+p3 -> p2: 过滤本周集合
+p3 -> p0: 展示带日期的命中课次
+@enduml
