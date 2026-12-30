@@ -17,6 +17,193 @@ function transaction(db, action) {
   catch (error) { db.exec('ROLLBACK'); throw error; }
 }
 
+const SQLITE_JOURNAL_SUFFIXES = ['-wal', '-shm', '-journal'];
+const SQLITE_SIDECAR_SUFFIXES = ['', ...SQLITE_JOURNAL_SUFFIXES];
+const SQLITE_HEADER_MAGIC = Buffer.from('SQLite format 3\0', 'utf8');
+const BUSY_FS_ERROR_CODES = new Set(['EBUSY', 'EPERM', 'EACCES', 'ETXTBSY', 'EROFS']);
+const BUSY_SQLITE_ERRCODES = new Set([3, 5, 6, 8, 10, 14]);
+
+function normalizePathForCompare(filePath) {
+  return process.platform === 'win32' || process.platform === 'darwin' ? filePath.toLowerCase() : filePath;
+}
+
+async function resolveCanonicalPath(targetPath, depth = 0) {
+  const resolved = path.resolve(targetPath);
+  if (depth > 16) return resolved;
+  try {
+    return await fs.realpath(resolved);
+  } catch (error) {
+    if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') return resolved;
+  }
+  try {
+    const stat = await fs.lstat(resolved);
+    if (stat.isSymbolicLink()) {
+      const linkTarget = await fs.readlink(resolved);
+      const canonicalParent = await resolveCanonicalPath(path.dirname(resolved), depth + 1);
+      return resolveCanonicalPath(path.resolve(canonicalParent, linkTarget), depth + 1);
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') return resolved;
+  }
+  const parent = path.dirname(resolved);
+  if (parent === resolved) return resolved;
+  const canonicalParent = await resolveCanonicalPath(parent, depth + 1);
+  return path.join(canonicalParent, path.basename(resolved));
+}
+
+async function pathExistsStrict(filePath) {
+  try {
+    await fs.lstat(filePath);
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    if (error?.code === 'ENOTDIR') {
+      throw new Error('目标路径无效或不可写入，已保留原文件，请另选路径', { cause: error });
+    }
+    throw new Error('无法检查目标路径的附属文件状态，已保留原文件，请另选路径', { cause: error });
+  }
+}
+
+function stripSqliteJournalSuffix(filePath) {
+  const comparable = normalizePathForCompare(filePath);
+  for (const suffix of SQLITE_JOURNAL_SUFFIXES) {
+    if (comparable.endsWith(suffix) && filePath.length > suffix.length) {
+      return filePath.slice(0, -suffix.length);
+    }
+  }
+  return null;
+}
+
+async function assertNoDestinationSidecars(resolvedDest, canonicalDest) {
+  const candidates = new Map();
+  for (const candidate of [resolvedDest, canonicalDest]) {
+    candidates.set(normalizePathForCompare(candidate), candidate);
+  }
+  for (const base of candidates.values()) {
+    for (const suffix of SQLITE_JOURNAL_SUFFIXES) {
+      if (await pathExistsStrict(`${base}${suffix}`)) {
+        throw new Error('目标路径存在残留或正在使用的数据库附属文件（-wal/-shm/-journal），无法安全覆盖，已保留原文件组，请另选路径');
+      }
+    }
+    const ownerBase = stripSqliteJournalSuffix(base);
+    if (ownerBase) {
+      for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
+        if (await pathExistsStrict(`${ownerBase}${suffix}`)) {
+          throw new Error('目标路径属于现有数据库附属文件组，无法安全覆盖，已保留原文件组，请另选路径');
+        }
+      }
+    }
+  }
+}
+
+async function assertSqliteTargetNotLocked(filePath) {
+  let handle;
+  const header = Buffer.alloc(100);
+  let bytesRead = 0;
+  try {
+    handle = await fs.open(filePath, 'r');
+    ({ bytesRead } = await handle.read(header, 0, header.length, 0));
+  } catch (error) {
+    if (error?.code === 'ENOENT') return;
+    if (BUSY_FS_ERROR_CODES.has(error?.code)) {
+      throw new Error('目标路径当前被占用或无权覆盖，已保留原文件，请另选路径', { cause: error });
+    }
+    throw error;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+  if (bytesRead < 100 || !header.subarray(0, 16).equals(SQLITE_HEADER_MAGIC)) return;
+  if (header[18] !== 1 || header[19] !== 1) return;
+
+  let probe;
+  try {
+    probe = new DatabaseSync(filePath);
+    probe.exec('PRAGMA busy_timeout = 0');
+    probe.exec('BEGIN EXCLUSIVE');
+    probe.exec('ROLLBACK');
+  } catch (error) {
+    if (BUSY_SQLITE_ERRCODES.has(error?.errcode) || /locked|busy|readonly/i.test(error?.message || '')) {
+      throw new Error('目标路径当前被占用或无法安全覆盖，已保留原文件，请另选路径', { cause: error });
+    }
+    if (error?.errcode !== 11 && error?.errcode !== 26) throw error;
+  } finally {
+    try { probe?.close(); } catch {}
+  }
+}
+
+async function assertSafeBackupDestination(sourceFilename, resolvedDest) {
+  const canonicalSource = await resolveCanonicalPath(sourceFilename);
+  const protectedPaths = new Set();
+  for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
+    protectedPaths.add(normalizePathForCompare(`${canonicalSource}${suffix}`));
+    protectedPaths.add(normalizePathForCompare(await resolveCanonicalPath(`${sourceFilename}${suffix}`)));
+  }
+  const canonicalDest = await resolveCanonicalPath(resolvedDest);
+  if (protectedPaths.has(normalizePathForCompare(canonicalDest))) {
+    throw new Error('不能覆盖正在使用的数据库');
+  }
+
+  await assertNoDestinationSidecars(resolvedDest, canonicalDest);
+
+  let lstatInfo;
+  try {
+    lstatInfo = await fs.lstat(resolvedDest);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return;
+    if (error?.code === 'ENOTDIR') {
+      throw new Error('目标路径无效或不可写入，已保留原文件，请另选路径', { cause: error });
+    }
+    if (BUSY_FS_ERROR_CODES.has(error?.code)) {
+      throw new Error('目标路径当前被占用或无权覆盖，已保留原文件，请另选路径', { cause: error });
+    }
+    throw error;
+  }
+
+  if (lstatInfo.isDirectory()) {
+    throw new Error('目标路径是目录，无法覆盖，请另选路径');
+  }
+
+  let effectiveStat = lstatInfo;
+  if (lstatInfo.isSymbolicLink()) {
+    try {
+      effectiveStat = await fs.stat(resolvedDest);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return;
+      if (BUSY_FS_ERROR_CODES.has(error?.code)) {
+        throw new Error('目标路径当前被占用或无权覆盖，已保留原文件，请另选路径', { cause: error });
+      }
+      throw error;
+    }
+    if (effectiveStat.isDirectory()) {
+      throw new Error('目标路径是目录，无法覆盖，请另选路径');
+    }
+  }
+
+  if (!effectiveStat.isFile()) {
+    throw new Error('目标路径不是可覆盖的普通文件，已保留原文件，请另选路径');
+  }
+
+  try {
+    await fs.access(resolvedDest, fs.constants.W_OK);
+  } catch (error) {
+    if (BUSY_FS_ERROR_CODES.has(error?.code)) {
+      throw new Error('目标路径当前被占用或无权覆盖，已保留原文件，请另选路径', { cause: error });
+    }
+    if (error?.code !== 'ENOENT') throw error;
+  }
+
+  await assertSqliteTargetNotLocked(canonicalDest);
+}
+
+async function removeSqliteArtifacts(filePath, includePrimary = true) {
+  const targets = includePrimary ? SQLITE_SIDECAR_SUFFIXES : SQLITE_SIDECAR_SUFFIXES.slice(1);
+  await Promise.all(
+    targets.map((suffix) =>
+      fs.rm(`${filePath}${suffix}`, { force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {}),
+    ),
+  );
+}
+
 class PersonalOsStore {
   constructor(filename) {
     this.filename = filename;
@@ -26,13 +213,45 @@ class PersonalOsStore {
   close() { if (this.db) { this.db.close(); this.db = null; } }
 
   async backupTo(destination) {
-    if (path.resolve(destination).toLowerCase() === path.resolve(this.filename).toLowerCase()) throw new Error('不能覆盖正在使用的数据库');
-    await backup(this.db, destination);
-    const copy = new DatabaseSync(destination, { readOnly: true });
+    if (!this.db) throw new Error('数据库尚未打开');
+    if (typeof destination !== 'string' || !destination.trim()) throw new Error('无效的备份路径');
+    const resolvedDest = path.resolve(destination);
+    await assertSafeBackupDestination(this.filename, resolvedDest);
+
+    const tempFile = `${resolvedDest}.${crypto.randomUUID()}.tmp`;
+    let committed = false;
     try {
-      if (copy.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw new Error('数据库备份校验失败');
-    } finally { copy.close(); }
-    return destination;
+      await backup(this.db, tempFile);
+      const copy = new DatabaseSync(tempFile, { readOnly: true });
+      try {
+        let checks;
+        try {
+          checks = copy.prepare('PRAGMA quick_check').all();
+        } catch (error) {
+          throw new Error('数据库备份校验失败', { cause: error });
+        }
+        if (checks.length !== 1 || checks[0]?.quick_check !== 'ok') throw new Error('数据库备份校验失败');
+      } finally {
+        copy.close();
+      }
+      await removeSqliteArtifacts(tempFile, false);
+      await assertSafeBackupDestination(this.filename, resolvedDest);
+      try {
+        await fs.rename(tempFile, resolvedDest);
+      } catch (error) {
+        if (BUSY_FS_ERROR_CODES.has(error?.code)) {
+          throw new Error('目标路径当前被占用或无权覆盖，已保留原文件，请另选路径', { cause: error });
+        }
+        if (error?.code === 'EISDIR') {
+          throw new Error('目标路径是目录，无法覆盖，请另选路径', { cause: error });
+        }
+        throw error;
+      }
+      committed = true;
+      return destination;
+    } finally {
+      if (!committed) await removeSqliteArtifacts(tempFile, true);
+    }
   }
 
   async open(legacyPath, defaults) {
