@@ -103,7 +103,7 @@ export function AssistantPreview() {
   const [actions, setActions] = useState<ComponentProps<typeof PlanProposalCards>['actions']>([]);
   const [busy, setBusy] = useState(false);
   const [cancelable, setCancelable] = useState(false);
-  const [proposalId, setProposalId] = useState<string | null>(null);
+  const [, setProposalId] = useState<string | null>(null);
   const providerRequest = useRef<AbortController | null>(null);
   const planningDialogue = useRef<TurnPorts['planningDialogue']['current']>(null);
   const planningContextStart = useRef(0);
@@ -124,8 +124,7 @@ export function AssistantPreview() {
       setTaskActionError:quiet, rejectBatch:async () => {setActions([]);return true;},
       stageActions:async batch => {setActions(batch); setProposalId('synthetic');return 'synthetic';},
       performTaskAction:async () => {}, hydrated:true, saveError:'', saveGeneration:{current:1}, setPlanningCanContinue:quiet,
-      proposalLock:{current:false}, draftQueue:completed, pendingProposalId:proposalId, setBatchActions:setActions,
-      setPendingProposalId:setProposalId, setProposalTaskDraft:quiet, setProposalOverlaps:quiet, pendingProposalBasis:{current:undefined},
+      retireProposal: async () => { setActions([]); setProposalId(null); },
       setProposalError:quiet, aiNeedsKey:false, showNotice:quiet, readDetail:async () => 'standard', refreshAgenda:async () => {},
       getAgentContext:clock => async () => ({calendar:{source:'desktop',capturedAt:clock(),calendarRevision:1,complete:true,courses:[],events:[],annotations:[]},
         tasks:{source:'desktop',capturedAt:clock(),calendarRevision:1,complete:true,format:'records',tasks:[],calendarBlocks:[]}}),

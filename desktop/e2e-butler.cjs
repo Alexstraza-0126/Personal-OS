@@ -96,15 +96,52 @@ async function verify() {
   let application;
   try {
     application = await electron.launch({ executablePath: electronExecutable(), args: [bootstrap], env, timeout: 30000 });
-    const page = await application.firstWindow();
-    page.setDefaultTimeout(12000);
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.waitForFunction(() => !!window.qishiDesktop?.saveAiConfig);
-    await page.evaluate(() => window.qishiDesktop.saveAiConfig({
+    const watch = page => {
+      page.setDefaultTimeout(12000);
+      page.on('pageerror', error => errors.push(error.message));
+    };
+    const initial = await application.firstWindow();
+    watch(initial);
+    await initial.waitForFunction(() => !!window.qishiDesktop?.saveAiConfig);
+    await initial.evaluate(() => window.qishiDesktop.saveAiConfig({
       endpoint: 'https://fixture.invalid/v1', model: 'synthetic', apiKey: '',
     }));
-    await page.reload();
+    // Run the same bundle with the development preload. Inspect the renderer's
+    // report directly, so main-process AI and SQLite blockers cannot mask a regression.
+    const opened = application.waitForEvent('window', { timeout: 30000 });
+    application.once('window', watch);
+    await application.evaluate(async ({ BrowserWindow, ipcMain }, preload) => {
+      const original = BrowserWindow.getAllWindows()[0];
+      const idle = { phase: 'idle', requestId: null, status: 'waiting', reasons: [] };
+      ipcMain.handle('qishi:dev-restart:state', () => idle);
+      let probe;
+      ipcMain.handle('qishi:dev-restart:request', async ({ sender }) => {
+        probe = Promise.withResolvers();
+        const timeout = setTimeout(() => probe.reject(Error('Missing renderer readiness report')), 12000);
+        sender.send('qishi:dev-restart:check', { requestId: 'fixture', preserveChatDraft: false });
+        try { return await probe.promise; } finally { clearTimeout(timeout); }
+      });
+      ipcMain.handle('qishi:dev-restart:respond', ({ sender }, report) => {
+        sender.send('qishi:dev-restart:state', idle);
+        probe.resolve(report);
+      });
+      global.confirmStarted = Promise.withResolvers();
+      global.releaseConfirmation = Promise.withResolvers();
+      ipcMain.removeHandler('qishi:personal:proposal:apply');
+      ipcMain.handle('qishi:personal:proposal:apply', async () => {
+        global.confirmStarted.resolve(true);
+        await global.releaseConfirmation.promise;
+        throw Error('Synthetic write failure');
+      });
+      const host = new BrowserWindow({ width: 1440, height: 920, webPreferences: {
+        preload, additionalArguments: ['--qishi-dev-restart'], backgroundThrottling: false,
+      } });
+      await host.loadURL(original.webContents.getURL());
+      original.close();
+    }, path.resolve(__dirname, 'preload.cjs'));
+    const page = await opened;
+    const restart = () => page.evaluate(() => window.qishiDesktop.devRestart.request());
     const button = name => page.getByRole('button', { name, exact: true });
     const composer = page.getByLabel('AI 消息', { exact: true });
     const panel = page.getByRole('region', { name: '管家任务' });
@@ -143,6 +180,11 @@ async function verify() {
     // Neither specialist can finish before both have started and a separate chat has returned.
     const planning = await waitForProvider('planningStarted');
     const tasks = await waitForProvider('tasksStarted');
+    await button('退出管家模式').click();
+    const running = await restart();
+    assert.equal(running.status, 'waiting');
+    assert.ok(running.reasons.includes('ai_request'));
+    await button('管家 · 2 项未完成').click();
     assert.notEqual(planning.prompt, tasks.prompt);
     assert.doesNotMatch(JSON.stringify(planning.input), /列出待办/);
     assert.doesNotMatch(JSON.stringify(tasks.input), /查看今日课程/);
@@ -218,7 +260,25 @@ async function verify() {
     assert.match(slot.title, /复习/);
     assert.deepEqual([slot.startTime, slot.endTime], ['09:00', '10:00']);
     assert.deepEqual(await calendar(), baseline);
-    await cards.getByRole('button', { name: '取消全部', exact: true }).click();
+    await cards.getByRole('button', { name: '确认 1 项', exact: true }).click();
+    await waitForProvider('confirmStarted');
+    const confirming = await restart();
+    assert.equal(confirming.status, 'waiting');
+    assert.ok(confirming.reasons.includes('proposal_pending'));
+    const cancel = cards.getByRole('button', { name: '取消全部', exact: true });
+    assert.ok(await cancel.isDisabled());
+    assert.ok(await cards.getByRole('button', { name: '正在保存…' }).isDisabled());
+    await composer.fill('未发送的输入');
+    assert.ok(await button('发送').isDisabled());
+    await composer.press('Enter');
+    assert.equal(await composer.inputValue(), '未发送的输入');
+    await composer.fill('');
+    await application.evaluate(() => global.releaseConfirmation.resolve());
+    await cards.getByRole('alert').waitFor();
+    assert.equal((await pending()).length, 1);
+    assert.deepEqual(await calendar(), baseline);
+    assert.equal(await application.evaluate(() => global.requests.length), requests.length + 4);
+    await cancel.click();
     await cards.waitFor({ state: 'hidden' });
     assert.deepEqual(await pending(), []);
     assert.deepEqual(await calendar(), baseline);
@@ -226,6 +286,8 @@ async function verify() {
     await button('退出管家模式').click();
     await sendWithIme('你好测试', '普通聊天已收到');
     await button('问资料').waitFor();
+    assert.equal((await restart()).status, 'ready');
+    console.log('PASS: active butler and confirmation block restart, concurrent changes stay blocked and cancellation restores readiness');
     assert.deepEqual(errors, []);
     console.log('PASS: butler dispatch, parallel specialists, concurrent chat, scoped cancellation, targeted reply, read-only tools and explicit scheduling handoff without calendar writes');
   } finally {
