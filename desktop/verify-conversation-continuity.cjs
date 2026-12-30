@@ -154,6 +154,65 @@ test('D: cancellation releases every condition; new task resolves its own durati
   assert.equal(fresh.dialogue.dueAt, null);
 });
 
+void test('the dawn window includes 06:00 as a right boundary only', async () => {
+  for (const range of ['明天凌晨03:00到06:00', '明天凌晨03:00到凌晨06:00', '明天凌晨03:00到早上06:00']) {
+    const result = proposal(await runPlanningAgent('帮我安排' + range + '复习两小时', options()));
+    assert.deepEqual(result.dialogue.dailyWindow, { startTime: '03:00', endTime: '06:00' });
+    assert.equal(result.input.actions[0].endTime, '05:00');
+    const query = await runPlanningAgent('查看' + range + '的空闲时间', options());
+    assert.equal(query.status, 'query');
+    assert.match(query.reply, /03:00–06:00/);
+    assert.equal('input' in query, false);
+  }
+  for (const range of ['明天凌晨03:00到06:01', '明天凌晨06:00']) {
+    const result = await runPlanningAgent('帮我安排' + range + '复习30分钟', options());
+    assert.equal(result.status, 'clarification', result.reply);
+  }
+});
+
+void test('an omitted dawn period keeps the midnight deadline when scheduling', async () => {
+  for (const range of ['明天凌晨12:00到12:30', '明天凌晨12:00到凌晨12:30', '今晚12:00到12:30']) {
+    const plan = proposal(await runPlanningAgent('帮我安排' + range + '复习30分钟', options()));
+    const action = plan.input.actions[0];
+    assert.deepEqual(plan.dialogue.dailyWindow, { startTime: '00:00', endTime: '00:30' });
+    assert.deepEqual([action.date, action.startTime, action.endTime], [tomorrow, '00:00', '00:30']);
+    const tooLong = await runPlanningAgent('帮我安排' + range + '复习一小时', options());
+    assert.equal(tooLong.status, 'no_solution', tooLong.reply);
+  }
+  const later = proposal(await runPlanningAgent('帮我安排今晚12:00到1:00复习一小时', options()));
+  assert.equal(later.input.actions[0].date, tomorrow);
+  assert.equal(later.input.actions[0].endTime, '01:00');
+  for (const range of ['明天凌晨12:30到12:00', '明天凌晨12:30到12:15', '今晚12:30到12:00']) {
+    const result = await runPlanningAgent('帮我安排' + range + '复习30分钟', options());
+    assert.equal(result.status, 'clarification', result.reply);
+  }
+});
+
+test('a late-night start is on the following date but midnight can end the selected day', async () => {
+  const plan = proposal(await runPlanningAgent('帮我安排今晚12:00以后复习30分钟', options()));
+  assert.equal(plan.input.actions[0].date, tomorrow);
+  assert.equal(plan.input.actions[0].startTime, '00:00');
+  assert.equal(plan.input.actions[0].endTime, '00:30');
+  const query = await runPlanningAgent('查看明晚12:30以后的空闲时间', options());
+  assert.equal(query.status, 'query', query.reply);
+  assert.match(query.reply, /2026-10-22 00:30/);
+  const end = await runPlanningAgent('查看明晚11:00到12:00的空闲时间', options());
+  assert.equal(end.status, 'query', end.reply);
+  assert.match(end.reply, /2026-10-21 23:00–(?:2026-10-22 )?00:00/);
+  const unclear = await runPlanningAgent('查看晚上12:00以后的空闲时间', options());
+  assert.equal(unclear.status, 'clarification', unclear.reply);
+});
+
+test('colon clocks preserve periods and refuse contradictory hours', async () => {
+  for (const [time, expected] of [['下午3:00', '15:00'], ['15:00', '15:00'], ['中午12:00', '12:00'],
+    ['凌晨12:00', '00:00'], ['下午3:00到5:00', '15:00–17:00'], ['上午9:00到下午3:00', '09:00–15:00']]) {
+    const result = await runPlanningAgent(`查看明天${time}的空闲时间`, options());
+    assert.equal(result.status, 'query', result.reply);
+    assert.ok(result.reply.includes(tomorrow + ' ' + expected), result.reply);
+  }
+  assert.equal((await runPlanningAgent('查看明天上午15:00的空闲时间', options())).status, 'clarification');
+});
+
 test('E: pronoun follows the current unique task and fresh course occurrence', async () => {
   const readContext = async () => data({ calendar: { courses: [course()] } });
   const first = proposal(await runPlanningAgent('帮我安排明天光电子作业两小时', options({ readContext })));

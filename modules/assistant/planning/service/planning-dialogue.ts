@@ -217,10 +217,43 @@ export function updatePlanningDialogue(
   if (/重新找|换一个|换个|重新安排/.test(text) && previous?.draft) {
     next.excludedSlots.push({ startAt: previous.draft.startAt, endAt: previous.draft.endAt });
   }
-  const times = [...text.matchAll(/\d{1,2}:\d{2}/g)].map((match) =>
-    match[0].padStart(5, '0'),
-  );
-  if (times.length) {
+  let nextDayStart = false;
+  let previousPeriod = '';
+  let dawnStart = false;
+  const times = [...text.matchAll(/(凌晨|早上|上午|中午|下午|傍晚|晚上|今晚|明晚)?\s*(\d{1,2}):(\d{2})/g)].map(([, explicit, h, m], index) => {
+    let hour = Number(h);
+    const period = explicit ?? (hour > 0 && (hour < 12 || (hour === 12 && /凌晨|晚上|今晚|明晚/.test(previousPeriod))) ? previousPeriod : '');
+    previousPeriod = period;
+    if (period === '凌晨' && hour === 12) hour = 0;
+    if (period === '中午' && hour >= 1 && hour <= 2) hour += 12;
+    if (/下午|傍晚|晚上|今晚|明晚/.test(period) && hour >= 1 && hour <= 11) hour += 12;
+    if (/晚上|今晚|明晚/.test(period) && (hour === 12 || hour === 0)) {
+      if (index === 0) {
+        nextDayStart = true;
+        previousPeriod = '凌晨';
+      }
+      hour = 0;
+    }
+    if (index === 0) dawnStart = previousPeriod === '凌晨';
+    const dawnBoundary = index === 1 && hour === 6 && m === '00';
+    if ((period === '凌晨' && hour >= 6 && !dawnBoundary) || (/早上|上午/.test(period) && hour > 12)
+        || (period === '中午' && (hour < 11 || hour > 14))
+        || (period === '下午' && (hour < 12 || hour > 18))
+        || (/傍晚|晚上|今晚|明晚/.test(period) && hour !== 0 && hour < 17)) return '';
+    return `${String(hour).padStart(2, '0')}:${m}`;
+  });
+  if (times.length === 2) text = text.replace(/(?:凌晨|早上|上午|中午|下午|傍晚|晚上)(?=\s*\d{1,2}:)/g, '');
+  if (nextDayStart && (!parsed?.matched.date || !next.timeframe || next.timeframe.startDate !== next.timeframe.endDate)) {
+    next.issues.window = '晚间零点跨到次日，请明确希望开始的日期和凌晨时刻。';
+    return next;
+  }
+  if (nextDayStart && next.timeframe && !times.includes('')) {
+    const date = shiftDate(next.timeframe.startDate, 1);
+    next.timeframe = { startDate: date, endDate: date };
+  }
+  if (times.includes('')) {
+    next.issues.window = '时段和钟点不一致，请用 24 小时制确认起止时间。';
+  } else if (times.length) {
     if (times.length === 1 && validTime(times[0])) {
       next.dailyWindow = { startTime: times[0], endTime: '00:00' };
       next.preferNow = false;
@@ -231,7 +264,7 @@ export function updatePlanningDialogue(
       !/\d{1,2}:\d{2}\s*(?:到|至|[-~～—–])\s*\d{1,2}:\d{2}/.test(text) ||
       !validTime(times[0]) ||
       !validTime(times[1]) ||
-      (times[1] !== '00:00' && times[1] <= times[0])
+      ((times[1] !== '00:00' || dawnStart) && times[1] <= times[0])
     )
       next.issues.window =
         '希望在哪个时间段？请给出起止时间，例如“09:00–12:00”。';

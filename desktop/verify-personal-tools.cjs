@@ -489,6 +489,7 @@ function createPickerManagerHarness() {
   const effects = [];
   const eventRefs = [];
   const timers = new Map();
+  const intervals = new Map();
   let nextTimerId = 1;
   let stateCursor = 0;
   let refCursor = 0;
@@ -535,6 +536,7 @@ function createPickerManagerHarness() {
       }
       return eventRefs[index].wrapper;
     },
+    useLayoutEffect(fn, deps) { react.useEffect(fn, deps); },
     useCallback(fn) { return fn; },
   };
 
@@ -566,8 +568,12 @@ function createPickerManagerHarness() {
         return id;
       },
       clearTimeout(id) { timers.delete(id); },
-      setInterval() { return nextTimerId++; },
-      clearInterval() {},
+      setInterval(fn) {
+        const id = nextTimerId++;
+        intervals.set(id, fn);
+        return id;
+      },
+      clearInterval(id) { intervals.delete(id); },
       addEventListener() {},
       removeEventListener() {},
     };
@@ -585,6 +591,7 @@ function createPickerManagerHarness() {
           DialogTitle: 'DialogTitle',
         };
       }
+      if (spec === '@/components/ui/textarea') return { Textarea: 'Textarea' };
       if (spec === '@/components/ui/input') return { Input: 'Input' };
       if (spec.startsWith('./')) return loadLocalTs(spec);
       throw new Error(`Unexpected import in PickerManager test harness: ${spec}`);
@@ -639,7 +646,7 @@ function createPickerManagerHarness() {
     timers.clear();
   }
 
-  return { render, flushTimers, flushMicrotasks, unmount };
+  return { render, flushTimers, flushMicrotasks, unmount, intervals };
 }
 
 function collectNodes(node, predicate, out = []) {
@@ -685,6 +692,30 @@ function makeSnapshot(seq, picker) {
 async function verifyPickerTitleLock(core) {
   const lunch = { id: 'lunch', title: '午饭吃乜', options: ['面馆', '盖饭'] };
   const dinner = { id: 'dinner', title: '晚饭吃乜', options: ['小炒', '外卖'] };
+
+  // A refresh can replace a list even while the tabs are locked for a draw.
+  {
+    const harness = createPickerManagerHarness();
+    const session = { activeId: lunch.id, result: '', setResult: value => { session.result = value; } };
+    let snapshot = makeSnapshot(1, [lunch, dinner]);
+    const render = () => harness.render({ model: { ready: true, values: snapshot.values, snapshot }, session });
+    findButton(render(), '抽取').props.onClick();
+    const running = render();
+    for (const label of [dinner.title, '新建项目', '删除项目', '恢复示例', '添加']) {
+      assert.equal(findButton(running, label).props.disabled, true, label);
+    }
+    const tick = [...harness.intervals.values()][0];
+    tick();
+    assert.ok(lunch.options.includes(session.result));
+    snapshot = makeSnapshot(2, [dinner]);
+    session.activeId = dinner.id;
+    render();
+    assert.equal(harness.intervals.size, 0);
+    tick();
+    assert.equal(session.result, '');
+    assert.equal(findButton(render(), dinner.title).props.disabled, false);
+    harness.unmount();
+  }
 
   // (a1) Stale pendingTitle clears automatically when target ID disappears from lists, unblocking controls and never resurrecting.
   {

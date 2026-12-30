@@ -64,14 +64,17 @@ export function searchDocumentPages(filename: string, options: KnowledgeSearchQu
         page_number: number; category: KnowledgeCategory | DocumentCategory | null; category_source: 'manual' | 'ai' | null;
         snippet: string; snippet_start: number; content_length: number; location_count: number;
       }[];
-    const location = db.prepare(`SELECT path,filename FROM knowledge_file_locations WHERE file_id=? AND folder_id=? ORDER BY path_key LIMIT 1`);
+    const location = db.prepare(`SELECT path,filename,folder_id,path_key FROM knowledge_file_locations
+      WHERE file_id=? AND (?='' OR folder_id=?) ORDER BY path_key, folder_id LIMIT 1`);
     const line = db.prepare(`SELECT 1+length(substr(content,1,?))-length(replace(substr(content,1,?),char(10),'')) AS start_line
       FROM knowledge_document_pages WHERE document_id=? AND page_number=?`);
     const extra = db.prepare(`SELECT substr(content, max(1, instr(lower(content), lower(?1))-60), 240) AS snippet,
       max(0, instr(lower(content), lower(?1))-61) AS offset
       FROM knowledge_document_pages WHERE document_id=?2 AND page_number=?3`);
     const hits = rows.map(row => {
-      const scoped = folderId ? location.get(`knowledge_${row.file_hash}`, folderId) as { path: string; filename: string } : null;
+      const copy = location.get('knowledge_' + row.file_hash, folderId, folderId) as
+        { path: string; filename: string; folder_id: string; path_key: string };
+      if (!copy?.folder_id || !copy.path_key) throw new Error('没有可用的登记位置，请重新检索');
       const startOffset = row.snippet_start - 1;
       const startLine = row.parser_type === 'txt' || row.parser_type === 'markdown'
         ? (line.get(startOffset, startOffset, row.document_id, row.page_number) as { start_line: number }).start_line : 1;
@@ -91,7 +94,8 @@ export function searchDocumentPages(filename: string, options: KnowledgeSearchQu
           before: part.offset > 0, after: part.offset + Array.from(part.snippet).length < row.content_length });
         covered.push(asciiLower(part.snippet));
       }
-      return { source, fragment: fragmentFromSource(source), ...(additional.length ? { additional } : {}), fileHash: row.file_hash, filename: scoped?.filename ?? row.filename, path: scoped?.path ?? row.path,
+      return { source, fragment: fragmentFromSource(source), ...(additional.length ? { additional } : {}), fileHash: row.file_hash,
+        filename: copy.filename, path: copy.path, location: { folderId: copy.folder_id, key: copy.path_key },
         title: row.title, parserType: row.parser_type, parserVersion: row.parser_version, pageNumber: row.page_number,
         locationCount: row.location_count, category: row.category, categorySource: row.category_source,
         snippet: row.snippet, highlights: highlightRanges(row.snippet, terms), before: row.snippet_start > 1,
