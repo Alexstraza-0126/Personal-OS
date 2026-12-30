@@ -6,7 +6,29 @@ import { dailyHealth, type WorkoutSession } from './health';
 import { historyPeriod } from './history-filter';
 import type { CoachInput } from './training-coach';
 
-export function WorkoutHistory({ input, today, onEdit, onDelete, onMeal }: { input: CoachInput; today: string; onEdit: (item: WorkoutSession) => void; onDelete: (id: string) => Promise<void>; onMeal: (date?: string) => void }) {
+import { uncertainActions } from './repeat-training';
+
+type Repeat = (item: WorkoutSession, selected?: string[]) => void;
+
+function RepeatAction({ item, onRepeat }: { item: WorkoutSession; onRepeat: Repeat }) {
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const candidates = uncertainActions(item);
+  if (!candidates || !selection) return (
+    <Button variant="outline" onClick={() => candidates ? setSelection([]) : onRepeat(item)}>复用为新计划</Button>
+  );
+  return <fieldset>
+    <legend>旧记录可能含重量或备注，请只勾选动作</legend>
+    {candidates.map(action => <label key={action.id}>
+      <input type="checkbox" checked={selection.includes(action.id)} onChange={event => setSelection(
+        event.target.checked ? [...selection, action.id] : selection.filter(id => id !== action.id)
+      )} /> {action.name}
+    </label>)}
+    <Button disabled={!selection.length} onClick={() => { onRepeat(item, selection); setSelection(null); }}>复用所选动作</Button>
+    <Button variant="ghost" onClick={() => setSelection(null)}>取消复用</Button>
+  </fieldset>;
+}
+
+export function WorkoutHistory({ input, today, onRepeat, onEdit, onDelete, onMeal }: { onRepeat: Repeat; input: CoachInput; today: string; onEdit: (item: WorkoutSession) => void; onDelete: (id: string) => Promise<void>; onMeal: (date?: string) => void }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [type, setType] = useState('');
@@ -46,7 +68,7 @@ export function WorkoutHistory({ input, today, onEdit, onDelete, onMeal }: { inp
     {!records.length && filtered && <p>没有匹配的实绩，请调整或清除筛选。</p>}
     {!records.length && !filtered && <p>暂无实际训练记录。点击「记录锻炼」即可补录，已安排的计划在「训练执行」查看。</p>}
     {records.map(item => <section className="health-section" key={item.id} aria-label={`训练记录：${item.title}`}>
-      <div className="health-heading"><h3>{item.title}</h3><div className="health-actions"><Button variant="outline" onClick={() => onEdit(item)}>编辑记录</Button><Button variant="ghost" onClick={() => { setConfirmId(item.id); setMessage(''); }}>删除记录</Button></div></div>
+      <div className="health-heading"><h3>{item.title}</h3><div className="health-actions"><RepeatAction key={JSON.stringify(uncertainActions(item)?.map(action => action.id))} item={item} onRepeat={onRepeat} /><Button variant="outline" onClick={() => onEdit(item)}>编辑记录</Button><Button variant="ghost" onClick={() => { setConfirmId(item.id); setMessage(''); }}>删除记录</Button></div></div>
       <p>{item.date} {item.startTime} · {item.workoutType || '未分类'} · {item.actualDuration ?? item.duration} 分钟{item.distanceKm !== undefined ? ` · ${item.distanceKm} 公里` : ''}{item.fatigue ? ` · 主观疲劳 ${item.fatigue}/5` : ''}</p>
       <p>{item.exercises}</p>{item.exerciseEntries?.filter(entry => entry.sets.length).map(entry => <div className="history-sets" key={entry.id}>
         <strong>{entry.name}</strong>

@@ -174,7 +174,9 @@ export function normalizeWorkout(workout: WorkoutSession): WorkoutSession {
     intensity: workout.intensity || 'moderate',
     exerciseEntries:
       workout.exerciseEntries ||
-      (workout.exercises || '')
+      // A historical text field may mix performed weights, names and sensitive notes.
+      (workout.recordKind === 'actual' || ['completed', 'partial'].includes(workoutStatus(workout))
+        ? '' : (workout.exercises || ''))
         .split(/[、，,\n]/)
         .filter(Boolean)
         .map((name, order) => exercise(name.trim(), order)),
