@@ -9,6 +9,7 @@ import {
   applyPlanningMemory,
   canUseScheduleMemory,
   assertPlanningMemoryCurrent,
+  validatePlanningMemoryBasis,
   MEMORY_PROPOSAL_NOTE_PREFIX,
   PlanningMemoryError,
 } from '../memory/index';
@@ -22,17 +23,24 @@ import {
   isPlanningFollowup,
   updatePlanningDialogue,
   resolveDialogueChoice,
+  type FocusPreference,
   type PlanningDialogue,
 } from './planning-dialogue';
 import { queryCalendar } from './calendar-query';
 import { taskOperations } from '../task-intent';
 import { hasNewWorkToPlan, readCaptureDraft, queryTasks } from './task-capture';
 
+function sameFocus(a?: FocusPreference | null, b?: FocusPreference | null): boolean {
+  return !!a && !!b && a.minutes === b.minutes && a.basis.preferenceId === b.basis.preferenceId
+    && a.basis.generation === b.basis.generation && a.basis.revision === b.basis.revision;
+}
+
 /** Application orchestration only. Ordinary Chat remains owned by the existing caller. */
 export async function runPlanningAgent(
   input: string,
   options: PlanningServiceOptions,
 ): Promise<PlanningServiceResult> {
+  if (input.trim() === '继续查看') return queryCalendar(input, options);
   const conversational = Object.hasOwn(options, 'dialogue');
   const turn = routeConversationIntent(input, options.dialogue);
   const followup = conversational && turn === 'revise';
@@ -319,8 +327,29 @@ export async function runPlanningAgent(
             )
           : undefined;
       resolved = dialogueRequestOptions(dialogue, options.now(), task);
-      if (options.askForMissingDuration && resolved.defaultDuration)
-        return reply('clarification', '这项安排需要多少分钟？');
+      const offered = dialogue.offeredFocus;
+      const selection = dialogue.selectedFocus;
+      delete dialogue.offeredFocus;
+      delete dialogue.selectedFocus;
+      if (selection) {
+        // A failed recheck must not leave a stale base for the next relative adjustment.
+        dialogue.effectiveDurationMinutes = null;
+        dialogue.draft = null;
+      }
+      if (options.askForMissingDuration && resolved.defaultDuration) {
+        const preference = await options.readFocusPreference?.();
+        const minutes = preference?.minutes;
+        if (!preference || !minutes || !Number.isSafeInteger(minutes) || minutes < 1 || minutes > 1440)
+          return reply('clarification', '这项安排需要多少分钟？');
+        const choice = { minutes, basis: validatePlanningMemoryBasis(preference.basis) };
+        if (!sameFocus(selection, choice) && (input.trim() !== '采用专注时长' || !sameFocus(offered, choice))) {
+          dialogue.offeredFocus = choice;
+          return reply('clarification', `这项安排需要多少分钟？回复“采用专注时长”可选用已保存的 ${minutes} 分钟，或直接告诉我时长。`);
+        }
+        // Do not persist this value as a manual constraint. Recheck the workload on each retry.
+        dialogue.selectedFocus = choice;
+        resolved = dialogueRequestOptions({ ...dialogue, durationMinutes: minutes }, options.now(), task);
+      }
       dialogue = { ...dialogue, effectiveDurationMinutes: resolved.options.constraints!.durationMinutes! };
       if (
         resolved.deadline &&
@@ -395,6 +424,7 @@ export async function runPlanningAgent(
       ? context.calendar?.events.find(event => event.id === dialogue!.afterCourse!.id)?.endAt : null;
     const notBefore = [dialogue?.notBefore, courseEnd].filter((value): value is string => !!value).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     let planned = planRequest(request, context, {
+      weekendWindow: influence?.weekendWindow,
       now: options.now(),
       deadlineAt: resolved?.deadline,
       notBefore,
@@ -456,11 +486,19 @@ export async function runPlanningAgent(
         );
       }
     }
-    const memoryExplanation = influence?.description
+    // One Memory generation and revision cover all preferences, including any window read above.
+    const focus = dialogue?.selectedFocus;
+    if (focus && (!sameFocus(focus, await options.readFocusPreference?.()) ||
+        (influence?.basis && (influence.basis.generation !== focus.basis.generation || influence.basis.revision !== focus.basis.revision)))) {
+      return reply('replan_required', '专注时长偏好已变化，请重新规划。');
+    }
+    const memoryBasis = focus?.basis ?? influence?.basis;
+    const windowExplanation = influence?.description
       ? relaxed
         ? `${influence.description}没有足够的可用窗口，已放宽偏好，在同一日期范围内选择其他空闲时间。`
         : `本次参考${influence.description}；你的当前要求和日程、任务信息优先，请核对后确认保存。`
       : '';
+    const memoryExplanation = [windowExplanation, focus && `已按你本次选择的专注时长安排 ${focus.minutes} 分钟。`].filter(Boolean).join(' ');
     const proposalInput = memoryExplanation
       ? {
           ...converted.input,
@@ -495,7 +533,7 @@ export async function runPlanningAgent(
         expectedRevision: converted.input.expectedRevision,
         taskId: converted.input.taskId,
         taskRevision: converted.validation.taskRevision,
-        ...(influence?.basis ? { memory: influence.basis } : {}),
+        ...(memoryBasis ? { memory: memoryBasis } : {}),
       },
     });
   } catch (error) {

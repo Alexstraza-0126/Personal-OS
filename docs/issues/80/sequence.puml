@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "饮食表单" as p1
+participant "模型" as p2
+p0 -> p1: 发起甲餐估算
+p1 -> p2: 请求甲餐数值
+p0 -> p1: 改为乙餐并使请求失效
+p2 -> p1: 返回旧响应，忽略
+@enduml

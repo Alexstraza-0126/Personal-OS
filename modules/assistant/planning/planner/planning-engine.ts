@@ -68,7 +68,13 @@ export function planRequest(request: PlanningRequest, context: PlanningContext, 
   const availability = calculateAvailability(calendar, { now: options.now, minDurationMinutes: 1, dailyWindow: request.constraints.dailyWindow! });
   const deadline = [task?.dueAt, options.deadlineAt].filter((value): value is string => !!value).sort((a, b) => readTimestamp(a) - readTimestamp(b))[0] ?? null;
   // Candidate-relative changes only narrow already verified free slots; courses and deadlines still apply.
-  const freeSlots = availability.freeSlots.flatMap(slot => {
+  const weekend = (date: string) => [0, 6].includes(new Date(date + 'T00:00:00Z').getUTCDay());
+  const slots = options.weekendWindow
+    ? [...availability.freeSlots.filter(slot => !weekend(slot.date)),
+      ...calculateAvailability(calendar, { now: options.now, minDurationMinutes: 1, dailyWindow: options.weekendWindow })
+        .freeSlots.filter(slot => weekend(slot.date))]
+    : availability.freeSlots;
+  const freeSlots = slots.flatMap(slot => {
     let intervals = [{ start: Math.max(readTimestamp(slot.startAt), options.notBefore ? readTimestamp(options.notBefore) : 0), end: readTimestamp(slot.endAt) }];
     for (const excluded of options.excludedSlots ?? []) {
       const start = readTimestamp(excluded.startAt), end = readTimestamp(excluded.endAt);
