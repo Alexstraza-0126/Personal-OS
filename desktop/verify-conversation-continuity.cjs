@@ -291,6 +291,26 @@ test('F: no-solution retains requirements and rereads facts after changing only 
   assert.equal(recovered.input.taskId, 'hw1');
 });
 
+test('day pages re-read the same snapshot and never leak event internals into a continuation', async () => {
+  const events = Array.from({ length: 16 }, (_, i) => ({
+    id: 'private-' + String(i).padStart(2, '0'), title: '项目' + String(i).padStart(2, '0'),
+    date: tomorrow, startTime: '10:00', endTime: '10:05', note: 'private-note',
+  }));
+  const opts = options({ readContext: async () => data({ calendar: { events } }) });
+  const first = await runPlanningAgent('查看明天日程', opts);
+  assert.match(first.reply, /14 \/ 16/);
+  assert.doesNotMatch(first.reply, /项目14|private/);
+  assert.doesNotMatch(JSON.stringify(first.nextPage), /项目|private/);
+  const next = { ...opts, calendarPage: first.nextPage };
+  const last = await runPlanningAgent('继续查看', next);
+  assert.match(last.reply, /项目14[\s\S]*项目15/);
+  assert.doesNotMatch(last.reply, /项目13|private/);
+  assert.equal(last.nextPage, undefined);
+  const stale = await runPlanningAgent('继续查看', { ...next,
+    readContext: async () => data({ calendar: { events, calendarRevision: 8 } }) });
+  assert.match(stale.reply, /重新查询/);
+});
+
 test('F: stale revision creates no reusable evidence and can regenerate from the same request', async () => {
   let reads = 0;
   const failed = await runPlanningAgent('帮我安排明天晚上光电子作业两小时', options({ readContext: async () => {

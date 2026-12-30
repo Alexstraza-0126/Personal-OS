@@ -22,6 +22,7 @@ export type AgentProposalBasis = Readonly<{
   taskRevision: number | null;
   memory?: PlanningMemoryBasis;
 }>;
+export type CalendarPage = Readonly<{ query: string; date: string; revision: number; offset: number }>;
 export type PlanningServiceOptions = Readonly<{
   now: () => string;
   readContext: AgentContextReader;
@@ -33,6 +34,7 @@ export type PlanningServiceOptions = Readonly<{
   /** Present only for conversational UI callers; strict one-shot callers retain their contract. */
   dialogue?: PlanningDialogue | null;
   responseDetail?: ResponseDetail;
+  calendarPage?: CalendarPage;
 }>;
 export type PlanningServiceResult = (
   | Readonly<{ handled: false }>
@@ -57,7 +59,7 @@ export type PlanningServiceResult = (
       reply: string;
     }>
 ) &
-  Readonly<{ dialogue?: PlanningDialogue | null }>;
+  Readonly<{ dialogue?: PlanningDialogue | null; nextPage?: CalendarPage }>;
 
 /** Structural read-only subset of the existing desktop bridge. */
 export type DesktopContextBridge = Readonly<{

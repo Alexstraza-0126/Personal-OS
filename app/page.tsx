@@ -8,7 +8,7 @@ import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
 import { resolveSearchShortcutAction } from './shortcut-guard';
 import { registeredPlanningFacts } from '@/application/module-registry';
-import { sendAssistantTurn } from '@/modules/assistant';
+import { sendAssistantTurn, type TurnPorts } from '@/modules/assistant';
 import { ButlerPanel, useButler, handleComposerKey, ChatLog, KnowledgeControls, KnowledgeQuestion, AnswerSources, type KnowledgeSession } from '@/modules/assistant/renderer';
 import { createAgentModel } from '@/shared/ai-provider/agent-model';
 import { AiEmptyState } from '@/components/ai/AiEmptyState';
@@ -297,6 +297,7 @@ export default function Home() {
   const [eventLibrary, setEventLibrary] = useState(() => localStorage.getItem('qishi-last-library') || '');
   const [taskDraftDirty,setTaskDraftDirty]=useState(false);
   const [taskBoardFilter,setTaskBoardFilter]=useState<TaskBoardFilter>('unfinished');
+  const calendarPage = useRef<NonNullable<TurnPorts['calendarPage']>['current']>(undefined);
   const planningDialogue = useRef<PlanningDialogue | null>(null);
   const capturedTaskId = useRef<string | null>(null);
   const taskReferenceUnclear = useRef(false);
@@ -597,6 +598,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           if (nativeTools) {
             const ownership = await nativeTools.read();
             if (!(ownership.ownedKeys.includes('milestones') && ownership.ownedKeys.includes('picker')) || ownership.generation !== state.profileGeneration) throw new Error('工具写入方不一致');
+            calendarPage.current = undefined;
             profileGeneration.current = ownership.generation;
           }
           if (!active) return;
@@ -1651,8 +1653,11 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     if (butler.enabled && !preset && !edit) {
       if (!chatBusy && !proposalBusy && chatInput.trim()) {
         if (chatInput.trim().length > 6000) showNotice('请将单条消息控制在 6000 字以内。');
-        else if (butler.send(chatInput)) setChatInput('');
-        else showNotice('请稍后再发送，输入已保留。');
+        else if (butler.send(chatInput)) {
+          // Butler bypasses sendAssistantTurn, which normally invalidates an earlier day query.
+          calendarPage.current = undefined;
+          setChatInput('');
+        } else showNotice('请稍后再发送，输入已保留。');
       }
       return;
     }
@@ -1665,6 +1670,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       return;
     }
     return sendAssistantTurn({
+      calendarPage,
       knowledgeTurn: session && desktop?.knowledge ? {
         session: session.id, knowledge: desktop.knowledge, edit: edit && { ...edit, inline: true },
         readChatMessages: () => latestChatMessages.current,
