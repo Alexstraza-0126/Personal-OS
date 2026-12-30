@@ -13,6 +13,31 @@ function rootsOverlap(left, right) {
   return relativeWithin(left, right) || relativeWithin(right, left);
 }
 
+function isSafeDirectorySegment(name, maxLength) {
+  return typeof name === 'string'
+    && Boolean(name.trim())
+    && name.length <= maxLength
+    && name !== '.'
+    && name !== '..'
+    && !/[<>:"/\\|?*]/.test(name)
+    && !Array.from(name).some((character) => character.charCodeAt(0) < 32)
+    && !/[. ]$/.test(name)
+    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
+}
+
+function legacyDirectorySegment(id) {
+  return id.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function materialTopSegment(managedRoot, storedPath) {
+  if (typeof storedPath !== 'string' || !storedPath) return null;
+  const resolvedRoot = path.resolve(managedRoot);
+  const resolvedTarget = path.resolve(storedPath);
+  if (resolvedTarget === resolvedRoot || !relativeWithin(resolvedRoot, resolvedTarget)) return null;
+  const parts = path.relative(resolvedRoot, resolvedTarget).split(path.sep);
+  return parts.length >= 2 && parts[0] ? parts[0] : null;
+}
+
 async function sha256(file) {
   const hash = crypto.createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
@@ -94,16 +119,191 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     if (target === root || !relativeWithin(root, target)) throw new Error('只能访问汐刻课程资料库中的文件');
     return target;
   }
-  
-  function collectionDirectory(id) {
-    if (typeof id !== 'string' || !id || id.length > 160) throw new Error('分类标识无效');
-    return path.join(materialsRoot(), id.replace(/[^a-zA-Z0-9_-]/g, '_'));
+
+  function assertCollectionId(id) {
+    if (!isSafeDirectorySegment(id, 160)) throw new Error('分类标识无效');
+    return id;
+  }
+
+  function segmentDirectory(managedRoot, segment) {
+    if (!isSafeDirectorySegment(segment, 160)) throw new Error('分类标识无效');
+    const root = path.resolve(managedRoot);
+    const resolved = path.resolve(root, segment);
+    if (path.dirname(resolved) !== root || path.basename(resolved) !== segment) throw new Error('分类标识无效');
+    return path.join(root, segment);
+  }
+
+  async function readManagedTopLevelDirs(managedRoot) {
+    const entries = await fs.readdir(managedRoot, { withFileTypes: true }).catch((error) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    return entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.qishi-') && isSafeDirectorySegment(entry.name, 160));
+  }
+
+  async function collectLiveMaterialSegments(managedRoot, materials, existingDirNames) {
+    const dirsByCourseId = new Map();
+    const coursesByDir = new Map();
+    for (const item of materials || []) {
+      if (typeof item?.courseId !== 'string' || !item.courseId) continue;
+      const segment = materialTopSegment(managedRoot, item.storedPath);
+      if (!segment || !existingDirNames.has(segment)) continue;
+      const exists = await fs.lstat(path.resolve(item.storedPath)).then(
+        (stat) => stat.isFile() && !stat.isSymbolicLink(),
+        (error) => {
+          if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+          throw error;
+        },
+      );
+      if (!exists) continue;
+      if (!dirsByCourseId.has(item.courseId)) dirsByCourseId.set(item.courseId, new Set());
+      dirsByCourseId.get(item.courseId).add(segment);
+      if (!coursesByDir.has(segment)) coursesByDir.set(segment, new Set());
+      coursesByDir.get(segment).add(item.courseId);
+    }
+    return { dirsByCourseId, coursesByDir };
+  }
+
+  async function resolveCollectionDirectories({ collections, state, managedRoot, existingDirNames, adoptUnclaimed = false }) {
+    const list = Array.isArray(collections) ? collections : [];
+    const seenIds = new Set();
+    for (const collection of list) {
+      const id = assertCollectionId(collection?.id);
+      if (seenIds.has(id)) {
+        throw new Error(`分类「${collection.name || id}」存在重复标识「${id}」，未写入任何更改，请先核对分类与目录对应关系。`);
+      }
+      seenIds.add(id);
+    }
+
+    const persistedById = new Map();
+    for (const item of state?.materialCollections || []) {
+      if (typeof item?.id === 'string' && item.id) persistedById.set(item.id, item);
+    }
+
+    const { dirsByCourseId, coursesByDir } = await collectLiveMaterialSegments(managedRoot, state?.materials, existingDirNames);
+    const directClaims = new Map();
+    const anchoredLegacyClaims = new Map();
+    const unanchoredLegacyClaims = new Map();
+    const addClaim = (map, segment, collection) => {
+      if (!map.has(segment)) map.set(segment, []);
+      map.get(segment).push(collection);
+    };
+    const collectionLabel = (collection) => collection.name && collection.name !== collection.id
+      ? `${collection.name}（${collection.id}）`
+      : collection.id;
+
+    for (const collection of list) {
+      const id = collection.id;
+      const legacy = legacyDirectorySegment(id);
+      const hasDistinctLegacy = legacy !== id && isSafeDirectorySegment(legacy, 160);
+      const directExists = existingDirNames.has(id);
+      const legacyExists = hasDistinctLegacy && existingDirNames.has(legacy);
+      const liveDirs = dirsByCourseId.get(id) || new Set();
+
+      if (liveDirs.size > 1) {
+        throw new Error(`分类「${collectionLabel(collection)}」的已登记资料分布在多个目录（${[...liveDirs].join('、')}），未写入任何更改，请先核对目录与分类对应关系。`);
+      }
+      if (liveDirs.size === 1) {
+        const [liveDir] = liveDirs;
+        if (liveDir !== id && (!hasDistinctLegacy || liveDir !== legacy)) {
+          throw new Error(`分类「${collectionLabel(collection)}」的已登记资料位于目录「${liveDir}」，与预期目录不一致，未写入任何更改，请先核对目录与分类对应关系。`);
+        }
+        if (hasDistinctLegacy && liveDir === legacy && directExists) {
+          throw new Error(`分类「${collectionLabel(collection)}」同时存在目录「${id}」与旧目录「${legacy}」，存在多义映射，未写入任何更改，请先核对目录与分类对应关系。`);
+        }
+      }
+
+      if (!hasDistinctLegacy || directExists || liveDirs.has(id)) {
+        addClaim(directClaims, id, collection);
+      } else if (legacyExists) {
+        const persisted = persistedById.get(id);
+        const isAnchored = Boolean(collection.directoryReady || persisted?.directoryReady || persisted || liveDirs.has(legacy));
+        addClaim(isAnchored ? anchoredLegacyClaims : unanchoredLegacyClaims, legacy, collection);
+      } else {
+        addClaim(directClaims, id, collection);
+      }
+    }
+
+    const segmentById = new Map();
+    const ownerBySegment = new Map();
+    const allSegments = new Set([...directClaims.keys(), ...anchoredLegacyClaims.keys(), ...unanchoredLegacyClaims.keys()]);
+
+    for (const segment of allSegments) {
+      const direct = directClaims.get(segment) || [];
+      const anchored = anchoredLegacyClaims.get(segment) || [];
+      const unanchored = unanchoredLegacyClaims.get(segment) || [];
+      const strongClaims = [...direct, ...anchored];
+
+      if (strongClaims.length > 1) {
+        throw new Error(`目录「${segment}」同时对应多个分类（${strongClaims.map(collectionLabel).join('、')}），存在多义映射，未写入任何更改，请先核对分类与目录对应关系。`);
+      }
+      if (strongClaims.length === 1) {
+        const owner = strongClaims[0];
+        segmentById.set(owner.id, segment);
+        ownerBySegment.set(segment, owner);
+        for (const newcomer of unanchored) {
+          segmentById.set(newcomer.id, newcomer.id);
+          ownerBySegment.set(newcomer.id, newcomer);
+        }
+        continue;
+      }
+      if (unanchored.length > 1) {
+        throw new Error(`旧目录「${segment}」同时匹配多个分类（${unanchored.map(collectionLabel).join('、')}），存在多义映射，未写入任何更改，请先核对分类与目录对应关系。`);
+      }
+      if (unanchored.length === 1) {
+        const owner = unanchored[0];
+        segmentById.set(owner.id, segment);
+        ownerBySegment.set(segment, owner);
+      }
+    }
+
+    for (const collection of list) {
+      const id = collection.id;
+      const legacy = legacyDirectorySegment(id);
+      if (segmentById.get(id) === id && legacy !== id && existingDirNames.has(legacy) && !ownerBySegment.has(legacy)) {
+        throw new Error(`分类「${collectionLabel(collection)}」同时存在目录「${id}」与未归属旧目录「${legacy}」，存在多义映射，未写入任何更改，请先核对目录与分类对应关系。`);
+      }
+    }
+
+    const segmentsToVerify = adoptUnclaimed
+      ? existingDirNames
+      : new Set([...ownerBySegment.keys()].filter((seg) => existingDirNames.has(seg)));
+    for (const segment of segmentsToVerify) {
+      const liveCourses = coursesByDir.get(segment);
+      if (!liveCourses || !liveCourses.size) continue;
+      const expectedCourseId = ownerBySegment.get(segment)?.id ?? segment;
+      const conflicting = [...liveCourses].filter((courseId) => courseId !== expectedCourseId);
+      if (conflicting.length) {
+        throw new Error(`目录「${segment}」内存在属于其他分类（${conflicting.join('、')}）的已登记资料，与当前映射「${expectedCourseId}」冲突，未写入任何更改，请先核对分类与目录对应关系。`);
+      }
+    }
+
+    return { segmentById, ownerBySegment };
+  }
+
+  async function resolveSingleCollectionDirectory(id, state, managedRoot) {
+    assertCollectionId(id);
+    const topLevelDirs = await readManagedTopLevelDirs(managedRoot);
+    const existingDirNames = new Set(topLevelDirs.map((entry) => entry.name));
+    const currentCollections = Array.isArray(state?.materialCollections) ? state.materialCollections : [];
+    const targetCollections = currentCollections.some((item) => item?.id === id)
+      ? currentCollections
+      : [...currentCollections, { id }];
+    const { segmentById } = await resolveCollectionDirectories({
+      collections: targetCollections,
+      state,
+      managedRoot,
+      existingDirNames,
+      adoptUnclaimed: false,
+    });
+    return segmentDirectory(managedRoot, segmentById.get(id));
   }
   
-  async function materialSubfolder(id, folder = '') {
-    await checkedRoot(true);
-    const root = collectionDirectory(id);
+  async function materialSubfolder(id, folder = '', resolvedRoot) {
+    assertCollectionId(id);
     if (typeof folder !== 'string' || folder.length > 500 || path.isAbsolute(folder) || folder.split(/[\\/]/).some((part) => part === '..' || part === '.')) throw new Error('子文件夹路径无效');
+    const managedRoot = await checkedRoot(true);
+    const root = resolvedRoot ?? await resolveSingleCollectionDirectory(id, readStateCache(), managedRoot);
     await fs.mkdir(root, { recursive: true });
     if ((await fs.lstat(root)).isSymbolicLink()) throw new Error('不支持链接目录');
     let current = root;
@@ -116,7 +316,7 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
   }
   handleMaterial('qishi:material:mkdir', async (_event, id, parent, name) => {
     await loadStateFile();
-    if (typeof name !== 'string' || !name.trim() || name.length > 80 || /[<>:"/\\|?*]/.test(name) || Array.from(name).some((character) => character.charCodeAt(0) < 32) || /[. ]$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) throw new Error('文件夹名称无效');
+    if (!isSafeDirectorySegment(name, 80)) throw new Error('文件夹名称无效');
     const directory = await materialSubfolder(id, parent);
     await fs.mkdir(path.join(directory, name));
     return { ok: true };
@@ -132,10 +332,11 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
   
   handleMaterial('qishi:material:remove-folder', async (_event, id) => {
     const state = await loadStateFile();
-    await checkedRoot();
-    const directory = collectionDirectory(id);
+    assertCollectionId(id);
+    const managedRoot = await checkedRoot();
     const collection = (state.materialCollections ?? []).find(item => item.id === id);
     if (!collection) throw new Error('分类已变化，请先同步');
+    const directory = await resolveSingleCollectionDirectory(id, state, managedRoot);
     const materials = (state.materials ?? []).filter(item => item.courseId !== id);
     const collections = state.materialCollections.filter(item => item.id !== id);
     await removeManagedPath(directory, { materials, materialCollections: collections },
@@ -150,19 +351,31 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
       throw new Error('VERSION_CONFLICT：资料分类已变化，请重新打开后核对');
     }
     const proposed = input?.collections ?? input;
-    let collections = Array.isArray(proposed) ? proposed.slice(0, 500).map(item => ({ ...item })) : state.materialCollections || [];
+    let collections = Array.isArray(proposed)
+      ? proposed.slice(0, 500).map(item => ({ ...item }))
+      : (state.materialCollections || []).map(item => ({ ...item }));
+    for (const collection of collections) assertCollectionId(collection?.id);
     const managedRoot = await checkedRoot(true);
-    const directories = await fs.readdir(managedRoot, { withFileTypes: true });
-    collections = collections.filter((collection) => !collection.directoryReady || directories.some((entry) => entry.isDirectory() && entry.name === path.basename(collectionDirectory(collection.id))));
-    for (const entry of directories.filter((item) => item.isDirectory())) {
-      if (!collections.some((item) => path.basename(collectionDirectory(item.id)) === entry.name)) {
+    const topLevelDirectories = await readManagedTopLevelDirs(managedRoot);
+    const existingDirNames = new Set(topLevelDirectories.map((entry) => entry.name));
+    const { segmentById, ownerBySegment } = await resolveCollectionDirectories({
+      collections,
+      state,
+      managedRoot,
+      existingDirNames,
+      adoptUnclaimed: true,
+    });
+    collections = collections.filter((collection) => !collection.directoryReady || existingDirNames.has(segmentById.get(collection.id)));
+    for (const entry of topLevelDirectories) {
+      if (!ownerBySegment.has(entry.name)) {
         collections.push({ id: entry.name, name: entry.name, note: '来自 Windows 文件夹', tone: 'cyan' });
+        segmentById.set(entry.name, entry.name);
       }
     }
     const materials = [], folders = [];
     const stagedCollections = new Set();
     const unknownCollections = new Set();
-    async function scan(directory, collection) {
+    async function scan(directory, collection, collectionRoot) {
       for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
         if (entry.isSymbolicLink()) continue;
         if (entry.name.startsWith('.qishi-import-')) {
@@ -170,19 +383,22 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
           continue;
         }
         const storedPath = path.join(directory, entry.name);
-        if (entry.isDirectory()) { folders.push({ courseId: collection.id, path: path.relative(collectionDirectory(collection.id), storedPath).split(path.sep).join('/') }); await scan(storedPath, collection); continue; }
+        if (entry.isDirectory()) { folders.push({ courseId: collection.id, path: path.relative(collectionRoot, storedPath).split(path.sep).join('/') }); await scan(storedPath, collection, collectionRoot); continue; }
         if (!entry.isFile()) continue;
         const stat = await fs.stat(storedPath);
         const prior = (state.materials || []).find((item) => item.storedPath === storedPath);
+        if (prior && prior.courseId !== collection.id) {
+          throw new Error(`目录「${path.basename(collectionRoot)}」内文件「${entry.name}」已登记给分类「${prior.courseId}」，与当前分类「${collection.id}」冲突，同步未写入，请先核对。`);
+        }
         if (!prior) unknownCollections.add(collection.id);
         const displayName = entry.name.replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i, '');
-        materials.push({ ...prior, id: prior?.id || crypto.randomUUID(), courseId: collection.id, name: displayName, folder: path.relative(collectionDirectory(collection.id), directory).split(path.sep).join('/'), storedPath, size: stat.size, extension: path.extname(entry.name).slice(1).toLowerCase(), addedAt: prior?.addedAt || stat.birthtime.toISOString() });
+        materials.push({ ...prior, id: prior?.id || crypto.randomUUID(), courseId: collection.id, name: displayName, folder: path.relative(collectionRoot, directory).split(path.sep).join('/'), storedPath, size: stat.size, extension: path.extname(entry.name).slice(1).toLowerCase(), addedAt: prior?.addedAt || stat.birthtime.toISOString() });
       }
     }
     for (const collection of collections) {
-      const directory = await materialSubfolder(collection.id);
+      const directory = await materialSubfolder(collection.id, '', segmentDirectory(managedRoot, segmentById.get(collection.id)));
       collection.directoryReady = true;
-      await scan(directory, collection);
+      await scan(directory, collection, directory);
       // An interrupted publish can leave either the old file or a partial new one
       // unregistered. Neither path is safe to adopt or delete on behalf of the user.
       if (stagedCollections.has(collection.id) && unknownCollections.has(collection.id)) {
@@ -198,7 +414,7 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
   }
 
   async function importMaterialPaths(courseId, sources, folder = '', stagedFiles) {
-    if (typeof courseId !== 'string' || !courseId || courseId.length > 160 || courseId === '.' || courseId === '..' || /[\\/]/.test(courseId) || courseId.includes(String.fromCharCode(0))) throw new Error('资料分类无效');
+    if (!isSafeDirectorySegment(courseId, 160)) throw new Error('资料分类无效');
     if (!Array.isArray(sources) || !sources.length || sources.length > 50 || sources.some((source) => typeof source !== 'string' || !path.isAbsolute(source))) throw new Error('请每次拖入 1–50 个本地文件');
     await loadStateFile();
     const targetDirectory = await materialSubfolder(courseId, folder);
@@ -305,7 +521,7 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
   });
   
   handleMaterial('qishi:material:add', async (_event, courseId, folder) => {
-    if (typeof courseId !== 'string' || !courseId || courseId.length > 160) throw new Error('课程标识无效');
+    if (!isSafeDirectorySegment(courseId, 160)) throw new Error('课程标识无效');
     const result = await chooseLocalFiles({
       title: '添加资料',
       properties: ['openFile', 'multiSelections'],
