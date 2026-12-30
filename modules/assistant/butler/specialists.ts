@@ -43,6 +43,186 @@ function answer(content: string, hasEvidence: boolean): JobResult {
   throw new Error('回答依据不足');
 }
 
+const KNOWLEDGE_QUESTION_LIMIT = 6000;
+const DEPENDENCY_PREFIX = '前置任务结果（仅作参考）：';
+const ELLIPSIS = '…';
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+function jsonCharLength(code: number): number {
+  if (
+    code === 0x22 ||
+    code === 0x5c ||
+    code === 0x08 ||
+    code === 0x0c ||
+    code === 0x0a ||
+    code === 0x0d ||
+    code === 0x09
+  ) {
+    return 2;
+  }
+  if (code < 0x20 || (code >= 0xd800 && code <= 0xdfff)) return 6;
+  return 1;
+}
+
+function truncateText(text: string, maxLength: number): string {
+  if (maxLength <= 0) return '';
+  if (text.length <= maxLength) return text;
+  if (maxLength === 1) return ELLIPSIS;
+  let end = maxLength - ELLIPSIS.length;
+  if (
+    end > 0 &&
+    isHighSurrogate(text.charCodeAt(end - 1)) &&
+    isLowSurrogate(text.charCodeAt(end))
+  ) {
+    end -= 1;
+  }
+  return text.slice(0, end) + ELLIPSIS;
+}
+
+function truncateForJson(text: string, maxJsonChars: number): string {
+  if (maxJsonChars <= 0) return '';
+  if (JSON.stringify(text).length - 2 <= maxJsonChars) return text;
+  if (maxJsonChars === 1) return ELLIPSIS;
+  const budget = maxJsonChars - ELLIPSIS.length;
+  let used = 0;
+  let end = 0;
+  while (end < text.length) {
+    const code = text.charCodeAt(end);
+    const pair =
+      isHighSurrogate(code) &&
+      end + 1 < text.length &&
+      isLowSurrogate(text.charCodeAt(end + 1));
+    const step = pair ? 2 : 1;
+    const cost = pair ? 2 : jsonCharLength(code);
+    if (used + cost > budget) break;
+    used += cost;
+    end += step;
+  }
+  return text.slice(0, end) + ELLIPSIS;
+}
+
+function budgetUpdates(updates: string[], maxCost: number): string[] {
+  if (!updates.length || maxCost <= 1) return [];
+  const kept: string[] = [];
+  let remaining = maxCost;
+  for (let i = updates.length - 1; i >= 0; i--) {
+    const update = updates[i];
+    const fullCost = 1 + update.length;
+    if (fullCost <= remaining) {
+      kept.push(update);
+      remaining -= fullCost;
+      continue;
+    }
+    const textBudget = remaining - 1;
+    if (textBudget >= 2) {
+      const truncated = truncateText(update, textBudget);
+      if (truncated.length > ELLIPSIS.length) kept.push(truncated);
+    }
+    break;
+  }
+  kept.reverse();
+  return kept;
+}
+
+function formatDependencies(
+  dependencies: JobInput['dependencies'],
+  maxLineLength: number,
+): string | null {
+  if (!dependencies.length) return null;
+  const arrayBudget = maxLineLength - DEPENDENCY_PREFIX.length - 2;
+  if (arrayBudget <= 0) return null;
+
+  const selected: {
+    role: Specialist;
+    text: string;
+    wrapperLen: number;
+    rawTextJsonLen: number;
+  }[] = [];
+  let minTotal = 0;
+  for (const dep of dependencies) {
+    const wrapperLen = JSON.stringify({ role: dep.role, text: '' }).length;
+    const rawTextJsonLen = JSON.stringify(dep.text).length - 2;
+    const minTextLen = dep.text.length > 0 ? Math.min(rawTextJsonLen, 2) : 0;
+    const comma = selected.length > 0 ? 1 : 0;
+    if (minTotal + comma + wrapperLen + minTextLen > arrayBudget) break;
+    minTotal += comma + wrapperLen + minTextLen;
+    selected.push({ role: dep.role, text: dep.text, wrapperLen, rawTextJsonLen });
+  }
+  if (!selected.length) return null;
+
+  let remainingTextBudget =
+    arrayBudget -
+    (selected.length - 1) -
+    selected.reduce((sum, item) => sum + item.wrapperLen, 0);
+  const order = selected
+    .map((_, index) => index)
+    .sort((a, b) => selected[a].rawTextJsonLen - selected[b].rawTextJsonLen);
+  const textBudgets = selected.map(() => 0);
+  for (let i = 0; i < order.length; i++) {
+    const index = order[i];
+    const remainingCount = order.length - i;
+    const share = Math.floor(remainingTextBudget / remainingCount);
+    const allocated = Math.min(selected[index].rawTextJsonLen, share);
+    textBudgets[index] = allocated;
+    remainingTextBudget -= allocated;
+  }
+
+  const entries = selected.map((item, index) => ({
+    role: item.role,
+    text: truncateForJson(item.text, textBudgets[index]),
+  }));
+  return DEPENDENCY_PREFIX + JSON.stringify(entries);
+}
+
+function buildKnowledgeQuestion(
+  input: Pick<JobInput, 'goal' | 'updates' | 'dependencies'>,
+): string {
+  const goal = input.goal.trim();
+  const updates = input.updates.map(item => item.trim()).filter(Boolean);
+  const dependencies = input.dependencies.map(({ role, text }) => ({ role, text }));
+  const rawDepsLine = dependencies.length
+    ? DEPENDENCY_PREFIX + JSON.stringify(dependencies)
+    : null;
+  const rawQuestion = [goal, ...updates, ...(rawDepsLine ? [rawDepsLine] : [])].join('\n');
+  if (rawQuestion.length <= KNOWLEDGE_QUESTION_LIMIT) return rawQuestion;
+
+  const boundedGoal = truncateText(goal, KNOWLEDGE_QUESTION_LIMIT);
+  const remaining = KNOWLEDGE_QUESTION_LIMIT - boundedGoal.length;
+  if (remaining <= 1) return boundedGoal;
+
+  const rawDepsCost = rawDepsLine ? 1 + rawDepsLine.length : 0;
+  let reservedDeps = 0;
+  if (dependencies.length > 0 && updates.length > 0) {
+    const firstDep = dependencies[0];
+    const firstWrapper = JSON.stringify({ role: firstDep.role, text: '' }).length;
+    const firstMinText =
+      firstDep.text.length > 0
+        ? Math.min(JSON.stringify(firstDep.text).length - 2, 2)
+        : 0;
+    const minOneDepCost =
+      1 + DEPENDENCY_PREFIX.length + 2 + firstWrapper + firstMinText;
+    const targetDepsShare = Math.floor(remaining * 0.4);
+    if (targetDepsShare >= minOneDepCost) {
+      reservedDeps = Math.min(rawDepsCost, targetDepsShare);
+    }
+  }
+
+  const keptUpdates = budgetUpdates(updates, remaining - reservedDeps);
+  const updatesCost = keptUpdates.reduce((sum, item) => sum + 1 + item.length, 0);
+  const depsLineBudget = remaining - updatesCost - 1;
+  const depsLine =
+    depsLineBudget > 0 ? formatDependencies(dependencies, depsLineBudget) : null;
+
+  return [boundedGoal, ...keptUpdates, ...(depsLine ? [depsLine] : [])].join('\n');
+}
+
 async function run(input: JobInput, ports: SpecialistPorts): Promise<JobResult> {
   const { role, goal, updates, dependencies, signal, onProgress } = input;
   if (!roles.includes(role) || !goal.trim()) throw new Error('委托无效');
@@ -58,7 +238,7 @@ async function run(input: JobInput, ports: SpecialistPorts): Promise<JobResult> 
   };
   if (role === 'knowledge') {
     if (!ports.knowledge) return { type: 'error', text: '当前无法访问资料库。' };
-    const question = [goal, ...updates, ...(dependencies.length ? ['前置任务结果（仅作参考）：' + JSON.stringify(dependencies)] : [])].join('\n');
+    const question = buildKnowledgeQuestion({ goal, updates, dependencies });
     const knowledge = await runKnowledgeAgent({ question, history: [], model, knowledge: ports.knowledge, signal, onProgress });
     return { type: 'result', text: knowledge.text, knowledge };
   }

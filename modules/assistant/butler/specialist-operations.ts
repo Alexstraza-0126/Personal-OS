@@ -40,6 +40,26 @@ function page<T>(rows: readonly T[]) {
   return { items: rows.slice(0, 20), total: rows.length, truncated: rows.length > 20 };
 }
 
+const cleanTitle = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+
+function matchStructuredTask(name: ToolRequest['name'], title: string, records: readonly StudyTask[]) {
+  const unique = [...new Map(records.map(task => [task.id, task])).values()];
+  const raw = title.normalize('NFKC').trim().toLowerCase();
+  const exact = unique.filter(task => task.title.normalize('NFKC').trim().toLowerCase() === raw);
+  const normalized = cleanTitle(title);
+  const cleaned = !exact.length && normalized ? unique.filter(task => cleanTitle(task.title) === normalized) : [];
+  const base = exact.length ? exact : cleaned.length ? cleaned : resolveTaskReference(title, unique, null, true).candidates;
+  const active = name === 'tasks_complete_proposal' && base.length > 1
+    ? base.filter(task => !['done', 'cancelled'].includes(task.status))
+    : [];
+  const candidates = active.length ? active : base;
+  return {
+    target: candidates.length === 1 ? candidates[0] : null,
+    candidates,
+    reason: candidates.length === 1 ? 'matched' : candidates.length ? 'ambiguous' : 'missing',
+  } as const;
+}
+
 async function tasks({ name, args }: ToolRequest, input: JobInput, ports: SpecialistPorts) {
   const taskIds = input.role === 'planning' ? ports.selectedTaskIds ?? [] : undefined;
   if (taskIds?.length === 0) return page([]);
@@ -65,7 +85,7 @@ async function tasks({ name, args }: ToolRequest, input: JobInput, ports: Specia
       ...(name === 'tasks_create_proposal' && !existing ? { proposed: draft, saved: false } : {}),
     };
   }
-  const { target, reason, candidates } = resolveTaskReference(draft.title, records, null, true);
+  const { target, reason, candidates } = matchStructuredTask(name, draft.title, records);
   if (name === 'tasks_match' || !target) return { reason, candidates: page(candidates.map(summary)) };
   const changes = name === 'tasks_complete_proposal' ? { status: 'done' }
     : { ...(args.dueAt && { dueAt: draft.dueAt }), ...(args.estimatedMinutes && { estimatedMinutes: draft.estimatedMinutes }) };
@@ -127,9 +147,14 @@ async function plan(input: JobInput, ports: SpecialistPorts): Promise<JobResult>
     dialogue: null, askForMissingDuration: true,
   };
   let result = await runPlanningAgent(input.goal, options);
+  let dialogue = result.dialogue ?? null;
   for (const update of input.updates) {
     input.signal.throwIfAborted();
-    result = await runPlanningAgent(update, { ...options, dialogue: result.dialogue ?? null });
+    const next = await runPlanningAgent(update, { ...options, dialogue });
+    if (next.handled) {
+      result = next;
+      if ('dialogue' in next) dialogue = next.dialogue ?? null;
+    }
   }
   if (!result.handled) return { type: 'question', text: '要安排什么任务，在哪一天、需要多长时间？' };
   if (result.status === 'proposal') {

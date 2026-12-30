@@ -5,7 +5,8 @@ export const roles = ['knowledge', 'tasks', 'planning', 'review', 'health'] as c
 export type Specialist = typeof roles[number];
 export type Status = 'pending' | 'running' | 'waiting' | 'paused' | 'succeeded' | 'failed' | 'cancelled';
 export type JobSpec = { id: string; role: Specialist; goal: string; dependsOn: string[] };
-export type Question = { questionId: string; text: string; jobId: string };
+export const REDACTED_QUESTION_TEXT = '待用户补充信息';
+export type Question = { questionId: string; text: string; jobId: string; redacted?: boolean };
 export type RunSummary = {
   runId: string; revision: number; goal: string; status: Status; questions: Question[];
   jobs: { id: string; role: Specialist; status: Status }[];

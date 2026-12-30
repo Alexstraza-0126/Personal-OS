@@ -117,3 +117,232 @@ void test('a health-derived summary retains the sharing constraint across multip
   assert.ok(!requests.some(request => request.input.goal === '综合评估'));
   assert.doesNotMatch(JSON.stringify(requests), /private-derived-summary/);
 });
+
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const sameRealmModules = new Map();
+function loadSameRealm(filename) {
+  if (sameRealmModules.has(filename)) return sameRealmModules.get(filename).exports;
+  const loaded = { exports: {} };
+  sameRealmModules.set(filename, loaded);
+  const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  vm.runInThisContext(`(function(exports,require,module){${output}\n})`, { filename })(loaded.exports, name => {
+    if (!name.startsWith('.')) return require(name);
+    const resolved = path.resolve(path.dirname(filename), name);
+    return path.extname(resolved) ? require(resolved) : loadSameRealm(`${resolved}.ts`);
+  }, loaded);
+  return loaded.exports;
+}
+const { createButler: createSameRealmButler } = loadSameRealm(path.resolve(__dirname, '../modules/assistant/butler/coordinator.ts'));
+
+const planningNow = '2030-01-01T02:00:00.000Z';
+const planningSchedule = {
+  category: 'schedule_preference',
+  key: 'preferred_planning_window',
+  value: { startTime: '19:00', endTime: '21:00', timeZone: 'Asia/Shanghai' },
+  source: 'user_confirmed',
+};
+
+function makeMemoryContext({ enabled = true, generation = 'generation_1', revision = 5, preferenceId = 'memory_0', includeSchedule = true } = {}) {
+  return {
+    intent: 'schedule_planning',
+    status: enabled ? 'ready' : 'disabled',
+    preferences: enabled && includeSchedule ? [{ ...planningSchedule, id: preferenceId }] : [],
+    basis: { generation, revision, enabled, capturedAt: planningNow },
+  };
+}
+
+function createPlanningButler(t, getPorts, factory = createButler) {
+  const views = [], messages = [];
+  const session = factory({
+    current: () => true,
+    message: message => messages.push(message),
+    change: next => { views.splice(0, views.length, ...next); },
+    ports: () => ({
+      now: () => planningNow,
+      ...getPorts(),
+      async model(history) {
+        const input = JSON.parse(history.find(item => item.role === 'user').content);
+        if (Array.isArray(input.runs)) {
+          return reply({ actions: [{ type: 'NEW', goal: input.text, jobs: [job('planning', input.text)] }] });
+        }
+        return call('calendar_propose', {});
+      },
+    }),
+  });
+  t.after(() => session.dispose());
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  return { session, views, messages, flush };
+}
+
+void test('calendarRevision drift blocks staging, reclaims 16-run slots on cleanup, and preserves transient read retries', async t => {
+  let calendarRevision = 7;
+  let readError = null;
+  const { session, views, messages, flush } = createPlanningButler(t, () => ({
+    async readContext() {
+      if (readError) throw readError;
+      return {
+        calendar: { source: 'desktop', capturedAt: planningNow, calendarRevision, complete: true, courses: [], events: [], annotations: [] },
+      };
+    },
+  }));
+  const goal = '帮我安排明天复习60分钟，09:00-12:00';
+  for (let i = 0; i < 16; i++) {
+    await session.send(goal);
+    await flush();
+  }
+  assert.equal(views.length, 16);
+  assert.equal(views.filter(run => run.hasProposal).length, 16);
+  assert.equal(await session.clearInvalidProposals(views[0].runId), 0);
+
+  calendarRevision = 8;
+  const targetId = views[0].runId;
+  assert.equal(await session.offerProposal(targetId, async () => assert.fail('stale calendar proposal must not stage')), false);
+  await session.send(goal);
+  await flush();
+  assert.equal(views.length, 16);
+  assert.equal(views.filter(run => run.hasProposal).length, 16);
+  assert.match(messages.at(-1).text, /任务已满.*清理失效草案/);
+
+  readError = new Error('sqlite busy');
+  await assert.rejects(session.clearInvalidProposals(targetId), /sqlite busy/);
+  await assert.rejects(session.offerProposal(targetId, async () => assert.fail('transient error must not stage')), /sqlite busy/);
+  assert.equal(views.filter(run => run.hasProposal).length, 16);
+
+  readError = null;
+  assert.equal(await session.clearInvalidProposals(targetId), 1);
+  assert.equal(await session.clearInvalidProposals(targetId), 0);
+  assert.equal(views.filter(run => run.hasProposal).length, 15);
+
+  await session.send(goal);
+  await flush();
+  assert.equal(views.length, 16);
+  assert.ok(!views.some(run => run.runId === targetId));
+  assert.equal(views[0].status, 'succeeded');
+  assert.equal(views[0].hasProposal, true);
+  let stagedRevision = null;
+  assert.equal(await session.offerProposal(views[0].runId, async proposal => { stagedRevision = proposal.input.expectedRevision; }), true);
+  assert.equal(stagedRevision, 8);
+  assert.equal(views[0].hasProposal, false);
+});
+
+void test('task basis drift (revision, status, blocks, deletion, deadline) invalidates proposals even when calendarRevision is unchanged', async t => {
+  const baseTask = () => ({
+    id: 't1', title: '物理实验', source: 'manual', status: 'inbox',
+    revision: 2, estimatedMinutes: 60, remainingMinutes: 60, dueAt: null,
+  });
+  const cases = [
+    { name: 'task revision changed', mutate: state => { state.tasks[0].revision = 3; } },
+    { name: 'task completed', mutate: state => { state.tasks[0].status = 'done'; } },
+    { name: 'task blocked', mutate: state => { state.tasks[0].status = 'blocked'; } },
+    { name: 'task zero remaining', mutate: state => { state.tasks[0].remainingMinutes = 0; } },
+    { name: 'task already has calendar block', mutate: state => { state.calendarBlocks.push({ id: 'b1', taskId: 't1' }); } },
+    { name: 'task deleted', mutate: state => { state.tasks = []; } },
+    { name: 'task dueAt moved earlier than slot', mutate: state => { state.tasks[0].dueAt = '2030-01-02T09:30:00+08:00'; } },
+  ];
+  for (const item of cases) {
+    const state = { tasks: [baseTask()], calendarBlocks: [], events: [], selectedTaskIds: ['t1'], readError: null, mismatchRevision: false };
+    const { session, views, flush } = createPlanningButler(t, () => ({
+      selectedTaskIds: state.selectedTaskIds,
+      async readContext() {
+        if (state.readError) throw state.readError;
+        const meta = { source: 'desktop', capturedAt: planningNow, calendarRevision: 7, complete: true };
+        return {
+          calendar: { ...meta, courses: [], events: state.events, annotations: [] },
+          tasks: {
+            ...meta,
+            calendarRevision: state.mismatchRevision ? 8 : 7,
+            format: 'records',
+            tasks: state.tasks,
+            calendarBlocks: state.calendarBlocks,
+          },
+        };
+      },
+    }));
+    await session.send('帮我安排明天复习，09:00-12:00');
+    await flush();
+    assert.equal(views[0].status, 'succeeded', item.name);
+    assert.equal(views[0].hasProposal, true, item.name);
+    const { runId } = views[0];
+    // Changing UI selection alone does not invalidate a proposal whose stored task is unchanged.
+    state.selectedTaskIds = [];
+    assert.equal(await session.clearInvalidProposals(runId), 0, item.name);
+    // Transient inconsistent snapshot rejects cleanup and preserves the proposal for retry.
+    state.mismatchRevision = true;
+    await assert.rejects(session.clearInvalidProposals(runId), /不一致/);
+    assert.equal(views[0].hasProposal, true, item.name);
+    state.mismatchRevision = false;
+
+    item.mutate(state);
+    assert.equal(await session.offerProposal(runId, async () => assert.fail(`stale task (${item.name}) must not stage`)), false, item.name);
+    assert.equal(await session.clearInvalidProposals(runId), 1, item.name);
+    assert.equal(views[0].hasProposal, false, item.name);
+  }
+});
+
+void test('memory basis drift invalidates proposals while transient memory read errors preserve retry semantics', async t => {
+  const cases = [
+    { name: 'memory revision advanced', next: () => makeMemoryContext({ revision: 6 }) },
+    { name: 'memory disabled', next: () => makeMemoryContext({ enabled: false }) },
+    { name: 'memory preference deleted/replaced', next: () => makeMemoryContext({ preferenceId: 'memory_9' }) },
+  ];
+  for (const item of cases) {
+    let memory = makeMemoryContext();
+    let memoryError = null;
+    const { session, views, flush } = createPlanningButler(t, () => ({
+      async readContext() {
+        return {
+          calendar: { source: 'desktop', capturedAt: planningNow, calendarRevision: 7, complete: true, courses: [], events: [], annotations: [] },
+        };
+      },
+      async readMemoryContext() {
+        if (memoryError) throw memoryError;
+        return memory;
+      },
+    }), createSameRealmButler);
+    await session.send('帮我安排明天复习60分钟');
+    await flush();
+    assert.equal(views[0].status, 'succeeded', item.name);
+    assert.equal(views[0].hasProposal, true, item.name);
+    const { runId } = views[0];
+    assert.equal(await session.clearInvalidProposals(runId), 0, item.name);
+
+    memoryError = new Error('memory store busy');
+    await assert.rejects(session.clearInvalidProposals(runId), /memory store busy/);
+    assert.equal(views[0].hasProposal, true, item.name);
+    memoryError = null;
+
+    // Corrupt memory payload is treated as an unreadable transient state, not deterministic staleness.
+    const savedMemory = memory;
+    memory = { broken: true };
+    await assert.rejects(session.clearInvalidProposals(runId));
+    assert.equal(views[0].hasProposal, true, item.name);
+    memory = savedMemory;
+    assert.equal(await session.clearInvalidProposals(runId), 0, item.name);
+
+    memory = item.next();
+    assert.equal(await session.offerProposal(runId, async () => assert.fail(`stale memory (${item.name}) must not stage`)), false, item.name);
+    assert.equal(await session.clearInvalidProposals(runId), 1, item.name);
+    assert.equal(views[0].hasProposal, false, item.name);
+  }
+
+  // Valid memory-backed proposal still stages cleanly when memory has not drifted.
+  const { session, views, flush } = createPlanningButler(t, () => ({
+    async readContext() {
+      return {
+        calendar: { source: 'desktop', capturedAt: planningNow, calendarRevision: 7, complete: true, courses: [], events: [], annotations: [] },
+      };
+    },
+    async readMemoryContext() { return makeMemoryContext(); },
+  }), createSameRealmButler);
+  await session.send('帮我安排明天复习60分钟');
+  await flush();
+  let stagedBasis = null;
+  assert.equal(await session.offerProposal(views[0].runId, async proposal => { stagedBasis = proposal.basis; }), true);
+  assert.deepEqual(stagedBasis.memory, { generation: 'generation_1', revision: 5, preferenceId: 'memory_0' });
+  assert.equal(views[0].hasProposal, false);
+});
+

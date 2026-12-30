@@ -1,6 +1,7 @@
 import type { AgentCall, AgentTool } from '../../../shared/ai-provider/agent-model';
-import { validDate, validTime } from '../../calendar/domain.mjs';
+import { shiftDate, validDate, validTime } from '../../calendar/domain.mjs';
 import { knowledgeTools } from '../agent/knowledge-tools';
+import { readRange, readTimestamp } from '../planning/context-validation';
 import type { JobResult, Specialist } from './contracts';
 
 type Field =
@@ -96,12 +97,36 @@ export function authorizeBatch(role: Specialist, calls: AgentCall[]) {
   }
 }
 
+function validTimestamp(value: string) {
+  try {
+    return /^\d{4}-/.test(new Date(readTimestamp(value)).toISOString());
+  } catch {
+    return false;
+  }
+}
+
+function validRange(startDate: string, endDate: string) {
+  try {
+    readRange({ startDate, endDate });
+    return validDate(shiftDate(endDate, 1));
+  } catch {
+    return false;
+  }
+}
+
+function validTimeWindow(args: Record<string, unknown>) {
+  const startTime = typeof args.startTime === 'string' ? args.startTime : '00:00';
+  const endTime = typeof args.endTime === 'string' ? args.endTime : '00:00';
+  return endTime === '00:00' || startTime < endTime;
+}
+
 function valid(key: string, field: Field, value: unknown) {
   if (field.type === 'boolean') return typeof value === 'boolean';
   if (field.type === 'integer') return typeof value === 'number' && Number.isInteger(value) && value >= field.minimum && value <= field.maximum;
-  if (typeof value !== 'string' || !value.trim() || value.length > field.maxLength) return false;
+  if (typeof value !== 'string' || !value.trim() || value.length > field.maxLength || value.includes('\0')) return false;
   if (key === 'date' || key === 'endDate') return validDate(value);
   if (key === 'startTime' || key === 'endTime') return validTime(value);
+  if (key === 'dueAt') return validTimestamp(value);
   return true;
 }
 
@@ -115,7 +140,8 @@ export function prepareBatch(role: Exclude<Specialist, 'knowledge'>, calls: Agen
         || spec.required.some(key => !Object.hasOwn(args, key))
         || Object.entries(args).some(([key, value]) => !Object.hasOwn(spec.properties, key) || !valid(key, spec.properties[key], value))
         || name === 'tasks_update_proposal' && !args.dueAt && !args.estimatedMinutes
-        || name === 'calendar_conflicts' && args.startTime >= args.endTime && args.endTime !== '00:00') {
+        || typeof args.date === 'string' && !validRange(args.date, typeof args.endDate === 'string' ? args.endDate : args.date)
+        || (name === 'calendar_conflicts' || name === 'calendar_free_slots') && !validTimeWindow(args)) {
       throw new Error('工具参数无效');
     }
     return { name, args };

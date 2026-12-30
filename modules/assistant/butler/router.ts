@@ -1,5 +1,5 @@
 import type { AgentModel } from '../../../shared/ai-provider/agent-model';
-import { roles, type Action, type JobSpec, type RouteInput, type RunSummary, type Specialist } from './contracts';
+import { REDACTED_QUESTION_TEXT, roles, type Action, type JobSpec, type Question, type RouteInput, type RunSummary, type Specialist } from './contracts';
 
 // The butler interprets the turn and plans work in one call. Only the runtime dispatches jobs.
 const instructions = `你是汐刻管家。直接理解本条用户消息，负责闲聊、识别任务归属和拆解委托。只返回一个 JSON 对象 {"actions":[...]}。
@@ -105,6 +105,14 @@ function shortReply(input: RouteInput) {
   return input.text.replace(/\s+/g, '').replace(/[。.!！?？]+$/, '');
 }
 
+function isRedactedQuestion(question: Question) {
+  return question.redacted ?? question.text.trim() === REDACTED_QUESTION_TEXT;
+}
+
+function visibleQuestionText(question: Question) {
+  return question.redacted ? REDACTED_QUESTION_TEXT : question.text;
+}
+
 // Bare replies have no task name. A matching unit is stronger evidence than recency.
 function replyCandidates(input: RouteInput) {
   const value = shortReply(input);
@@ -115,8 +123,8 @@ function replyCandidates(input: RouteInput) {
   if (!match) return null;
   const pairs = input.runs.filter(run => available('SUPPLEMENT', run) && (!input.targetId || run.runId === input.targetId))
     .flatMap(run => run.questions.map(q => ({ run, q })));
-  const matching = pairs.filter(({ q }) => match.test(q.text));
-  return matching.length ? matching : pairs;
+  const explicit = pairs.filter(({ q }) => !isRedactedQuestion(q) && match.test(q.text));
+  return explicit.length ? pairs.filter(({ q }) => isRedactedQuestion(q) || match.test(q.text)) : pairs;
 }
 
 function controlTarget(input: RouteInput) {
@@ -165,7 +173,7 @@ export function validateActions(raw: unknown, input: RouteInput): Action[] {
 // Task-card commands use validateActions directly. Only text commands need an explicit intent cue.
 function validateControlIntent(actions: Action[], input: RouteInput) {
   const terms = {
-    PAUSE: /暂停|停一下|^停(?:吧)?$|先停|缓一缓|稍后再做|pause/gi,
+    PAUSE: /暂停|停一下|^\s*停(?:\s*吧)?(?=[。.!！?？\s]*$)|先停|缓一缓|稍后再做|pause/gi,
     CANCEL: /取消|终止|撤销|算了|放弃|停止|停掉|(?:不用|不要|别)做|cancel|stop/gi,
     RESUME: /继续|恢复|重试|再试|重新|重来|接着|resume|retry|continue/gi,
   };
@@ -186,14 +194,15 @@ export async function routeButler(input: RouteInput, model: AgentModel, signal: 
   const current = text(input.text, 6000);
   if (input.targetId && !input.runs.some(run => run.runId === input.targetId)) return clarify('原任务已不存在，请重新选择任务。');
   const pending = replyCandidates(input);
-  if (pending && pending.length > 1) return clarify('你想回复哪一项？' + pending.slice(0, 3).map(({ run, q }) => '「' + run.goal.slice(0, 42) + '」' + q.text.slice(0, 70)).join('  '));
+  if (pending && pending.length > 1) return clarify('你想回复哪一项？' + pending.slice(0, 3).map(({ run, q }) =>
+    '「' + run.goal.slice(0, 42) + '」' + visibleQuestionText(q).slice(0, 70)).join('  '));
   const control = controlTarget(input);
   if (control?.runs.length && !control.selected) return clarify('有多个任务可以操作，请先选择要处理的任务。');
 
   // Project explicitly. Runtime views may also carry local answers, citations and private state.
   const runs = input.runs.map(({ runId, revision, goal, status, questions, jobs }) => ({
     runId, revision, goal: goal.slice(0, 500), status,
-    questions: questions.map(({ questionId, text }) => ({ questionId, text: text.slice(0, 200) })),
+    questions: questions.map(q => ({ questionId: q.questionId, text: visibleQuestionText(q).slice(0, 200) })),
     roles: jobs.map(job => job.role),
   }));
   const history = input.history.slice(-12).map(({ role, text }) => ({ role, text: text.slice(0, 600) }));

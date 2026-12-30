@@ -38,9 +38,9 @@ function focusComposer(event: MouseEvent<HTMLButtonElement>) {
     ?.querySelector<HTMLTextAreaElement>('.chat-compose textarea')?.focus();
 }
 
-type RowProps = Pick<Props, 'targetId' | 'onTarget' | 'onControl' | 'onProposal' | 'onClearInvalid' | 'knowledgeApi'> & { run: RunView };
+type RowProps = Pick<Props, 'disabled' | 'targetId' | 'onTarget' | 'onControl' | 'onProposal' | 'onClearInvalid' | 'knowledgeApi'> & { run: RunView };
 
-function RunRow({ run, targetId, onTarget, onControl, onProposal, onClearInvalid, knowledgeApi }: RowProps) {
+function RunRow({ run, disabled, targetId, onTarget, onControl, onProposal, onClearInvalid, knowledgeApi }: RowProps) {
   const [expanded, setExpanded] = useState(false);
   const [cleanup, setCleanup] = useState<{ revision: number; busy?: boolean; message: string }>();
   const detailsId = useId();
@@ -50,7 +50,10 @@ function RunRow({ run, targetId, onTarget, onControl, onProposal, onClearInvalid
     setCleanup({ revision, busy: true, message: '正在核对草案授权…' });
     try {
       const count = await onClearInvalid(runId);
-      setCleanup({ revision, message: count ? '已清理 ' + count + ' 份失效草案。' : '没有可清理的失效草案。' });
+      setCleanup({
+        revision: count ? revision + 1 : revision,
+        message: count ? '已清理 ' + count + ' 份失效草案。' : '没有可清理的失效草案。',
+      });
     } catch {
       setCleanup({ revision, message: '暂时无法核对授权，已保留草案，请稍后重试。' });
     }
@@ -67,17 +70,17 @@ function RunRow({ run, targetId, onTarget, onControl, onProposal, onClearInvalid
       </button>
       <div className="butler-actions">
         {(active(status) || status === 'succeeded') &&
-          <button type="button" aria-label={reply + '任务 ' + goal} aria-pressed={targetId === runId}
+          <button type="button" disabled={disabled} aria-label={reply + '任务 ' + goal} aria-pressed={targetId === runId}
             onClick={event => { onTarget(targetId === runId ? undefined : runId); focusComposer(event); }}>{reply}</button>}
         {(status === 'running' || status === 'pending' || status === 'waiting') &&
-          <button type="button" aria-label={'暂停任务 ' + goal} onClick={() => onControl(runId, 'PAUSE')}>暂停</button>}
+          <button type="button" disabled={disabled} aria-label={'暂停任务 ' + goal} onClick={() => onControl(runId, 'PAUSE')}>暂停</button>}
         {(status === 'paused' || status === 'failed' || status === 'cancelled') &&
-          <button type="button" aria-label={resume + '任务 ' + goal} onClick={() => onControl(runId, 'RESUME')}>{resume}</button>}
+          <button type="button" disabled={disabled} aria-label={resume + '任务 ' + goal} onClick={() => onControl(runId, 'RESUME')}>{resume}</button>}
         {active(status) &&
-          <button type="button" aria-label={'取消任务 ' + goal} onClick={() => onControl(runId, 'CANCEL')}>取消</button>}
+          <button type="button" disabled={disabled} aria-label={'取消任务 ' + goal} onClick={() => onControl(runId, 'CANCEL')}>取消</button>}
         {run.hasProposal && <>
-          <button type="button" disabled={feedback?.busy} aria-label={'查看排程草案 ' + goal} onClick={() => onProposal(runId)}>查看排程草案</button>
-          <button type="button" disabled={feedback?.busy} aria-label={'清理失效草案 ' + goal} onClick={clearInvalid}>清理失效草案</button>
+          <button type="button" disabled={disabled || feedback?.busy} aria-label={'查看排程草案 ' + goal} onClick={() => onProposal(runId)}>查看排程草案</button>
+          <button type="button" disabled={disabled || feedback?.busy} aria-label={'清理失效草案 ' + goal} onClick={clearInvalid}>清理失效草案</button>
         </>}
       </div>
     </div>
@@ -123,13 +126,13 @@ export function ButlerPanel({ enabled, disabled, busy, runs, onToggle, ...action
     </div>
     <div id={listId} hidden={collapsed} className="butler-body">
       <p className="butler-note">AI 按需读取资料片段、任务、日程、复盘和已授权的健康数据。写入前仍需确认。</p>
-      {runs.length ? <ul>{runs.map(run => <RunRow key={run.runId} run={run} {...actions} />)}</ul>
+      {runs.length ? <ul>{runs.map(run => <RunRow key={run.runId} run={run} disabled={disabled} {...actions} />)}</ul>
         : <p className="butler-note">可以一次交代多件事。补充时可点“回复”指定任务，也可以让管家判断。</p>}
     </div>
     {target && <div className="butler-target">
       <Reply size={14} aria-hidden="true" />回复
       <strong title={target.goal}>{target.goal}</strong>
-      <button type="button" onClick={event => { actions.onTarget(); focusComposer(event); }}>取消指定</button>
+      <button type="button" disabled={disabled} onClick={event => { actions.onTarget(); focusComposer(event); }}>取消指定</button>
     </div>}
   </section>;
 }

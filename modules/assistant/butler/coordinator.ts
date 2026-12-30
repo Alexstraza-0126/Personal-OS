@@ -1,5 +1,14 @@
 import type { AgentModel } from '../../../shared/ai-provider/agent-model';
-import { roles } from './contracts';
+import { interval } from '../../calendar/domain.mjs';
+import { ContextReadError, readMetadata } from '../planning/context-validation';
+import {
+  assertPlanningMemoryCurrent,
+  MEMORY_PROPOSAL_NOTE_PREFIX,
+  PlanningMemoryError,
+  validatePlanningMemoryBasis,
+} from '../planning/memory/index';
+import { readTaskContext } from '../planning/task-read-adapter';
+import { roles, type Proposal } from './contracts';
 import { askButler } from './handoff';
 import { routeButler } from './router';
 import { ButlerRuntime, type Dependency, type RuntimePorts, type Scope } from './runtime';
@@ -11,6 +20,100 @@ export type Session = Pick<RuntimePorts, 'current' | 'change' | 'message' | 'eve
 
 function requireAccess(allowed: unknown): asserts allowed {
   if (!allowed) throw new Error('资料或授权已变化，请重新查询。');
+}
+
+function fitsDueAt(actions: Proposal['input']['actions'], dueAt: string): boolean {
+  const deadline = Date.parse(dueAt);
+  for (const action of actions) {
+    if (action.type !== 'upsert') continue;
+    try {
+      if (interval(action).end > deadline) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Mirror desktop/main.cjs assertProposalBasis so stale calendar/task/memory drafts return false
+// deterministically while transient read failures still reject for retry.
+async function proposalValid(proposal: Proposal, session: Session): Promise<boolean> {
+  const { input, basis } = proposal;
+  const taskId = input?.taskId || null;
+  if (!input || !basis || !Array.isArray(input.actions)
+    || !Number.isSafeInteger(basis.expectedRevision) || basis.expectedRevision < 0
+    || input.expectedRevision !== basis.expectedRevision
+    || basis.taskId !== taskId
+    || (basis.taskId === null
+      ? basis.taskRevision !== null
+      : typeof basis.taskId !== 'string' || !basis.taskId.trim()
+        || typeof basis.taskRevision !== 'number' || !Number.isSafeInteger(basis.taskRevision) || basis.taskRevision < 0)) {
+    return false;
+  }
+  if (basis.memory === undefined) {
+    if (input.actions.some(action => typeof action.note === 'string' && action.note.startsWith(MEMORY_PROPOSAL_NOTE_PREFIX))) {
+      return false;
+    }
+  } else {
+    try {
+      validatePlanningMemoryBasis(basis.memory);
+    } catch {
+      return false;
+    }
+  }
+  const ports = session.ports();
+  if (!ports.readContext) return false;
+  const snapshots = await ports.readContext({
+    requiredContext: basis.taskId === null ? ['calendar'] : ['calendar', 'tasks'],
+    selectedTaskIds: basis.taskId === null ? [] : [basis.taskId],
+  });
+  if (!session.current()) return false;
+  if (!snapshots?.calendar) throw new ContextReadError('INCOMPLETE_SNAPSHOT', '缺少日程快照');
+  const calendar = readMetadata(snapshots.calendar);
+  if (calendar.source !== 'desktop' || calendar.calendarRevision !== basis.expectedRevision) return false;
+  if (basis.taskId !== null) {
+    if (!Array.isArray(snapshots.calendar.events)) throw new ContextReadError('INVALID_INPUT', '缺少完整的日程事件列表');
+    if (!snapshots.tasks) throw new ContextReadError('INCOMPLETE_SNAPSHOT', '缺少任务快照');
+    const taskMeta = readMetadata(snapshots.tasks);
+    if (taskMeta.source !== calendar.source || taskMeta.calendarRevision !== calendar.calendarRevision
+      || taskMeta.capturedAt !== calendar.capturedAt) {
+      throw new ContextReadError('INCOMPLETE_SNAPSHOT', '日历和任务快照不一致');
+    }
+    let task;
+    try {
+      const tasks = readTaskContext(snapshots.tasks, { taskIds: [basis.taskId], includeCompleted: true, limit: 1 });
+      if (!tasks.complete || tasks.truncated || tasks.tasks.length !== 1) {
+        throw new ContextReadError('INCOMPLETE_SNAPSHOT', '所选任务数据不完整');
+      }
+      task = tasks.tasks[0];
+    } catch (error) {
+      if (error instanceof ContextReadError && error.code === 'MISSING_TASK') return false;
+      throw error;
+    }
+    if (task.revision === null || task.calendarBlockIds === null
+      || task.revision !== basis.taskRevision
+      || !['inbox', 'ready', 'in_progress'].includes(task.status)
+      || task.remainingMinutes === 0
+      || task.calendarBlockIds.length > 0
+      || task.legacyScheduledEventId !== null
+      || snapshots.calendar.events.some(event => event?.taskId === task.id)) {
+      return false;
+    }
+    if (task.dueAt !== null && !fitsDueAt(input.actions, task.dueAt)) return false;
+  }
+  if (basis.memory !== undefined) {
+    const readMemory = session.ports().readMemoryContext;
+    if (!readMemory) return false;
+    const memory = await readMemory();
+    if (!session.current()) return false;
+    try {
+      assertPlanningMemoryCurrent(basis.memory, memory);
+    } catch (error) {
+      if (error instanceof PlanningMemoryError && error.code === 'REPLAN_REQUIRED') return false;
+      throw error;
+    }
+  }
+  return session.current();
 }
 
 // Reconstruct evidence from live citations. Never pass a historical answer that may
@@ -45,12 +148,14 @@ async function inputs(sources: Dependency[], ports: SpecialistPorts) {
 }
 
 export function createButler(session: Session) {
-  const valid = async (scope: Scope) => {
+  const valid = async (scope: Scope, proposal?: Proposal) => {
     if (!session.current()) return false;
     if (scope.revision) {
       const check = await session.ports().knowledge?.checkKnowledgeContext({ citationIds: [], sources: [] });
       if (check?.accessRevision !== scope.revision) return false;
     }
+    if (!session.current() || (scope.health && session.ports().health?.().shareHealth !== true)) return false;
+    if (proposal && !await proposalValid(proposal, session)) return false;
     return session.current() && (!scope.health || session.ports().health?.().shareHealth === true);
   };
   return new ButlerRuntime({

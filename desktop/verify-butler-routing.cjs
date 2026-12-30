@@ -160,6 +160,76 @@ void test('unrelated or negated turns cannot silently insert task controls or du
   assert.throws(() => validateActions([supplement('a', '三小时'), supplement('b', '三小时')], data('作业三小时')));
 });
 
+void test('redacted sensitive questions stay in replyCandidates and never leak sensitive text or internal fields', async () => {
+  const healthRun = (text = '待用户补充信息', extra = { redacted: true }) => ({
+    runId: 'h', goal: '制定力量训练', revision: 2, status: 'waiting',
+    jobs: [{ id: 'job', role: 'health', status: 'waiting' }],
+    questions: [{ jobId: 'job', questionId: 'q-h', text, ...extra }],
+  });
+
+  // Explicit redacted: true + non-sensitive duration question -> must clarify, never misroute or call model.
+  const durationInput = data('两个小时', { runs: [healthRun(), homework], focusedRunId: 'h' });
+  const durationClarify = await send(durationInput, noRequest);
+  assert.equal(durationClarify[0].type, 'CLARIFY');
+  assert.match(durationClarify[0].text, /制定力量训练.*待用户补充信息/);
+  assert.match(durationClarify[0].text, /排作业时间.*作业需要几个小时/);
+  assert.throws(() => validateActions([supplement('a', '两个小时')], durationInput));
+  assert.throws(() => validateActions([supplement('h', '两个小时')], durationInput));
+
+  // Redacted + non-sensitive frequency question with bare frequency reply -> must clarify too.
+  const freqInput = data('每周两次', { runs: [healthRun(), training], focusedRunId: 'b' });
+  assert.equal((await send(freqInput, noRequest))[0].type, 'CLARIFY');
+  assert.throws(() => validateActions([supplement('b', '每周两次')], freqInput));
+
+  // Placeholder text without explicit redacted flag still triggers clarification.
+  const placeholderInput = data('两个小时', { runs: [healthRun('待用户补充信息', {}), homework], focusedRunId: 'h' });
+  assert.equal((await send(placeholderInput, noRequest))[0].type, 'CLARIFY');
+  assert.throws(() => validateActions([supplement('a', '两个小时')], placeholderInput));
+
+  // Redacted + non-matching non-sensitive question must clarify rather than blindly auto-narrowing onto redacted run.
+  const nonMatchingInput = data('两个小时', { runs: [healthRun(), training], focusedRunId: 'b' });
+  assert.equal((await send(nonMatchingInput, noRequest))[0].type, 'CLARIFY');
+
+  // Defense in depth: even if a caller forgets to scrub text on a redacted question, CLARIFY and model payload never leak it.
+  const unscrubbed = healthRun('敏感健康隐私问题', { redacted: true });
+  const leakCheckClarify = await send(data('两个小时', { runs: [unscrubbed, homework], focusedRunId: 'h' }), noRequest);
+  assert.equal(leakCheckClarify[0].type, 'CLARIFY');
+  assert.doesNotMatch(leakCheckClarify[0].text, /敏感健康隐私问题/);
+
+  // Explicit targetId or sole waiting redacted run routes cleanly and projects out internal fields before calling model.
+  for (const input of [
+    data('两个小时', { runs: [unscrubbed, homework], targetId: 'h' }),
+    data('两个小时', { runs: [unscrubbed] }),
+  ]) {
+    let seenPayload;
+    const expected = [supplement('h', '两个小时')];
+    const routed = await send(input, async messages => {
+      seenPayload = messages[1].content;
+      return response(expected);
+    });
+    assert.deepEqual(structuredClone(routed), expected);
+    assert.doesNotMatch(seenPayload, /敏感健康隐私问题/);
+    assert.doesNotMatch(seenPayload, /"redacted"/);
+    const parsed = JSON.parse(seenPayload);
+    const targetRun = parsed.runs.find(r => r.runId === 'h');
+    assert.deepEqual(targetRun.questions, [{ questionId: 'q-h', text: '待用户补充信息' }]);
+  }
+});
+
+void test('punctuated short PAUSE replies route cleanly without false positives on longer sentences', async () => {
+  const pauseA = { type: 'PAUSE', runId: 'a' };
+  for (const text of ['停', '停吧', '停！', '停。', '停吧。', '停吧！', '停!', '停.', ' 停！ ']) {
+    const input = data(text, { focusedRunId: 'a' });
+    const actions = await send(input, async () => response([pauseA]));
+    assert.deepEqual(structuredClone(actions), [pauseA], `expected PAUSE for ${JSON.stringify(text)}`);
+  }
+  for (const text of ['停了吗？', '停吗？', '不要停！', '停电了！', '停！今天天气怎么样', '停吧，另外帮我查日程']) {
+    const input = data(text, { focusedRunId: 'a' });
+    const actions = await send(input, async () => response([pauseA]));
+    assert.equal(actions[0].type, 'CLARIFY', `expected CLARIFY for ${JSON.stringify(text)}`);
+  }
+});
+
 const { askButler } = load(path.join(__dirname, '../modules/assistant/butler/handoff.ts'));
 const denied = {
   goal: request.goal, job: plan, tool: 'knowledge_search', eligible: ['knowledge', 'tasks'],

@@ -1,5 +1,5 @@
 import { scopeButlerMessage, type ChatMessage } from '../chat-message';
-import type { Action, Control, JobInput, JobResult, JobSpec, Proposal, Question, RouteInput, RunView, Specialist, Status } from './contracts';
+import { REDACTED_QUESTION_TEXT, type Action, type Control, type JobInput, type JobResult, type JobSpec, type Proposal, type Question, type RouteInput, type RunView, type Specialist, type Status } from './contracts';
 import { validateActions } from './router';
 
 export type Scope = { health?: boolean; revision?: string };
@@ -15,7 +15,7 @@ export type RuntimePorts = {
   route: (input: RouteInput, signal: AbortSignal) => Promise<Action[]>;
   execute: (input: Omit<JobInput, 'dependencies'>, sources: Dependency[]) => Promise<Outcome>;
   transfer: (request: Request, signal: AbortSignal) => Promise<Transfer | null>;
-  valid: (scope: Scope) => Promise<boolean>;
+  valid: (scope: Scope, proposal?: Proposal) => Promise<boolean>;
   current: () => boolean;
   message: (value: ChatMessage) => void;
   change: (runs: RunView[]) => void;
@@ -47,6 +47,7 @@ function jobsFrom(specs: JobSpec[], previous?: Run, update?: string) {
   return jobs;
 }
 const pendingProposal = (job: Job) => job.output?.result.proposal;
+const staging = (run: Run) => [...run.jobs.values()].some(job => job.staging);
 
 function releaseProposal(job: Job) {
   const output = job.output;
@@ -121,7 +122,7 @@ export class ButlerRuntime {
     const runs = [...this.runs.values()].reverse().map(run => {
       const { runId, revision, goal, status, jobs, questions } = view(run);
       return { runId, revision, goal, status, jobs, questions: questions.map(q => run.jobs.get(q.jobId)?.sensitive
-        ? { ...q, text: '待用户补充信息' } : q) };
+        ? { ...q, text: REDACTED_QUESTION_TEXT, redacted: true } : q) };
     });
     return { text, targetId, runs, focusedRunId: this.focusedRunId, history: this.history.slice(-12), now: new Date().toISOString() };
   }
@@ -148,7 +149,9 @@ export class ButlerRuntime {
         if (!('runId' in action)) continue;
         const before = input.runs.find(run => run.runId === action.runId);
         const after = fresh.runs.find(run => run.runId === action.runId);
-        if (!before || before.revision !== after?.revision) throw new Error();
+        const run = this.runs.get(action.runId);
+        if (!before || !run || before.revision !== after?.revision) throw new Error();
+        if (action.type === 'MODIFY' && staging(run)) throw new Error();
       }
       validateActions(actions, fresh);
     } catch {
@@ -157,7 +160,7 @@ export class ButlerRuntime {
     }
     const add = actions.filter(a => a.type === 'NEW' || a.type === 'FOLLOW_UP').length;
     const removable = [...this.runs.values()].filter(run => terminal(run.status)
-      && !view(run).hasProposal && !actions.some(a => 'runId' in a && a.runId === run.runId));
+      && !view(run).hasProposal && !staging(run) && !actions.some(a => 'runId' in a && a.runId === run.runId));
     if (this.runs.size + add - removable.length > 16) {
       this.reply('任务已满。请先完成或取消未结束的任务，或在任务卡上查看排程草案、清理失效草案。');
       return;
@@ -269,7 +272,11 @@ export class ButlerRuntime {
         void this.launch(run, job, deps as Dependency[]);
       }
       const next = (['running', 'waiting', 'pending', 'failed'] as const).find(s => jobs.some(j => j.status === s));
-      run.status = next ?? 'succeeded';
+      const status = next ?? 'succeeded';
+      if (status !== run.status) {
+        run.status = status;
+        run.revision++;
+      }
       if (terminal(run.status)) {
         const result = view(run);
         this.reply('「' + run.goal + '」' + labels[run.status] + '\n' + result.detail, result.citations);
@@ -281,6 +288,8 @@ export class ButlerRuntime {
   private fail(run: Run, job: Job, text: string) {
     job.status = 'failed';
     job.error = text;
+    job.progress = undefined;
+    run.revision++;
     this.notify(run, job, 'TASK_FAILED');
   }
 
@@ -289,6 +298,7 @@ export class ButlerRuntime {
     const live = () => this.current() && job.controller === controller;
     job.controller = controller;
     job.status = 'running';
+    job.progress = undefined;
     job.attempt++;
     if (job.tried.size && sources.length) this.notify(run, job, 'INFO_RESPONSE');
     this.notify(run, job, 'TASK_ASSIGN');
@@ -310,6 +320,7 @@ export class ButlerRuntime {
         if (job.helper && job.helper.requestedTool !== 'calendar_propose' && result.proposal) return this.fail(run, job, '补充查询不能生成草案。');
         job.output = { role, result, scope };
         job.status = 'succeeded';
+        run.revision++;
         this.notify(run, job, 'TASK_RESULT');
       } else {
         const denied = result.type === 'denied';
@@ -333,6 +344,7 @@ export class ButlerRuntime {
         if (denied) return this.fail(run, job, '工具调用已被拦截，管家未找到可继续处理的授权委托。');
         job.status = 'waiting';
         job.question = { jobId: job.spec.id, questionId: 'q' + ++this.serial, text: result.text };
+        run.revision++;
         this.reply('「' + run.goal + '」' + result.text);
       }
     } catch {
@@ -340,7 +352,7 @@ export class ButlerRuntime {
     } finally {
       if (live()) {
         job.controller = undefined;
-        job.progress = undefined;
+        if (job.status !== 'pending') job.progress = undefined;
         this.pump();
       }
     }
@@ -376,8 +388,9 @@ export class ButlerRuntime {
     const revision = run.revision;
     const checks = await Promise.all([...run.jobs.values()].map(async job => {
       const output = job.output;
-      if (!output?.result.proposal || job.staging) return;
-      if (await this.ports.valid(output.scope) === false) return { job, output };
+      const proposal = output?.result.proposal;
+      if (!output || !proposal || job.staging) return;
+      if (await this.ports.valid(output.scope, proposal) === false) return { job, output };
     }));
     if (!this.current() || this.runs.get(runId) !== run || run.revision !== revision) return 0;
     let cleared = 0;
@@ -386,7 +399,10 @@ export class ButlerRuntime {
       releaseProposal(check.job);
       cleared++;
     }
-    if (cleared) this.changed();
+    if (cleared) {
+      run.revision++;
+      this.changed();
+    }
     return cleared;
   }
 
@@ -396,16 +412,31 @@ export class ButlerRuntime {
     const job = [...run.jobs.values()].find(pendingProposal);
     const output = job?.output;
     const proposal = output?.result.proposal;
-    if (!job || !proposal || !output || job.staging || !this.current()) return false;
+    if (!job || !proposal || !output || staging(run) || !this.current()) return false;
     const revision = run.revision;
-    if (!await this.ports.valid(output.scope) || !this.current() || job.staging || job.output !== output
+    if (!await this.ports.valid(output.scope, proposal) || !this.current() || staging(run) || job.output !== output
       || run.revision !== revision || this.runs.get(runId) !== run) return false;
     // Retain the slot until the host accepts the handoff. A failed claim can be retried.
+    let staged = false;
+    let released = false;
     job.staging = true;
-    try { await stage(proposal); } finally { job.staging = false; }
-    releaseProposal(job);
+    run.revision++;
     this.changed();
-    return true;
+    try {
+      await stage(proposal);
+      staged = true;
+    } finally {
+      job.staging = false;
+      if (this.current() && this.runs.get(runId) === run && job.output === output) {
+        if (staged) {
+          releaseProposal(job);
+          released = true;
+        }
+        run.revision++;
+        this.changed();
+      }
+    }
+    return released;
   }
 
   dispose() {
