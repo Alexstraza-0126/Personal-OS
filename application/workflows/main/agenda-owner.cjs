@@ -15,35 +15,87 @@ const scopes = {
   training: ['events', 'workouts', 'health'],
 };
 
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  try {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === null) return true;
+    return Object.getPrototypeOf(proto) === null && Object.prototype.toString.call(value) === '[object Object]';
+  } catch {
+    return false;
+  }
+}
+
+function getRecordId(entry) {
+  if (!isPlainObject(entry) || !Object.hasOwn(entry, 'id')) return null;
+  try {
+    return typeof entry.id === 'string' ? entry.id : null;
+  } catch {
+    return null;
+  }
+}
+
+function tryFingerprint(value) {
+  try {
+    const serialized = JSON.stringify(value);
+    return typeof serialized === 'string'
+      ? createHash('sha256').update(serialized).digest('hex')
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function fingerprint(value) {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const hash = tryFingerprint(value);
+  if (hash === null) throw new Error('INVALID_INPUT：数据无法序列化为有效指纹');
+  return hash;
 }
 
 function recordsMatch(before, current) {
-  if (!Array.isArray(before) || before.length !== current.length) return false;
-  const entries = new Map(before.map(entry => [entry?.id, fingerprint(entry)]));
-  return current.every(entry => entries.get(entry.id) === fingerprint(entry));
+  if (!Array.isArray(before) || !Array.isArray(current) || before.length !== current.length) return false;
+  const entries = new Map();
+  for (const entry of before) {
+    const id = getRecordId(entry);
+    if (id === null || entries.has(id)) return false;
+    const hash = tryFingerprint(entry);
+    if (hash === null) return false;
+    entries.set(id, hash);
+  }
+  for (const entry of current) {
+    const id = getRecordId(entry);
+    if (id === null) return false;
+    const expected = entries.get(id);
+    if (expected === undefined) return false;
+    const hash = tryFingerprint(entry);
+    if (hash === null || expected !== hash) return false;
+    entries.delete(id);
+  }
+  return entries.size === 0;
 }
 
-function chatBasis(state) { return fingerprint(state.chatHistory ?? null); }
+function chatBasis(state) { return fingerprint(state?.chatHistory ?? null); }
 
 function wellnessBasis(state) {
-  return Object.fromEntries(wellnessKeys.map(key => [key, fingerprint(state[key] ?? null)]));
+  return Object.fromEntries(wellnessKeys.map(key => [key, fingerprint(state?.[key] ?? null)]));
 }
 
 function assertAgendaBasis(store, request, keys) {
+  if (!Array.isArray(keys)) throw new Error('INVALID_INPUT：保存字段列表无效');
   const current = store.readState();
-  if (keys.includes('chatHistory') && request.baseChat !== chatBasis(current)) {
+  const basis = isPlainObject(request) ? request : null;
+  if (keys.includes('chatHistory') && basis?.baseChat !== chatBasis(current)) {
     throw new Error('VERSION_CONFLICT：对话已在其他窗口更改，请核对当前草稿');
   }
   if (keys.length === 1 && keys[0] === 'chatHistory') return;
   const healthKeys = keys.filter(key => wellnessKeys.includes(key));
-  if (healthKeys.some(key => request.baseWellness?.[key] !== fingerprint(current[key] ?? null))) {
+  const baseWellness = isPlainObject(basis?.baseWellness) ? basis.baseWellness : null;
+  if (healthKeys.some(key => !baseWellness || !Object.hasOwn(baseWellness, key) || baseWellness[key] !== fingerprint(current[key] ?? null))) {
     throw new Error('VERSION_CONFLICT：健康记录已变化，请重新读取并核对草稿');
   }
-  if (current.calendarRevision !== request.expectedCalendarRevision
-    || (keys.includes('tasks') && !recordsMatch(request.baseTasks, current.tasks))
-    || (keys.includes('reviews') && !recordsMatch(request.baseReviews, current.reviews ?? []))) {
+  if (current.calendarRevision !== basis?.expectedCalendarRevision
+    || (keys.includes('tasks') && !recordsMatch(basis?.baseTasks, current.tasks))
+    || (keys.includes('reviews') && !recordsMatch(basis?.baseReviews, current.reviews ?? []))) {
     throw new Error('VERSION_CONFLICT：日程或任务已在其他操作中变化，请重新打开应用核对未保存修改');
   }
 }
@@ -57,11 +109,11 @@ function createAgendaOwner(generation) {
       }
     },
     execute(store, request, sanitize) {
-      if (request?.generation !== generation) throw new Error('OWNER_CHANGED：档案已重新打开，请重读并核对');
+      if (!isPlainObject(request) || request.generation !== generation) throw new Error('OWNER_CHANGED：档案已重新打开，请重读并核对');
       if (typeof request.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(request.id)) throw new Error('INVALID_INPUT：保存编号无效');
       const scope = Object.hasOwn(scopes, request.scope) ? scopes[request.scope] : null;
       const patch = request.patch;
-      const keys = patch && typeof patch === 'object' && !Array.isArray(patch) ? Object.keys(patch) : [];
+      const keys = isPlainObject(patch) ? Object.keys(patch) : [];
       const allowsPartial = request.scope === 'fitness' || request.scope === 'nutrition';
       if (!scope || !keys.length || (!allowsPartial && !keys.includes(scope[0])) || keys.some(key => !scope.includes(key))) throw new Error('FORBIDDEN：保存包含未授权的字段');
       if (request.scope === 'training' && keys.length !== scope.length) throw new Error('INVALID_INPUT：训练、健康和日程须一并保存');
@@ -72,8 +124,9 @@ function createAgendaOwner(generation) {
       }
       for (const [id, receipt] of receipts) if (receipt.expiresAt <= now) receipts.delete(id);
       const safePatch = sanitize(patch);
-      if (keys.some(key => !Object.hasOwn(safePatch, key))) throw new Error('INVALID_INPUT：保存字段格式无效');
-      const signature = fingerprint(request);
+      if (!isPlainObject(safePatch) || keys.some(key => !Object.hasOwn(safePatch, key))) throw new Error('INVALID_INPUT：保存字段格式无效');
+      const signature = tryFingerprint(request);
+      if (signature === null) throw new Error('INVALID_INPUT：保存请求格式无效');
       const previous = receipts.get(request.id);
       if (previous) {
         if (previous.signature !== signature) throw new Error('COMMAND_ID_REUSED：保存编号已用于不同操作');

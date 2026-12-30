@@ -26,46 +26,79 @@ const foodReference = [
 const foodsByName = new Map(foodReference.flatMap(food => food.names.map(name => [name, food] as const)));
 const foodNames = Array.from(foodsByName.keys()).sort((a, b) => b.length - a.length);
 
+const chineseCounts: Record<string, number> = {
+  一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10,
+};
+
+function portionStart(text: string) {
+  // Consume only known connectors, never an arbitrary gap before a number.
+  const prefix = text.match(/^\s*(?:[：:]\s*)?(?:[（(]\s*)?/)![0];
+  const label = text.slice(prefix.length).match(/^(?:(?:净含量|净重|熟重|生重|重量|总重|共计?|合计)\s*)?(?:(?:大?约|大概)\s*)?(?:重|为)?\s*(?:[：:]\s*)?/)![0];
+  return prefix.length + label.length;
+}
+
+function readPortion(text: string) {
+  const multiplier = text.match(/^\s*[×✕＊✖x*]/i)?.[0].length ?? 0;
+  const start = multiplier + portionStart(text.slice(multiplier));
+  const tail = text.slice(start);
+  const count = tail.match(/^(\d+(?:\.\d+)?|[一二两三四五六七八九十百]+)\s*([个枚杯盒碗份])/);
+  // An explicit total supersedes the count, even without 共 or with brackets.
+  // Do not treat a second bare number as a weight.
+  if (count) {
+    const after = start + count[0].length;
+    const weightStart = after + portionStart(text.slice(after));
+    const weight = text.slice(weightStart).match(/^(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)/i);
+    if (weight) return { amount: Number(weight[1]), unit: weight[2], length: weightStart + weight[0].length };
+    const amount = chineseCounts[count[1]] ?? Number(count[1]);
+    if (Number.isFinite(amount)) return { amount, unit: count[2], length: after };
+  }
+  const value = tail.match(/^(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)?/i);
+  return value && { amount: Number(value[1]), unit: value[2], length: start + value[0].length };
+}
+
 function scanFood(text: string) {
-  // Map one code point to one code point so unmatched text keeps its original offsets.
-  const normalized = text.toLowerCase().replace(/[✕＊✖]/g, '×');
   const total = { calories: 0, protein: 0, carbs: 0, fat: 0 };
   const defaults: string[] = [], unknown: string[] = [];
-  const collect = (value: string) => unknown.push(...value.split(/[、,，;；\n]+/).map(part => part.trim()).filter(Boolean));
+  const collect = (value: string) => unknown.push(...value.split(/[、,，;；\n+＋]+/).map(part => part.trim()).filter(part => /[^\s()（）]/.test(part)));
   let cursor = 0;
-  const hits = Array.from(normalized.matchAll(new RegExp(foodNames.join('|'), 'g')));
+  const hits = Array.from(text.matchAll(new RegExp(foodNames.join('|'), 'g')));
   for (let index = 0; index < hits.length; index++) {
     const hit = hits[index];
     collect(text.slice(cursor, hit.index));
     const name = hit[0];
     const food = foodsByName.get(name)!;
     let end = hit.index + name.length;
-    // Only a bare parenthesized synonym describes this food. A quantity or
-    // separator inside the parentheses starts a separate contribution.
     const alias = hits[index + 1];
-    if (alias && foodsByName.get(alias[0]) === food && /^\s*[（(]\s*$/.test(normalized.slice(end, alias.index))) {
+    const segment = text.slice(end, alias?.index);
+    let portion = readPortion(segment);
+    end += portion?.length ?? 0;
+    if (portion && /[（(]/.test(segment.slice(0, portion.length))) {
+      end += text.slice(end).match(/^\s*[）)]/)?.[0].length ?? 0;
+    }
+    // Both 鸡蛋（水煮蛋）1个 and 鸡蛋1个（水煮蛋）describe a single portion.
+    // An amount inside the parentheses belongs to a separate food.
+    if (alias && foodsByName.get(alias[0]) === food && /^\s*[（(]\s*$/.test(text.slice(end, alias.index))) {
       const aliasEnd = alias.index + alias[0].length;
-      const closing = normalized.slice(aliasEnd).match(/^\s*[）)]/);
+      const closing = text.slice(aliasEnd).match(/^\s*[）)]/);
       if (closing) {
         end = aliasEnd + closing[0].length;
         index++;
+        if (!portion) {
+          portion = readPortion(text.slice(end, hits[index + 1]?.index));
+          end += portion?.length ?? 0;
+        }
       }
     }
-    const tail = normalized.slice(end, hits[index + 1]?.index);
-    // A total already includes every piece. Consume the count and total together,
-    // without borrowing a quantity from a later food or skipping unknown text.
-    const explicitTotal = tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:\d+(?:\.\d+)?|[一二两三四五六七八九十百]+)\s*(?:个|杯|盒|碗|份)\s*(?:共计?|合计|总重)\s*(?:大?约\s*)?为?\s*(\d+(?:\.\d+)?)\s*(克|g|毫升|ml)(?:\s*[)）])?/);
-    const amountMatch = explicitTotal ?? tail.match(/^\s*(?:[：:×x*]\s*)?(?:[（(]\s*)?(?:(?:净含量|净重|熟重|生重|重量|总重|共计?)\s*)?(?:大?约\s*)?为?\s*(?:[：:]\s*)?(\d+(?:\.\d+)?)\s*(克|g|毫升|ml|个|杯|盒|碗|份)?(?:\s*[)）])?/);
-    const amount = amountMatch ? Number(amountMatch[1]) : food.defaultAmount;
-    const unit = amountMatch?.[2]?.toLowerCase();
+    const amount = portion?.amount ?? food.defaultAmount;
+    const unit = portion?.unit?.toLowerCase();
     const massUnit = ['克', 'g', '毫升', 'ml'].includes(unit ?? '');
     const scale = food.countUnits ? (massUnit ? amount / food.unitWeight : amount) : (unit && !massUnit ? amount * food.defaultAmount / food.basis : amount / food.basis);
     total.calories += food.value.calories * scale;
     total.protein += food.value.protein * scale;
     total.carbs += food.value.carbs * scale;
     total.fat += food.value.fat * scale;
-    if (!amountMatch) defaults.push(`${name}默认 ${food.defaultAmount}${food.countUnits ? '份' : '克'}`);
-    cursor = end + (amountMatch?.[0].length ?? 0);
+    if (!portion) defaults.push(`${name}默认 ${food.defaultAmount}${food.countUnits ? '份' : '克'}`);
+    cursor = end;
   }
   collect(text.slice(cursor));
   const estimate = !hits.length ? null : { calories: Math.round(total.calories), protein: Math.round(total.protein * 10) / 10, carbs: Math.round(total.carbs * 10) / 10, fat: Math.round(total.fat * 10) / 10 };

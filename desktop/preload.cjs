@@ -45,13 +45,13 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
     searchDocuments: options => ipcRenderer.invoke('qishi:knowledge:search-documents', options),
     getSearchIndexInfo: () => ipcRenderer.invoke('qishi:knowledge:search-info'),
     rebuildSearchIndex: () => ipcRenderer.invoke('qishi:knowledge:rebuild-search'),
-    checkDocumentSource: (hash, folderId) => ipcRenderer.invoke('qishi:knowledge:check-source', hash, folderId),
-    createCitation: source => ipcRenderer.invoke('qishi:knowledge:create-citation', source),
+    checkDocumentSource: (hash, folderId, location) => ipcRenderer.invoke('qishi:knowledge:check-source', hash, folderId, location),
+    createCitation: (source, location) => ipcRenderer.invoke('qishi:knowledge:create-citation', source, location),
     getCitation: id => ipcRenderer.invoke('qishi:knowledge:get-citation', id),
-    resolveCitation: citation => ipcRenderer.invoke('qishi:knowledge:resolve-citation', citation),
+    resolveCitation: (citation, location) => ipcRenderer.invoke('qishi:knowledge:resolve-citation', citation, location),
     validateCitation: citation => ipcRenderer.invoke('qishi:knowledge:validate-citation', citation),
     getCitationSource: citation => ipcRenderer.invoke('qishi:knowledge:citation-source', citation),
-    openCitation: citation => ipcRenderer.invoke('qishi:knowledge:open-citation', citation),
+    openCitation: (citation, location) => ipcRenderer.invoke('qishi:knowledge:open-citation', citation, location),
     analyzeFile: (hash, force) => ipcRenderer.invoke('qishi:knowledge:analyze-file', hash, force),
     getDocumentProfile: hash => ipcRenderer.invoke('qishi:knowledge:document-profile', hash),
     getAnalyzerInfo: () => ipcRenderer.invoke('qishi:knowledge:analyzer-info'),
@@ -136,7 +136,14 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
   openMaterialFolder: (id) => ipcRenderer.invoke('qishi:material:folder', id),
   removeMaterialFolder: (id) => ipcRenderer.invoke('qishi:material:remove-folder', id),
   saveState: (patch) => ipcRenderer.invoke('qishi:state:save', { profileGeneration, ...patch }),
-  agenda: { commit: command => ipcRenderer.invoke('qishi:agenda:commit', command) },
+  agenda: {
+    commit: command => ipcRenderer.invoke('qishi:agenda:commit', command),
+    subscribe: listener => {
+      const receive = () => listener();
+      ipcRenderer.on('qishi:agenda:invalidated', receive);
+      return () => ipcRenderer.removeListener('qishi:agenda:invalidated', receive);
+    },
+  },
   personalTools: {
     read: () => ipcRenderer.invoke('qishi:personal-tools:read'),
     execute: request => ipcRenderer.invoke('qishi:personal-tools:execute', request),

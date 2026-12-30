@@ -1,0 +1,16 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "时间解析" as p1
+participant "钟点转换" as p2
+p0 -> p1: 明天下午3:00
+p1 -> p2: 检查时段和合法时刻
+p2 -> p1: 返回 15:00 或冲突
+p1 -> p0: 查询结果或澄清
+p1 -> p1: 明确晚间零点作为起点时顺延日期
+p1 -> p2: 凌晨 12:00 到 12:30 的第二个钟点继承凌晨
+p2 --> p1: 有效时段只有 30 分钟
+p1 -> p2: 核对凌晨 03:00 到 06:00
+p2 --> p1: 右边界可取 06:00
+@enduml

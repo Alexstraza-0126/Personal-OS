@@ -39,3 +39,21 @@ test('multiplication signs and total weights stay inside each food', () => {
   }
   assert.equal(estimate('鸡蛋2个，牛奶共100ml').calories, 201);
 });
+
+void test('explicit quantities win within a food, including after classifiers', () => {
+  for (const [sample, equivalent] of [
+    ['米饭一碗（200克）', '米饭200克'], ['米饭一碗200克', '米饭200克'], ['米饭大概200克', '米饭200克'],
+    ['鸡蛋两枚共100克', '鸡蛋100克'], ['鸡蛋两枚共80克', '鸡蛋80克'],
+    ['鸡蛋两枚共100克米饭200克', '鸡蛋100克，米饭200克'],
+    ['牛奶一盒（500ml）', '牛奶500ml'], ['鸡胸肉约重200克', '鸡胸肉200克'],
+    ['鸡蛋1个（水煮蛋）', '鸡蛋1个'], ['鸡蛋1个+水煮蛋1个', '鸡蛋2个'],
+    ['鸡蛋（1个）（水煮蛋）', '鸡蛋1个'], ['鸡蛋两枚', '鸡蛋2个'],
+    ['鸡蛋1个（水煮蛋1个）', '鸡蛋2个'], ['水煮蛋2枚 (鸡蛋)＋米饭200克', '鸡蛋2个，米饭200克'],
+  ]) {
+    assert.deepEqual(estimate(sample), estimate(equivalent), sample);
+  }
+  assert.equal(estimate('鸡蛋1个（水煮蛋）').calories, 70);
+  assert.equal(estimate('鸡蛋1个+水煮蛋1个').calories, 140);
+  assert.equal(estimate('鸡蛋两枚共100克米饭200克').calories, 372);
+  assert.deepEqual(estimate('米饭1碗+未知菜200克，鸡蛋1个'), estimate('米饭1碗，鸡蛋1个'));
+});

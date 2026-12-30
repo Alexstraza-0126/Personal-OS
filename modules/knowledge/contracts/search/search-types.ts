@@ -12,7 +12,10 @@ export interface KnowledgeSearchQuery {
   limit?: number;
   offset?: number;
 }
+export interface SearchLocation { folderId: string; key: string }
 export interface KnowledgeSearchHit {
+  /** A registered location selector, never a path to open directly. */
+  location?: SearchLocation;
   source: KnowledgeCitationSource;
   fragment: KnowledgeFragment;
   fileHash: string;

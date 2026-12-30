@@ -1,7 +1,7 @@
 import type { KnowledgeContextRequest, KnowledgeContextResult, KnowledgeToolRequest, KnowledgeToolResult } from './retrieval';
 import type { DocumentContent, DocumentStatus } from './parser/document-types';
 import type { ClassificationRecord, ClassificationReview, ClassificationView, KnowledgeCategory } from './classification/classification-types';
-import type { KnowledgeSearchIndexInfo, KnowledgeSearchQuery, KnowledgeSearchResult, KnowledgeSourceInfo } from './search/search-types';
+import type { SearchLocation, KnowledgeSearchIndexInfo, KnowledgeSearchQuery, KnowledgeSearchResult, KnowledgeSourceInfo } from './search/search-types';
 import type { CitationOpenResult, CitationResolution, CitationValidation, KnowledgeCitation, KnowledgeCitationSource } from './citation/citation-types';
 import type { AnalysisBatchRequest, AnalysisBatchResult, DocumentCategory, DocumentProfileRecord, KnowledgeCourse, KnowledgeProfileView, ProfileOverride } from './analysis/analysis-types';
 import type { AssignmentPageCandidate, AssignmentSection, SectionValidation } from './assignment/assignment-types';
@@ -91,13 +91,13 @@ export interface KnowledgeDesktopApi {
   searchDocuments(options: KnowledgeSearchQuery): Promise<KnowledgeSearchResult>;
   getSearchIndexInfo(): Promise<KnowledgeSearchIndexInfo>;
   rebuildSearchIndex(): Promise<KnowledgeSearchIndexInfo>;
-  checkDocumentSource(fileHash: string, folderId?: string): Promise<KnowledgeSourceInfo>;
-  createCitation(source: KnowledgeCitationSource): Promise<KnowledgeCitation>;
+  checkDocumentSource(fileHash: string, folderId?: string, location?: SearchLocation): Promise<KnowledgeSourceInfo>;
+  createCitation(source: KnowledgeCitationSource, location?: SearchLocation): Promise<KnowledgeCitation>;
   getCitation(id: string): Promise<KnowledgeCitation | null>;
-  resolveCitation(citation: KnowledgeCitation): Promise<CitationResolution>;
+  resolveCitation(citation: KnowledgeCitation, location?: SearchLocation): Promise<CitationResolution>;
   validateCitation(citation: KnowledgeCitation): Promise<CitationValidation>;
   getCitationSource(citation: KnowledgeCitation): Promise<CitationResolution>;
-  openCitation(citation: KnowledgeCitation): Promise<CitationOpenResult>;
+  openCitation(citation: KnowledgeCitation, location?: SearchLocation): Promise<CitationOpenResult>;
   analyzeFile(hash: string, force?: boolean): Promise<DocumentProfileRecord>;
   getDocumentProfile(hash: string): Promise<KnowledgeProfileView>;
   getAnalyzerInfo(): Promise<{ configured: boolean; service: string; model: string }>;
