@@ -1,0 +1,26 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "餐次表单" as p1
+participant "本地食物表" as p2
+p0 -> p1: 输入米饭与测试菜
+p1 -> p2: 识别别名与份量
+p2 -> p1: 返回识别范围及默认量
+p1 -> p0: 提示未计入的文字并允许补填
+note over p1, p2
+估算和提示共用逐项解析结果
+重复名称累计两次，标记未知片段和默认量
+end note
+note over p1, p2
+离线估算及模型失败回退均核对净重、净含量、熟重、约为、括号别名与两份独立鸡蛋。
+end note
+p0 -> p1: 鸡蛋两个共80克
+p1 -> p2: 在当前食物内核对是否给出总重
+alt 有明确总重
+p2 --> p1: 消耗整个份量片段，按 80 克计算一次
+else 单独数量
+p2 --> p1: 兼容常用乘号和 ✕、＊、✖
+end
+p1 --> p0: 显示估算并等待核对
+@enduml
