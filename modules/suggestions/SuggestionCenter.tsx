@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { ProactiveSettings } from './ProactiveSettings';
 import { createProactiveClient } from './experience/experience-client';
 import { displaySuggestionStatus, selectSuggestions, suggestionStatusLabels, suggestionTypeLabels, proactiveTime } from './experience/experience-presentation';
-import type { ProactiveDesktopApi, ProactivePlanningDraft } from './experience/experience-types';
+import type { LinkedScheduleWarning, ProactiveDesktopApi, ProactivePlanningDraft } from './experience/experience-types';
 import type { Suggestion, SuggestionSnapshot, SuggestionUserWriteOptions } from './types';
 
 const options = (snapshot: SuggestionSnapshot): SuggestionUserWriteOptions => ({ userConfirmed: true, expectedVersion: { generation: snapshot.generation, revision: snapshot.revision } });
@@ -14,6 +14,7 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
   api?: ProactiveDesktopApi; settingsOnly?: boolean; canStart?: boolean; beforePrepare?: () => Promise<void>; onPrepare?: (draft: ProactivePlanningDraft) => void;
   onSuggestionFound?: () => void;
 }) {
+  const [warnings, setWarnings] = useState<readonly LinkedScheduleWarning[]>([]);
   const client = useMemo(() => api ? createProactiveClient(api) : null, [api]);
   const [snapshot, setSnapshot] = useState<SuggestionSnapshot | null>(null), [busy, setBusy] = useState(false);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [history, setHistory] = useState(false), [paused, setPaused] = useState(false);
@@ -29,7 +30,10 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
   }, [client]);
   async function run(operation: () => ReturnType<NonNullable<typeof client>['getSnapshot']>, success: string) {
     if (lock.current) return; lock.current = true; setBusy(true); setError(''); setNotice('');
-    try { const result = await operation(); setSnapshot(result.snapshot); setSnooze(null);
+    setWarnings([]);
+    try { const result = await operation();
+      if (result.check?.linkedWarnings) setWarnings(result.check.linkedWarnings);
+      setSnapshot(result.snapshot); setSnooze(null);
       if (result.check?.createdCount) {
         setHistory(false);
         if (mounted.current && result.check.status !== 'error') onSuggestionFound?.();
@@ -57,6 +61,16 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
       const disabling = patch.enabled === false; if (disabling) setPaused(true);
       if (client) void run(() => client.updatePolicy(patch, options(snapshot)), disabling ? '主动辅助已关闭，记录已保留。' : '授权设置已保存。');
     }} /> : <>
+      {client?.checkLate && snapshot.policy.enabled && snapshot.policy.scenarios.task_risk &&
+        <details><summary>核对已排期任务</summary>
+          <p>全部未完成任务合计上限为 100 条（含无截止时间的任务）。仅本次读取未来 48 小时截止任务的关联时段，提醒不写入历史，不挪动日程。</p>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(
+            () => client.checkLate!(options(snapshot)), '排期核对已完成。')}>检查排期是否晚于截止</Button>
+          {warnings.map(item => <article key={item.taskId} className="suggestion-item">
+            <h3>{item.reason === 'late' ? '全部排期晚于截止' : '区间信息不完整，待核对'} · {item.title}</h3>
+            <p>截止于 {proactiveTime(item.deadline)}（北京时间）</p>
+          </article>)}
+        </details>}
       {!snapshot.policy.enabled && <p className="proactive-empty">主动辅助已关闭。可在设置中分别开启总开关与所需场景，已有记录仍可查看。</p>}
       {!canStart && <p className="proactive-muted">请先处理输入框中的草稿或已有方案；数据保存完成后，才能开始处理建议。</p>}
       <div className="proactive-tabs" aria-label="建议筛选"><button type="button" aria-pressed={!history} onClick={() => { setHistory(false); setDetail(null); }}>待处理</button><button type="button" aria-pressed={history} onClick={() => { setHistory(true); setDetail(null); }}>已处理与保留记录</button></div>

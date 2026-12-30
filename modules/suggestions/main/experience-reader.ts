@@ -51,3 +51,5 @@ export function createSuggestionCheckContextReader(db: DatabaseSync): Suggestion
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   };
 }
+
+export { checkLateSchedules } from './linked-review';

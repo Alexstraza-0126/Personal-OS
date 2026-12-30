@@ -112,6 +112,7 @@ handleProactive('snapshot', service => service.getSnapshot());
 handleProactive('check', (_service, options) => proactiveCheck.check(options));
 handleProactive('refresh', (service, options) => service.refresh(options));
 handleProactive('policy', (service, input, options) => service.updatePolicy(input, options));
+handleProactive('check-late', (service, options) => proactiveCore.checkLateSchedules(personalStore.db, service.getSnapshot, options));
 handleProactive('ignore', (service, id, options) => service.ignore(id, options));
 handleProactive('snooze', (service, id, until, options) => service.snooze(id, until, options));
 handleProactive('prepare', (service, id, options) => service.preparePlanning(id, options));
