@@ -1,0 +1,18 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "项目编辑器" as p1
+participant "预览器" as p2
+participant "工具端口" as p3
+p0 -> p1: 粘贴候选名单
+p1 -> p1: 批量预览与候选项分别限制高度，保留确认和取消
+p1 -> p2: 检查原名单与各行
+p2 -> p0: 列出有效、重复及超限项
+p0 -> p1: 确认净新增
+p1 -> p3: 一次提交完整名单
+note over p1, p2
+多行录入占满可用宽度，分隔预览和操作
+窄屏可逐项核对，取消后原名单不变
+end note
+@enduml
