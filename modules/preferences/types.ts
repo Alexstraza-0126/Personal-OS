@@ -1,6 +1,8 @@
 export type MemoryCategory = 'schedule_preference' | 'task_preference' | 'interaction_preference';
 export type MemorySource = 'user_confirmed';
-export type PlanningWindowPreference = Readonly<{ startTime: string; endTime: string; timeZone: 'Asia/Shanghai' }>;
+export type PlanningWindowPreference = Readonly<{ startTime: string; endTime: string; timeZone: 'Asia/Shanghai';
+  weekend?: Readonly<{ startTime: string; endTime: string }>;
+}>;
 export type MemoryPreference =
   | Readonly<{ category: 'schedule_preference'; key: 'preferred_planning_window'; value: PlanningWindowPreference }>
   | Readonly<{ category: 'task_preference'; key: 'preferred_focus_minutes'; value: number }>

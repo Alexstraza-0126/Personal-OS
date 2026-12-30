@@ -45,7 +45,7 @@ const labels: Record<StudyTask['status'], string> = {
   cancelled: '已取消',
 };
 export function TaskBoard({
-  tasks,
+  tasks: committedTasks,
   events,
   courses,
   onSave,
@@ -60,6 +60,11 @@ export function TaskBoard({
   filter,
   onFilterChange,
 }: Props) {
+  // Keep an edited row mounted even when another window removes it or changes its filter.
+  const [editBasis, setEditBasis] = useState<StudyTask[] | null>(null);
+  const tasks = editBasis ?? committedTasks;
+  const changedWhileEditing = editBasis !== null && editBasis !== committedTasks &&
+    JSON.stringify(editBasis) !== JSON.stringify(committedTasks);
   useEffect(() => () => onDirty(false), [onDirty]);
   useEffect(() => {
     if (focusedTaskId)
@@ -110,6 +115,7 @@ export function TaskBoard({
   }, [formOpen]);
   const change = () => onDirty(true);
   function edit(trigger: HTMLButtonElement, task?: StudyTask) {
+    setEditBasis(committedTasks);
     editTrigger.current = trigger;
     const card = trigger.closest<HTMLElement>('.quest-card'),
       scroller = scrollRef.current;
@@ -143,6 +149,7 @@ export function TaskBoard({
     if (!task) scrollRef.current?.scrollTo({ top: 0 });
   }
   function closeForm() {
+    setEditBasis(null);
     setFormOpen(false);
     setEditing(null);
     setError('');
@@ -172,6 +179,7 @@ export function TaskBoard({
       aria-label={editing ? '编辑任务' : '新建任务'}
       onSubmit={(event) => {
         event.preventDefault();
+        if (changedWhileEditing) return;
         void run(
           async () => {
             const course = courses.find((item) => item.key === courseKey);
@@ -307,7 +315,8 @@ export function TaskBoard({
         >
           取消编辑
         </Button>
-        <Button type="submit" disabled={busy}>
+        {changedWhileEditing && <p role="alert">另一窗口已修改任务，当前草稿已保留。请复制需要的内容，取消编辑后核对最新记录。</p>}
+        <Button type="submit" disabled={busy || changedWhileEditing}>
           {editing ? '保存任务' : '创建任务'}
         </Button>
       </div>

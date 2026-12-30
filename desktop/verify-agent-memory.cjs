@@ -299,3 +299,158 @@ test('a corrupt guard only blocks its own draft, never an unrelated explicit pla
   await call('personal:proposal:apply', staged.id, [0], result.basis);
   assert.equal(store.readState().events[0].startTime, '09:00');
 });
+
+test('split routine selects Saturday after a busy Friday, without overriding explicit hours', async () => {
+  const value = { ...schedule.value, weekend: { startTime: '09:00', endTime: '11:00' } };
+  const record = { ...schedule, value, id: 'split', enabled: true, createdAt: clock, updatedAt: clock };
+  const config = options({ dialogue: null, readMemoryContext: async () => memory({ memories: [record] }),
+    readContext: async () => snapshots({ calendar: { events: [
+      { id: 'busy', title: '报告', date: '2030-01-04', startTime: '19:00', endTime: '21:00' },
+    ] } }) });
+  const result = proposal(await runPlanningAgent('帮我安排2030-01-04至2030-01-06复习60分钟', config));
+  assert.equal(result.input.actions[0].date, '2030-01-05');
+  assert.equal(result.input.actions[0].startTime, '09:00');
+  const explicit = proposal(await runPlanningAgent('帮我安排2030-01-05复习60分钟，14:00-16:00', config));
+  assert.equal(explicit.input.actions[0].startTime, '14:00');
+  assert.ok(!explicit.basis.memory);
+  assert.throws(() => memory({ memories: [{ ...record, value: { ...value, weekend: { startTime: '09:00', endTime: '08:00' } } }] }));
+  assert.equal(memory({ memories: [{ ...record, enabled: false }] }).preferences.length, 0);
+  assert.ok(!('weekend' in memory().preferences[0].value));
+});
+
+test('a weekend edit invalidates the pending plan and removal restores the original v1 shape', async t => {
+  const { call, config, create, store, data } = await fixture(t);
+  const result = proposal(await runPlanningAgent(input, config));
+  const staged = await create(result);
+  const readStored = () => JSON.parse(store.db.prepare('SELECT value FROM documents WHERE key=?')
+    .get(runtime.MEMORY_DOCUMENT_KEY).value);
+  const original = readStored();
+  assert.deepEqual(original, data);
+  assert.equal(original.schemaVersion, 1);
+  assert.deepEqual(original.memories[0].value, schedule.value);
+  const id = data.memories[0].id;
+  const update = async (snapshot, patch) => (await call('memory:update', id,
+    { source: 'user_confirmed', ...patch }, consent(snapshot))).snapshot;
+  const weekend = { startTime: '09:00', endTime: '11:00' };
+  const split = await update(data, { value: { ...schedule.value, weekend } });
+  assert.deepEqual(readStored().memories[0].value.weekend, weekend);
+  assert.equal(split.generation, data.generation);
+  assert.equal(split.revision, data.revision + 1);
+  await assert.rejects(call('personal:proposal:apply', staged.id, [0], result.basis), /重新规划/);
+  assert.equal(store.readState().events.length, 0);
+  const disabled = await update(split, { enabled: false });
+  assert.deepEqual(readStored().memories[0].value.weekend, weekend, 'disabling is insufficient for downgrade');
+  const restored = await update(disabled, { value: schedule.value });
+  assert.equal(restored.memories[0].enabled, false);
+  assert.deepEqual(restored.memories[0].value, original.memories[0].value);
+  assert.deepEqual(restored.memories[1], original.memories[1]);
+  assert.deepEqual(readStored(), restored);
+  assert.equal(Object.hasOwn(readStored().memories[0].value, 'weekend'), false);
+  assert.equal(restored.memories[0].id, id);
+  assert.equal(restored.revision, data.revision + 3);
+});
+
+async function focusFixture(t, window = '，09:00-11:00') {
+  const f = await fixture(t);
+  const id = f.data.memories.find(item => item.key === focused.key).id;
+  const updated = await f.call('memory:update', id, { source: 'user_confirmed', value: 45 }, consent(f.data));
+  assert.equal(updated.ok, true);
+  const data = updated.snapshot;
+  const readFocusPreference = async () => {
+    const snapshot = (await f.call('memory:snapshot')).snapshot;
+    const item = snapshot.memories.find(record => record.enabled && record.key === focused.key);
+    return snapshot.enabled && item ? { minutes: item.value, basis: { preferenceId: item.id,
+      generation: snapshot.generation, revision: snapshot.revision } } : null;
+  };
+  const opts = { ...f.config, dialogue: null, askForMissingDuration: true, readFocusPreference };
+  const first = await runPlanningAgent('帮我安排2030-01-05复习' + window, opts);
+  assert.equal(first.status, 'clarification', first.reply);
+  const choose = (extra = {}) => runPlanningAgent('采用专注时长', { ...opts, dialogue: first.dialogue, ...extra });
+  return { ...f, choose, data, id, opts };
+}
+
+for (const operation of ['disabled', 'changed', 'unchanged', 'disabled-record', 'window-changed']) {
+  void test('restart rechecks the opted-in focus guard: ' + operation, async t => {
+    const f = await focusFixture(t, operation === 'window-changed' ? '' : '，09:00-11:00');
+    const result = proposal(await f.choose());
+    assert.deepEqual(result.basis.memory, { generation: f.data.generation, revision: f.data.revision, preferenceId: f.id });
+    assert.match(result.input.actions[0].note, /^Memory 偏好参考：.*专注时长/);
+    const staged = await f.create(result);
+    if (operation === 'disabled') assert.equal((await f.call('memory:enabled', false, consent(f.data))).ok, true);
+    if (operation === 'changed') assert.equal((await f.call('memory:update', f.id, { source: 'user_confirmed', value: 20 }, consent(f.data))).ok, true);
+    if (operation === 'disabled-record') assert.equal((await f.call('memory:update', f.id, { source: 'user_confirmed', enabled: false }, consent(f.data))).ok, true);
+    if (operation === 'window-changed') {
+      assert.match(result.input.actions[0].note, /常用规划时段/);
+      const id = f.data.memories.find(item => item.key === schedule.key).id;
+      assert.equal((await f.call('memory:update', id, { source: 'user_confirmed', value: { ...schedule.value, startTime: '18:00' } }, consent(f.data))).ok, true);
+    }
+    f.store.close();
+    const restarted = f.startHost();
+    await restarted.call('state:load');
+    const [restored] = await restarted.call('personal:proposal:list');
+    assert.equal(restored.id, staged.id);
+    assert.equal(!!restored.memoryReplanRequired, operation !== 'unchanged');
+    const apply = () => restarted.call('personal:proposal:apply', staged.id, [0]);
+    const store = f.stores.at(-1);
+    if (operation === 'unchanged') {
+      await apply();
+      const [event] = store.readState().events;
+      assert.equal(event.startTime, '09:00');
+      assert.equal(event.endTime, '09:45');
+    } else {
+      await assert.rejects(apply(), /重新规划/);
+      assert.equal(store.readState().events.length, 0);
+      assert.equal(store.getProposal(staged.id).status, 'pending');
+    }
+  });
+}
+void test('focus generation and staging reject stale versions without blocking a manual duration', async t => {
+  const f = await focusFixture(t);
+  let reads = 0;
+  const changed = await f.choose({ readFocusPreference: async () => {
+    const item = await f.opts.readFocusPreference();
+    if (++reads > 1) item.basis.revision++;
+    return item;
+  } });
+  assert.equal(changed.status, 'replan_required');
+  const picked = proposal(await f.choose());
+  const manual = proposal(await runPlanningAgent('帮我安排2030-01-05复习20分钟，09:00-11:00', f.opts));
+  assert.equal(manual.basis.memory, undefined);
+  assert.equal((await f.call('memory:enabled', false, consent(f.data))).ok, true);
+  await assert.rejects(f.create(picked), /重新规划/);
+  assert.equal(f.store.listProposals().length, 0);
+  const saved = await f.create(manual);
+  await f.call('personal:proposal:apply', saved.id, [0]);
+  assert.equal(f.store.readState().events[0].endTime, '09:20');
+});
+
+test('weekend and chosen focus share a guard even with concise replies', async t => {
+  const f = await focusFixture(t);
+  const scheduleId = f.data.memories.find(item => item.key === schedule.key).id;
+  const setWeekend = async (data, startTime) => {
+    const result = await f.call('memory:update', scheduleId, { source: 'user_confirmed',
+      value: { ...schedule.value, weekend: { startTime, endTime: '12:00' } } }, consent(data));
+    assert.equal(result.ok, true);
+    return result.snapshot;
+  };
+  const preferences = await setWeekend(f.data, '10:00');
+  const opts = { ...f.opts, responseDetail: 'concise' };
+  const question = await runPlanningAgent('帮我安排2030-01-05复习', opts);
+  assert.equal(question.status, 'clarification');
+  const selected = proposal(await runPlanningAgent('采用专注时长', { ...opts, dialogue: question.dialogue }));
+  assert.equal(selected.input.actions[0].startTime, '10:00');
+  assert.equal(selected.input.actions[0].endTime, '10:45');
+  assert.match(selected.reply, /周末.*选择的专注时长/);
+  assert.equal(selected.basis.memory.revision, preferences.revision);
+  assert.equal(selected.basis.memory.preferenceId, f.id);
+  const staged = await f.create(selected);
+  await setWeekend(preferences, '11:00');
+  f.store.close();
+  const { call } = f.startHost();
+  await call('state:load');
+  const [restored] = await call('personal:proposal:list');
+  assert.equal(restored.id, staged.id);
+  assert.equal(restored.memoryReplanRequired, true);
+  await assert.rejects(call('personal:proposal:apply', staged.id, [0]), /重新规划/);
+  assert.equal(f.stores.at(-1).readState().events.length, 0);
+});

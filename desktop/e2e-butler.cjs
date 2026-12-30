@@ -69,6 +69,57 @@ function provider(schedule) {
   };
 }
 
+// A personal day query is handled locally. Neither the results nor its cursor belong to Butler.
+async function checkCalendarPages({ application, page, button, send, calendar }) {
+  await page.evaluate(async () => {
+    const api = window.qishiDesktop;
+    const state = await api.loadState();
+    const date = new Date(Date.now() + (24 + 8) * 3600000).toISOString().slice(0, 10);
+    const events = Array.from({ length: 16 }, (_, i) => {
+      const hour = String(i + 5).padStart(2, '0');
+      return { id: 'private-event-' + i, date, startTime: hour + ':00', endTime: hour + ':15',
+        title: '合成项目' + String(i).padStart(2, '0'), note: 'private-note' };
+    });
+    await api.agenda.commit({ id: crypto.randomUUID(), issuedAt: Date.now(), generation: state.profileGeneration,
+      scope: 'calendar', patch: { events }, expectedCalendarRevision: state.calendarRevision });
+  });
+  await page.reload();
+  await button('AI 助理').click();
+  const snapshot = await calendar();
+  assert.equal(snapshot.events.length, 16);
+  const previous = await application.evaluate(() => global.requests.length);
+  const replies = page.locator('.chat-message.assistant');
+  async function ask(text) {
+    const next = replies.nth(await replies.count());
+    await send(text);
+    await next.waitFor();
+    return next.innerText();
+  }
+
+  const query = '查看明天日程';
+  const first = await ask(query);
+  assert.match(first, /14 \/ 16[\s\S]*合成项目00[\s\S]*合成项目13/);
+  assert.doesNotMatch(first, /合成项目14|private-/);
+  const last = await ask('继续查看');
+  assert.match(last, /合成项目14[\s\S]*合成项目15[\s\S]*已全部展示/);
+  assert.doesNotMatch(last, /合成项目13|private-/);
+  assert.match(await ask('继续查看'), /重新查询/);
+
+  assert.match(await ask(query), /14 \/ 16/);
+  await button('管家').click();
+  assert.match(await ask('还在吗？'), /我还在/);
+  await button('退出管家模式').click();
+  const resumed = await ask('继续查看');
+  assert.match(resumed, /重新查询/);
+  assert.doesNotMatch(resumed, /合成项目/);
+  const requests = await application.evaluate((_, start) => global.requests.slice(start), previous);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].input.text, '还在吗？');
+  assert.doesNotMatch(JSON.stringify(requests[0].input), /合成项目|查看明天日程|继续查看|private-|calendarPage/);
+  assert.deepEqual(await calendar(), snapshot);
+  console.log('PASS: ordinary day pagination, Butler routing isolation and cursor invalidation');
+}
+
 async function verify() {
   const parent = path.resolve(__dirname, '../work');
   fs.mkdirSync(parent, { recursive: true });
@@ -226,6 +277,7 @@ async function verify() {
     await button('退出管家模式').click();
     await sendWithIme('你好测试', '普通聊天已收到');
     await button('问资料').waitFor();
+    await checkCalendarPages({ application, page, button, send, calendar });
     assert.deepEqual(errors, []);
     console.log('PASS: butler dispatch, parallel specialists, concurrent chat, scoped cancellation, targeted reply, read-only tools and explicit scheduling handoff without calendar writes');
   } finally {

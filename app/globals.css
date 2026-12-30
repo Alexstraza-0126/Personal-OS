@@ -345,6 +345,10 @@ button { font: inherit; }
 .countdown-card > b { color: var(--color-text-secondary); font-size: 18px; white-space: nowrap; }
 .countdown-card > b svg { width: 18px; }
 .wide-dialog { max-width: 620px; }
+.form-row.triple.milestone-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.milestone-filters select { width: 100%; min-width: 0; min-height: 32px; border: 1px solid var(--color-input-border); border-radius: 12px; background: var(--color-input-bg); padding-inline: 8px; font-size: 13px; }
+.milestone-filters select:focus-visible { outline: 2px solid var(--color-primary-text); outline-offset: 2px; }
+@media(max-width: 640px) { .form-row.triple.milestone-filters { grid-template-columns: minmax(0, 1fr); } }
 .form-row.triple { grid-template-columns: 1fr 1fr 1fr; }
 .form-stack label > small { color: var(--color-text-secondary); font-weight: 450; font-size: 9px; }
 .provider-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
@@ -1305,3 +1309,7 @@ button svg { flex-shrink: 0; }
 .task-capture-card [role="alert"] { color: var(--destructive); }
 .task-capture-card button { white-space: normal; height: auto; min-height: 36px; }
 .task-capture-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ai-body.is-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.ai-body.is-collapsed > .ai-character-pane { display: none; }
+.ai-page > header { flex-wrap: wrap; }

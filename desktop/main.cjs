@@ -35,6 +35,16 @@ const personalTools = createPersonalToolsAuthority(['milestones', 'picker'], () 
 const toolReaders = new Set();
 const agendaOwner = createAgendaOwner(personalTools.generation);
 
+// Never let a renderer lifecycle error turn a successful transaction into a failed command.
+function invalidateAgenda(sender) {
+  for (const window of BrowserWindow?.getAllWindows?.() ?? []) {
+    try {
+      const target = window.webContents;
+      if (target && target !== sender && !target.isDestroyed()) target.send('qishi:agenda:invalidated');
+    } catch { /* A closing window will hydrate its next instance normally. */ }
+  }
+}
+
 const courseImporter = require('./course-import/bridge.cjs').registerCourseImport({ app, handle: handleApplicationIpc, BrowserWindow, dialog,
   preview: request => {
     const pending = writeQueue.catch(() => {}).then(async () => { await loadStateFile(); return personalStore.previewCourseImport(request); });
@@ -45,6 +55,7 @@ const courseImporter = require('./course-import/bridge.cjs').registerCourseImpor
       await loadStateFile();
       const result = personalStore.applyCourseImport(input, acceptConflicts);
       stateCache = null; stateLoadPromise = undefined;
+      if (result.count) invalidateAgenda();
       return result;
     });
     writeQueue = pending; return pending;
@@ -286,6 +297,7 @@ for (const operation of ['prepare','create','resolve','open']) {
         const result=await knowledge.withAssignmentTaskSource(input.source,source=>personalStore.createAssignmentTask(
           {...assignmentTaskDraft(source,personalStore.readState().courses??[]),...input.draft},source,input.allowDuplicate));
         stateCache=null;stateLoadPromise=undefined;
+        if (result.created) invalidateAgenda(event.sender);
         if (commandId) assignmentReceipts.set(commandId, { signature, result: { created: result.created, task: result.task }, expires: issuedAt + assignmentRetryWindowMs });
         return result;
       }
@@ -452,7 +464,7 @@ handleApplicationIpc('qishi:agenda:commit', (event, request) => {
     try { committed = agendaOwner.execute(personalStore, request, sanitizeStatePatch); }
     catch (error) { return { ok: false, message: error instanceof Error ? error.message : '保存未通过' }; }
     const { state, result } = committed;
-    if (state) refreshStateCache(state);
+    if (state) { refreshStateCache(state); invalidateAgenda(sender); }
     return result;
   });
   writeQueue = pending;
@@ -485,7 +497,10 @@ handlePersonalTools('read', sender => {
 });
 function executeToolCommand(request, extraPatch, checkExtra) {
   return personalTools.execute(personalStore, request, {
-    extraPatch, checkExtra, committed: refreshStateCache, publish: change => {
+    extraPatch, checkExtra, committed: state => {
+      refreshStateCache(state);
+      if (extraPatch) invalidateAgenda();
+    }, publish: change => {
       for (const target of toolReaders) {
         try { if (!target.isDestroyed()) target.send('qishi:personal-tools:changed', change); }
         catch { /* The commit is independent of renderer lifecycle. */ }
@@ -546,7 +561,7 @@ for (const [operation, method] of [['preview', 'previewCourseMetadata'], ['updat
       try {
         await loadStateFile();
         const value = personalStore[method](input);
-        if (operation === 'update') { stateCache = null; stateLoadPromise = undefined; }
+        if (operation === 'update') { stateCache = null; stateLoadPromise = undefined; invalidateAgenda(event.sender); }
         return { ok: true, value };
       } catch (error) {
         const { CourseMetadataError } = require('./course-metadata.mjs');
@@ -580,8 +595,16 @@ function assertProposalBasis(basis, taskId, actions) {
     }
   }
   if (basis.memory !== undefined) {
-    const context = getPlanningMemoryContext();
-    memoryCore.assertPlanningMemoryCurrent(basis.memory, context);
+    const snapshot = getMemoryService().getSnapshot();
+    const expected = memoryCore.validatePlanningMemoryBasis(basis.memory);
+    const record = snapshot.memories.find(item => item.id === expected.preferenceId);
+    if (record?.category === 'task_preference' && record.key === 'preferred_focus_minutes') {
+      // A single document revision covers both focus minutes and any planning window.
+      if (!snapshot.enabled || !record.enabled || snapshot.generation !== expected.generation || snapshot.revision !== expected.revision)
+        throw new Error('专注时长偏好已修改或关闭，请重新规划');
+    } else {
+      memoryCore.assertPlanningMemoryCurrent(expected, getPlanningMemoryContext());
+    }
   }
 }
 
@@ -597,7 +620,15 @@ handleApplicationIpc('qishi:personal:proposal:create', async (_event, actions, t
 handleApplicationIpc('qishi:personal:proposal:list', async () => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.listProposals();
+  return personalStore.listProposals().map(proposal => {
+    try {
+      assertStoredProposalMemory(proposal.id);
+      return proposal;
+    } catch {
+      // Keep stale drafts discoverable for inspection or rejection. Apply checks again.
+      return { ...proposal, memoryReplanRequired: true };
+    }
+  });
 });
 
 handleApplicationIpc('qishi:personal:proposal:update', async (_event, id, actions) => {
@@ -633,6 +664,7 @@ handleApplicationIpc('qishi:personal:proposal:apply', async (_event, id, indices
   stateCache = null;
   stateLoadPromise = undefined;
   const after = personalStore.readState();
+  invalidateAgenda(_event?.sender);
   const version = wellnessBasis(after).workouts;
   return previous === version ? result : { ...result, workouts: after.workouts, workoutVersion: version };
 });
@@ -652,7 +684,8 @@ handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate,
 handleApplicationIpc('qishi:personal:review:preview', async (_event, localDate) => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.factsForDay(localDate);
+  const facts = personalStore.factsForDay(localDate);
+  return { ...facts, hasFocusRecord: facts.focusSeconds > 0 || personalStore.focusReview.hasFocusRecord(localDate) };
 });
 
 handleApplicationIpc('qishi:personal:plan:capture', async (_event, localDate) => {

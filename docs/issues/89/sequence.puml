@@ -1,0 +1,24 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "抽取面板" as p1
+participant "本轮记录" as p2
+participant "计时器" as p3
+p0 -> p1: 启用不重复模式
+p1 -> p1: 限制弹窗高度并让长名单独立滚动
+p1 -> p2: 按当前项目取剩余项
+p1 -> p3: 展示九帧结果
+p3 -> p2: 仅登记最终结果
+note over p1, p2
+两种模式都校验项目和候选快照
+滚动中禁止切换，候选变化即取消旧动画
+end note
+p0 -> p1: 修改候选项
+alt 已提交且选项变化
+p1 -> p2: 丢弃受影响的旧轮次
+p2 --> p1: 按新名单重新开始
+else 取消或写入失败
+p1 --> p0: 保留原有进度
+end
+@enduml
