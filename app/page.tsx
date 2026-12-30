@@ -380,6 +380,18 @@ export default function Home() {
   const [importBusy, setImportBusy] = useState(false);
   const backupImportLock = useRef(false);
   const [choosingBackup, setChoosingBackup] = useState(false);
+  const canLeaveDialog = () => {
+    if (modal === 'data' && (choosingBackup || importBusy)) return false;
+    if (modal === 'course-metadata' && courseMetadataLock.current) return false;
+    if (modal === 'course-import' && courseImportLock.current) return false;
+    if (modal !== 'todos' || !taskDraftDirty) return true;
+    if (!window.confirm('任务尚未保存。确定放弃修改并离开？取消可继续编辑。')) return false;
+    setTaskDraftDirty(false);
+    return true;
+  };
+  const openTodayAgenda = () => {
+    if (canLeaveDialog()) setModal('tasks');
+  };
   const [openAtLogin, setOpenAtLogin] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [isDesktop, setIsDesktop] = useState(false);
@@ -2175,7 +2187,13 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         </div>
       </section>
 
-      <Dialog open={modal !== null} disablePointerDismissal={modal === 'todos'} onOpenChange={(open) => { if (!open) { if ((modal === 'course-metadata' && courseMetadataLock.current) || (modal === 'course-import' && courseImportLock.current)) return; if (modal === 'data' && (choosingBackup || importBusy)) return; if (modal === 'data') setPendingImport(null); setModal(null); setEditingEventId(null); setAiSchedulingTaskId(null); } }}>
+      <Dialog open={modal !== null} disablePointerDismissal={modal === 'todos'} onOpenChange={open => {
+        if (open || !canLeaveDialog()) return;
+        if (modal === 'data') setPendingImport(null);
+        setModal(null);
+        setEditingEventId(null);
+        setAiSchedulingTaskId(null);
+      }}>
         {shownModal === 'course-import' && window.qishiDesktop?.courseImport && <CourseScheduleImport api={window.qishiDesktop.courseImport} courses={courseEntries} busy={courseImportBusy} onPreview={previewCourseImport} onConfirm={applyCourseImport} onCancel={() => setModal(null)} requestAi={aiReady ? prompt => requestAiJson(aiConfig, prompt) : undefined} provider={importProvider} />}
         {shownModal === 'course-metadata' && <CourseMetadataEditor key={courseMetadataInitialName} courses={courseEntries} initialName={courseMetadataInitialName} busy={courseMetadataBusy} onPreview={previewCourseMetadata} onConfirm={applyBatchCourseEdit} onCancel={() => setModal(null)} />}
 {shownModal === 'batch-schedule' && <DialogContent className="qishi-dialog batch-schedule-dialog"><DialogHeader><DialogTitle>核对安排</DialogTitle><DialogDescription>可修改卡片内容，先确认信息完整的事项。</DialogDescription></DialogHeader>{proposalCards}{!batchActions.length && <p>草案已处理。</p>}</DialogContent>}
@@ -2267,10 +2285,14 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         {shownModal === 'todos' && <DialogContent className="qishi-dialog task-dialog quest-dialog">
           <DialogHeader><DialogTitle>待办箱 · 任务板</DialogTitle><DialogDescription>先接取目标，再安排时间。日程完成与任务完成分别记录；排期后任务继续保留。</DialogDescription></DialogHeader>
           <TaskBoard tasks={studyTasks} events={customEvents} filter={taskBoardFilter} onFilterChange={changeTaskBoardFilter} sourceApi={window.qishiDesktop?.assignmentTasks} focusedTaskId={focusedTaskId} courses={taskCourses} onSave={saveQuestTask} onComplete={toggleStudyTaskCompletion} onSchedule={scheduleStudyTask} onDirty={setTaskDraftDirty}
-            onViewEvent={id=>{const event=customEvents.find(item=>item.id===id);if(event)openCustom(event);}}
-            onLibrary={task=>{const key=task.courseKey||courseMaterialKey(courseEntries.find(course=>course.name===task.source)!);openCourseLibrary(key,task.source);}}
+            onViewEvent={id=>{const event=customEvents.find(item=>item.id===id);if(event && canLeaveDialog())openCustom(event);}}
+            onLibrary={task=>{if (!canLeaveDialog()) return; const key=task.courseKey||courseMaterialKey(courseEntries.find(course=>course.name===task.source)!);openCourseLibrary(key,task.source);}}
             onDelete={task=>commitQuestTasks(studyTasks.filter(item=>item.id!==task.id))} />
-          <DialogFooter><Button variant="outline" onClick={() => {setTaskDraftDirty(false);setModal(null);}}>关闭</Button><Button variant="outline" onClick={()=>setModal('tasks')}>今日安排</Button><Button onClick={() => { setEditingEventId(null); setModal('add'); }}><Plus />新建日程</Button></DialogFooter>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { if (canLeaveDialog()) setModal(null); }}>关闭</Button>
+            <Button variant="outline" onClick={openTodayAgenda}>今日安排</Button>
+            <Button onClick={() => { if (!canLeaveDialog()) return; setEditingEventId(null); setModal('add'); }}><Plus />新建日程</Button>
+          </DialogFooter>
         </DialogContent>}
 
         {shownModal === 'search' && <DialogContent className="qishi-dialog search-dialog">
