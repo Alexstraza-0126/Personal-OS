@@ -7,6 +7,10 @@ import type { PlanningServiceOptions, PlanningServiceResult } from './types';
 /** Availability and calendar inspection never construct a Candidate or Proposal. */
 export async function queryCalendar(input: string, options: PlanningServiceOptions): Promise<PlanningServiceResult> {
   try {
+    const page = input.trim() === '继续查看' ? options.calendarPage : undefined;
+    const changed = { handled: true, status: 'query', reply: '查询已失效或日程发生变化，请重新查询。' } as const;
+    if (input.trim() === '继续查看' && !page) return changed;
+    if (page) input = page.query;
     const now = options.now();
     const today = new Date(Date.parse(now) + 8 * 3600000).toISOString().slice(0, 10);
     const state = updatePlanningDialogue(input, null, [], now, false, 'inspect');
@@ -44,6 +48,21 @@ export async function queryCalendar(input: string, options: PlanningServiceOptio
     const entries = free ? availability.freeSlots : context.events.filter(event =>
       windows.some(window => Date.parse(event.startAt) < window.end && Date.parse(event.endAt) > window.start));
     const limit = options.responseDetail === 'concise' ? 4 : options.responseDetail === 'detailed' ? 28 : 14;
+    if (page && (page.revision !== context.calendarRevision || page.date !== range.startDate
+        || page.offset >= entries.length || free || range.startDate !== range.endDate)) return changed;
+    if (range.startDate === range.endDate && !free && context.calendarRevision !== null && (page || entries.length > limit)) {
+      const offset = page?.offset ?? 0;
+      const end = Math.min(offset + limit, entries.length);
+      const rows = entries.slice(offset, end).map(item =>
+        `${item.date} ${item.startTime}–${item.endDate !== item.date ? item.endDate + ' ' : ''}${item.endTime}${'title' in item ? ' ' + item.title : ''}`);
+      const more = end < entries.length;
+      const nextPage = { query: input, date: range.startDate, revision: context.calendarRevision, offset: end };
+      return {
+        handled: true, status: 'query', ...(more && { nextPage }),
+        reply: `${range.startDate}（北京时间）已展示 ${end} / ${entries.length} 条。\n${rows.join('\n')}`
+          + (more ? '\n回复“继续查看”可显示下一页。' : '\n已全部展示。'),
+      };
+    }
     const lines = entries.slice(0, limit).map(item => `${item.date} ${item.startTime}–${item.endDate !== item.date ? `${item.endDate} ` : ''}${item.endTime}${'title' in item ? ` ${item.title}` : ''}`);
     return { handled: true, status: 'query', reply: lines.length
       ? `${range.startDate} 至 ${range.endDate} 的${free ? '空闲时段' : coursesOnly ? '课程' : '课程和日程'}（北京时间）：\n${lines.join('\n')}${entries.length > limit ? '\n还有更多时段，可以指定一天查看。' : ''}${free && !state.dailyWindow ? '\n未限定作息，以上按全天查询。' : ''}`

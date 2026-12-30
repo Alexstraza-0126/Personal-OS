@@ -1,0 +1,31 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as User
+participant "重要日管理器" as Manager
+participant "滚动区" as Body
+participant "日期规则" as Dates
+User -> Manager: 打开重要日
+Manager -> Body: 显示假期、编辑表单、筛选和原始记录
+note over Manager, Body
+弹窗按视口限高，关闭和完成留在滚动区外
+end note
+loop 查看或筛选
+  alt 展开假期说明或查看末行
+    User -> Body: 滚动内容
+  else 搜索或切换状态
+    User -> Manager: 输入关键词及状态
+    Manager -> Dates: 按今天求年度发生日
+    Dates --> Manager: 返回有效发生日
+    Manager -> Body: 显示匹配的原编号记录或空态
+  else 编辑可见项
+    User -> Manager: 选择原编号记录
+    Manager -> Body: 允许切换后聚焦名称框
+  else 清除筛选
+    User -> Manager: 重置条件
+    Manager -> Body: 恢复全部记录
+  end
+end
+User -> Manager: 关闭或完成
+Manager --> User: 返回首页，筛选不改动记录
+@enduml
