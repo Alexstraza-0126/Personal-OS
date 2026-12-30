@@ -44,12 +44,25 @@
 @keyframes character-ambient-soft { 0%, 100% { opacity: calc(.1 * var(--ambient-attention, 1)); } 50% { opacity: calc(.15 * var(--ambient-attention, 1)); } }
 @keyframes character-ambient-focused { 0%, 100% { opacity: .12; } 50% { opacity: .19; } }
 @media (max-width: 940px) { .character-motion-stage { --motion-amplitude: .65; } }
+.character-motion-stage[data-reduced-motion="true"] .character-motion,
+.character-motion-stage[data-reduced-motion="true"] .character-wake,
+.character-motion-stage[data-reduced-motion="true"] .character-ambient,
+.character-motion-stage[data-reduced-motion="true"] .character-motion-layer { animation: none; transform: none; }
+.character-motion-stage[data-reduced-motion="true"][data-interaction-sequence] .character-click-response,
+.character-motion-stage[data-reduced-motion="true"][data-interaction-sequence] .character-motion { animation-delay: 0ms; }
+.character-motion-stage[data-reduced-motion="true"][data-interaction-sequence] .character-click-response { animation: none; transform: none; }
+.character-motion-stage[data-reduced-motion="true"][data-attention-level] .character-attention { transform: none; transition: none; }
+.character-motion-stage[data-reduced-motion="true"] .character-motion-layer--outgoing { opacity: 0; }
+.character-motion-stage[data-reduced-motion="true"] .character-motion-layer--current { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  .character-motion, .character-wake, .character-ambient, .character-motion-layer { animation: none; transform: none; }
-  .character-motion-stage[data-interaction-sequence] .character-click-response,
-  .character-motion-stage[data-interaction-sequence] .character-motion { animation-delay: 0ms; }
-  .character-motion-stage[data-interaction-sequence] .character-click-response { animation: none; transform: none; }
-  .character-motion-stage[data-attention-level] .character-attention { transform: none; transition: none; }
-  .character-motion-layer--outgoing { opacity: 0; }
-  .character-motion-layer--current { opacity: 1; }
+  .character-motion-stage:not([data-motion-mode="full"]) .character-motion,
+  .character-motion-stage:not([data-motion-mode="full"]) .character-wake,
+  .character-motion-stage:not([data-motion-mode="full"]) .character-ambient,
+  .character-motion-stage:not([data-motion-mode="full"]) .character-motion-layer { animation: none; transform: none; }
+  .character-motion-stage:not([data-motion-mode="full"])[data-interaction-sequence] .character-click-response,
+  .character-motion-stage:not([data-motion-mode="full"])[data-interaction-sequence] .character-motion { animation-delay: 0ms; }
+  .character-motion-stage:not([data-motion-mode="full"])[data-interaction-sequence] .character-click-response { animation: none; transform: none; }
+  .character-motion-stage:not([data-motion-mode="full"])[data-attention-level] .character-attention { transform: none; transition: none; }
+  .character-motion-stage:not([data-motion-mode="full"]) .character-motion-layer--outgoing { opacity: 0; }
+  .character-motion-stage:not([data-motion-mode="full"]) .character-motion-layer--current { opacity: 1; }
 }

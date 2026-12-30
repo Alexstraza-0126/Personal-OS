@@ -1,4 +1,5 @@
 import type { CharacterLifeSnapshot, CharacterMood, CharacterSnapshot, CharacterState, CharacterVisualState } from '../types';
+import type { ReducedMotionMode } from '../display-preferences';
 import { CHARACTER_ASSETS, resolveCharacterAsset } from './asset-registry';
 import type { CharacterAsset, CharacterAssetKey, CharacterAssetRegistry } from './asset-registry';
 import { CHARACTER_MOTION_PRESETS, resolveCharacterMotion } from './motion-presets';
@@ -10,7 +11,7 @@ import type { CharacterRenderTransition } from './transition-resolver';
 export type CharacterRenderModel = Readonly<{
   mood: CharacterMood; previousMood: CharacterMood | null; state: CharacterState | CharacterVisualState;
   assetKey: CharacterAssetKey; asset: CharacterAsset; motionPreset: CharacterMotionPresetKey; motion: CharacterMotionPreset;
-  visualIdentity: string; motionIdentity: string; transition: CharacterRenderTransition; reducedMotion: boolean;
+  visualIdentity: string; motionIdentity: string; transition: CharacterRenderTransition; reducedMotion: boolean; motionMode: ReducedMotionMode;
   remainingDuration: number | null; ambientMode: 'off' | 'soft' | 'focused'; ambientAsset: CharacterAsset | null;
   interactionState: CharacterExperienceSnapshot['interactionState']; attentionLevel: 0 | 1;
   timeContext: CharacterExperienceSnapshot['timeContext']; thinkingStage: CharacterExperienceSnapshot['thinkingStage'];
@@ -28,9 +29,11 @@ const legacyMood = (state: CharacterState | CharacterVisualState): CharacterMood
 };
 /** Pure presentation interpretation: no dispatch, timers, writes or business imports. */
 export function resolveCharacterRenderModel(snapshot: CharacterLifeSnapshot | CharacterSnapshot, options: {
-  ambientEnabled?: boolean; reducedMotion?: boolean; registry?: CharacterAssetRegistry;
+  ambientEnabled?: boolean; reducedMotion?: boolean; reducedMotionMode?: ReducedMotionMode; registry?: CharacterAssetRegistry;
 } = {}): CharacterRenderModel {
   const registry = options.registry ?? CHARACTER_ASSETS;
+  const reducedMotion = options.reducedMotion === true;
+  const motionMode: ReducedMotionMode = options.reducedMotionMode ?? (reducedMotion ? 'reduce' : 'system');
   const semanticState = 'visualState' in snapshot ? snapshot.visualState : snapshot.state;
   const previousState = 'previousVisualState' in snapshot ? snapshot.previousVisualState : snapshot.previousState;
   const experience = 'experience' in snapshot ? snapshot.experience : null;
@@ -55,7 +58,6 @@ export function resolveCharacterRenderModel(snapshot: CharacterLifeSnapshot | Ch
   else if (state === 'thinking' && thinkingStage === 'reassuring') motion = CHARACTER_MOTION_PRESETS['thinking-reassuring'];
   else if (startupActive) motion = CHARACTER_MOTION_PRESETS.curious;
   else if (state === 'idle' && timeContext !== 'daytime') motion = CHARACTER_MOTION_PRESETS[`idle-${timeContext}`];
-  const reducedMotion = options.reducedMotion === true;
   const startedAt = conversationPhase !== 'none' ? conversation?.changedAt ?? null
     : 'transition' in snapshot ? snapshot.transition?.startedAt ?? null : null;
   const transitionPreviousState = previousState ?? (conversationPhase === 'listening' ? 'idle' : null);
@@ -70,7 +72,7 @@ export function resolveCharacterRenderModel(snapshot: CharacterLifeSnapshot | Ch
     previousMood: 'previousMood' in snapshot ? snapshot.previousMood : previousState ? legacyMood(previousState) : null,
     state, assetKey: asset.key, asset, motionPreset: motion.key, motion, visualIdentity,
     motionIdentity: `${motion.key}:${snapshot.presentationRevision ?? 'sustained'}:${startedAt ?? 'initial'}`,
-    transition, reducedMotion, remainingDuration: 'remainingDuration' in snapshot ? snapshot.remainingDuration : null,
+    transition, reducedMotion, motionMode, remainingDuration: 'remainingDuration' in snapshot ? snapshot.remainingDuration : null,
     ambientMode, ambientAsset: ambientMode === 'off' ? null : ambient ?? null,
     interactionState, attentionLevel, timeContext, thinkingStage, startupActive,
     semanticState, conversationPhase, empathyActive,

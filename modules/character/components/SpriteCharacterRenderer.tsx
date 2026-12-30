@@ -25,6 +25,7 @@ export const SpriteCharacterRenderer: CharacterRendererComponent = ({ snapshot, 
     <span className={`character-motion-stage character-motion-stage--${variant}`} aria-hidden="true"
       data-character-asset={model.assetKey} data-motion-preset={model.motionPreset}
       data-ambient-mode={model.ambientMode} data-motion-transition={frame.revision}
+      data-reduced-motion={model.reducedMotion ? 'true' : 'false'} data-motion-mode={model.motionMode}
       data-interaction-state={model.interactionState} data-attention-level={model.attentionLevel}
       data-time-context={model.timeContext} data-thinking-stage={model.thinkingStage} data-startup-active={model.startupActive}
       data-conversation-phase={model.conversationPhase} data-semantic-state={model.semanticState}
