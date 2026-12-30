@@ -4,8 +4,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const aiDefaults = require('./ai-defaults.json');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
-const { createPersonalToolsAuthority } = require('./personal-tools-bridge.cjs');
-const { chatBasis, wellnessBasis, assertAgendaBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
+const { createPersonalToolsAuthority, createBackupImportCheck } = require('./personal-tools-bridge.cjs');
+const { chatBasis, wellnessBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
 
 // Set paths before acquiring the instance lock or opening either database.
 const desktopDataDirectory = process.versions?.electron
@@ -518,13 +518,7 @@ handlePersonalTools('import-backup', (_sender, request, legacyPatch) => {
   if (Object.hasOwn(legacyPatch, 'materials') || Object.hasOwn(legacyPatch, 'materialsRoot')) {
     throw new Error('备份导入不能直接替换托管文件或资料路径');
   }
-  const result = executeToolCommand(request, patch, () => {
-    assertAgendaBasis(personalStore, legacyPatch, Object.keys(patch));
-    if (Object.hasOwn(patch, 'materialCollections') &&
-        !require('node:util').isDeepStrictEqual(legacyPatch.baseMaterialCollections, personalStore.readState().materialCollections ?? [])) {
-      throw new Error('资料分类已变化，请重新核对备份');
-    }
-  });
+  const result = executeToolCommand(request, patch, createBackupImportCheck(personalStore, legacyPatch, patch));
   return { result, calendarRevision: personalStore.getRevision(), wellness: wellnessBasis(personalStore.readState()) };
 });
 
@@ -582,8 +576,16 @@ function assertProposalBasis(basis, taskId, actions) {
     }
   }
   if (basis.memory !== undefined) {
-    const context = getPlanningMemoryContext();
-    memoryCore.assertPlanningMemoryCurrent(basis.memory, context);
+    const snapshot = getMemoryService().getSnapshot();
+    const expected = memoryCore.validatePlanningMemoryBasis(basis.memory);
+    const record = snapshot.memories.find(item => item.id === expected.preferenceId);
+    if (record?.category === 'task_preference' && record.key === 'preferred_focus_minutes') {
+      // A single document revision covers both focus minutes and any planning window.
+      if (!snapshot.enabled || !record.enabled || snapshot.generation !== expected.generation || snapshot.revision !== expected.revision)
+        throw new Error('专注时长偏好已修改或关闭，请重新规划');
+    } else {
+      memoryCore.assertPlanningMemoryCurrent(expected, getPlanningMemoryContext());
+    }
   }
 }
 
@@ -599,7 +601,15 @@ handleApplicationIpc('qishi:personal:proposal:create', async (_event, actions, t
 handleApplicationIpc('qishi:personal:proposal:list', async () => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.listProposals();
+  return personalStore.listProposals().map(proposal => {
+    try {
+      assertStoredProposalMemory(proposal.id);
+      return proposal;
+    } catch {
+      // Keep stale drafts discoverable for inspection or rejection. Apply checks again.
+      return { ...proposal, memoryReplanRequired: true };
+    }
+  });
 });
 
 handleApplicationIpc('qishi:personal:proposal:update', async (_event, id, actions) => {
@@ -655,7 +665,8 @@ handleApplicationIpc('qishi:personal:review:generate', async (_event, localDate,
 handleApplicationIpc('qishi:personal:review:preview', async (_event, localDate) => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.factsForDay(localDate);
+  const facts = personalStore.factsForDay(localDate);
+  return { ...facts, hasFocusRecord: facts.focusSeconds > 0 || personalStore.focusReview.hasFocusRecord(localDate) };
 });
 
 handleApplicationIpc('qishi:personal:plan:capture', async (_event, localDate) => {

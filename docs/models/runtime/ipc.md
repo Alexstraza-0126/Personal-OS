@@ -16,7 +16,7 @@
 | qishi:course-import | select, drop, start, status, cancel, preview, apply | [导入作业](../../../desktop/course-import/bridge.cjs) |
 | qishi:course-metadata | preview, update | [课程信息](../calendar/README.md) |
 | qishi:personal | models, activity, backup | 个人读模型、专注记录、单库备份 |
-| qishi:personal:proposal | create, list, update, reject, preview, apply | [日程草案](../assistant/README.md) |
+| qishi:personal:proposal | create, list, update, reject, preview, apply | [日程草案](../assistant/README.md)。list 在恢复时标记需要重新规划的偏好草案，apply 再次核验保存的版本。 |
 | qishi:personal:assignment-task | prepare, create, resolve, open | [作业来源](../tasks/README.md) |
 | qishi:personal:review | preview, generate, list | [日复盘](../focus-review/README.md) |
 | qishi:personal:plan | capture | 当日计划快照 |
@@ -25,8 +25,8 @@
 | qishi:knowledge | explorer-directories, browse-explorer, explorer-file, open-explorer-file | 浏览与打开 |
 | qishi:knowledge | parse-file, parse-status, document-content, page-text | 正文解析 |
 | qishi:knowledge | classify-file, classification, classifier-info, set-category, clear-category | 分类及人工校正 |
-| qishi:knowledge | tool, check-context, search-documents, search-info, rebuild-search, check-source | [检索与上下文核对](../knowledge/README.md) |
-| qishi:knowledge | create-citation, get-citation, resolve-citation, validate-citation, citation-source, open-citation | 引用定位 |
+| qishi:knowledge | tool, check-context, search-documents, search-info, rebuild-search, check-source | [检索与上下文核对](../knowledge/README.md)。check-source 可限定检索命中的目录及登记键。 |
+| qishi:knowledge | create-citation, get-citation, resolve-citation, validate-citation, citation-source, open-citation | 引用定位。create-citation、resolve-citation 和 open-citation 可按命中位置收窄已启用的登记副本，仍核验片段和文件内容。 |
 | qishi:knowledge | analyze-file, document-profile, analyzer-info, knowledge-courses, set-profile-override, set-profile-overrides, clear-profile-override, analyze-unanalyzed | 资料画像与课程匹配 |
 | qishi:knowledge | detect-assignment-sections, redetect-assignment-sections, assignment-page-candidates, assignment-sections, validate-section, review-assignment-section, assignment-citation, open-assignment-section | 作业区域与复核 |
 | qishi:proactive | snapshot, check, refresh, policy, ignore, snooze, prepare | [主动建议](../suggestions/README.md) |

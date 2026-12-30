@@ -154,6 +154,65 @@ test('D: cancellation releases every condition; new task resolves its own durati
   assert.equal(fresh.dialogue.dueAt, null);
 });
 
+void test('the dawn window includes 06:00 as a right boundary only', async () => {
+  for (const range of ['明天凌晨03:00到06:00', '明天凌晨03:00到凌晨06:00', '明天凌晨03:00到早上06:00']) {
+    const result = proposal(await runPlanningAgent('帮我安排' + range + '复习两小时', options()));
+    assert.deepEqual(result.dialogue.dailyWindow, { startTime: '03:00', endTime: '06:00' });
+    assert.equal(result.input.actions[0].endTime, '05:00');
+    const query = await runPlanningAgent('查看' + range + '的空闲时间', options());
+    assert.equal(query.status, 'query');
+    assert.match(query.reply, /03:00–06:00/);
+    assert.equal('input' in query, false);
+  }
+  for (const range of ['明天凌晨03:00到06:01', '明天凌晨06:00']) {
+    const result = await runPlanningAgent('帮我安排' + range + '复习30分钟', options());
+    assert.equal(result.status, 'clarification', result.reply);
+  }
+});
+
+void test('an omitted dawn period keeps the midnight deadline when scheduling', async () => {
+  for (const range of ['明天凌晨12:00到12:30', '明天凌晨12:00到凌晨12:30', '今晚12:00到12:30']) {
+    const plan = proposal(await runPlanningAgent('帮我安排' + range + '复习30分钟', options()));
+    const action = plan.input.actions[0];
+    assert.deepEqual(plan.dialogue.dailyWindow, { startTime: '00:00', endTime: '00:30' });
+    assert.deepEqual([action.date, action.startTime, action.endTime], [tomorrow, '00:00', '00:30']);
+    const tooLong = await runPlanningAgent('帮我安排' + range + '复习一小时', options());
+    assert.equal(tooLong.status, 'no_solution', tooLong.reply);
+  }
+  const later = proposal(await runPlanningAgent('帮我安排今晚12:00到1:00复习一小时', options()));
+  assert.equal(later.input.actions[0].date, tomorrow);
+  assert.equal(later.input.actions[0].endTime, '01:00');
+  for (const range of ['明天凌晨12:30到12:00', '明天凌晨12:30到12:15', '今晚12:30到12:00']) {
+    const result = await runPlanningAgent('帮我安排' + range + '复习30分钟', options());
+    assert.equal(result.status, 'clarification', result.reply);
+  }
+});
+
+test('a late-night start is on the following date but midnight can end the selected day', async () => {
+  const plan = proposal(await runPlanningAgent('帮我安排今晚12:00以后复习30分钟', options()));
+  assert.equal(plan.input.actions[0].date, tomorrow);
+  assert.equal(plan.input.actions[0].startTime, '00:00');
+  assert.equal(plan.input.actions[0].endTime, '00:30');
+  const query = await runPlanningAgent('查看明晚12:30以后的空闲时间', options());
+  assert.equal(query.status, 'query', query.reply);
+  assert.match(query.reply, /2026-10-22 00:30/);
+  const end = await runPlanningAgent('查看明晚11:00到12:00的空闲时间', options());
+  assert.equal(end.status, 'query', end.reply);
+  assert.match(end.reply, /2026-10-21 23:00–(?:2026-10-22 )?00:00/);
+  const unclear = await runPlanningAgent('查看晚上12:00以后的空闲时间', options());
+  assert.equal(unclear.status, 'clarification', unclear.reply);
+});
+
+test('colon clocks preserve periods and refuse contradictory hours', async () => {
+  for (const [time, expected] of [['下午3:00', '15:00'], ['15:00', '15:00'], ['中午12:00', '12:00'],
+    ['凌晨12:00', '00:00'], ['下午3:00到5:00', '15:00–17:00'], ['上午9:00到下午3:00', '09:00–15:00']]) {
+    const result = await runPlanningAgent(`查看明天${time}的空闲时间`, options());
+    assert.equal(result.status, 'query', result.reply);
+    assert.ok(result.reply.includes(tomorrow + ' ' + expected), result.reply);
+  }
+  assert.equal((await runPlanningAgent('查看明天上午15:00的空闲时间', options())).status, 'clarification');
+});
+
 test('E: pronoun follows the current unique task and fresh course occurrence', async () => {
   const readContext = async () => data({ calendar: { courses: [course()] } });
   const first = proposal(await runPlanningAgent('帮我安排明天光电子作业两小时', options({ readContext })));
@@ -255,6 +314,65 @@ test('F: later and alternative candidates exclude old placement while retaining 
   const alternate = proposal(await continueWith('这个方案不合适，重新找一个。', later));
   assert.equal(alternate.input.actions[0].startTime, '20:30');
   assert.equal(alternate.dialogue.dueAt, first.dialogue.dueAt);
+});
+
+const focusPreference = minutes => minutes === null ? null : {
+  minutes, basis: { generation: 'memory_gen', revision: 3, preferenceId: 'focus_id' },
+};
+
+test('after an infeasible window only an unchanged focus choice can be reused', async () => {
+  let focus = 45, workload = null, reads = 0;
+  const opts = options({ askForMissingDuration: true,
+    readFocusPreference: async () => { reads++; return focusPreference(focus); },
+    readContext: async () => data({ tasks: { tasks: [{ ...task, estimatedMinutes: workload, remainingMinutes: workload }] } }) });
+  const first = await runPlanningAgent('帮我安排明天09:00-09:30光电子作业', opts);
+  assert.equal(first.status, 'clarification', first.reply);
+  const blocked = await runPlanningAgent('采用专注时长', { ...opts, dialogue: first.dialogue });
+  assert.equal(blocked.status, 'no_solution', blocked.reply);
+  const retry = extra => runPlanningAgent('改成后天上午', { ...opts, dialogue: blocked.dialogue, ...extra });
+  const unchanged = proposal(await retry({ responseDetail: 'concise' }));
+  assert.equal(unchanged.dialogue.draft.durationMinutes, 45);
+  assert.match(unchanged.reply, /选择的专注时长/);
+  focus = 35;
+  const revised = await retry();
+  assert.equal(revised.status, 'clarification');
+  assert.match(revised.reply, /35 分钟/);
+  const changed = proposal(await runPlanningAgent('采用专注时长', { ...opts, dialogue: revised.dialogue }));
+  assert.equal(changed.dialogue.draft.durationMinutes, 35);
+  focus = null;
+  const disabled = await retry();
+  assert.equal(disabled.status, 'clarification');
+  assert.doesNotMatch(disabled.reply, /45 分钟|采用专注时长/);
+  workload = 25;
+  const previousReads = reads;
+  const fresh = proposal(await retry());
+  assert.equal(fresh.dialogue.draft.durationMinutes, 25);
+  assert.doesNotMatch(fresh.reply, /选择的专注时长/);
+  const manual = proposal(await runPlanningAgent('改成后天上午20分钟', { ...opts, dialogue: blocked.dialogue }));
+  assert.equal(manual.dialogue.draft.durationMinutes, 20);
+  assert.doesNotMatch(manual.reply, /选择的专注时长/);
+  assert.equal(reads, previousReads);
+});
+
+test('focus duration is opt-in, checked again and never displaces a workload', async () => {
+  let minutes = 45;
+  const opts = options({ askForMissingDuration: true, readFocusPreference: async () => focusPreference(minutes),
+    readContext: async () => data({ tasks: { tasks: [{ ...task, estimatedMinutes: null, remainingMinutes: null }] } }) });
+  const first = await runPlanningAgent('帮我安排明天光电子作业', opts);
+  assert.equal(first.status, 'clarification');
+  assert.match(first.reply, /45 分钟/);
+  const next = { ...opts, dialogue: first.dialogue };
+  const chosen = proposal(await runPlanningAgent('采用专注时长', next));
+  assert.equal(chosen.dialogue.draft.durationMinutes, 45);
+  assert.match(chosen.reply, /选择的专注时长/);
+  minutes = 30;
+  assert.equal((await runPlanningAgent('采用专注时长', next)).status, 'clarification');
+  minutes = null;
+  assert.doesNotMatch((await runPlanningAgent('采用专注时长', next)).reply, /45 分钟/);
+  const direct = proposal(await runPlanningAgent('帮我安排明天光电子作业20分钟', opts));
+  assert.equal(direct.dialogue.draft.durationMinutes, 20);
+  const existing = proposal(await runPlanningAgent('采用专注时长', { ...next, readContext: async () => data() }));
+  assert.equal(existing.dialogue.draft.durationMinutes, 120);
 });
 
 test('G: invalid date, expired deadline, oversized delta and course conflicts remain guarded', async () => {
@@ -432,4 +550,21 @@ test('card edits remain part of the same dialogue; duration follow-up uses the v
   const expired = { ...first.dialogue, recovery: 'refresh_facts', draft: { ...first.dialogue.draft, status: 'invalid' } };
   const editExpired = reflectPlanningDraft(expired, [{ ...first.input.actions[0], startTime: '' }]);
   assert.equal(reflectPlanningDraft(editExpired, first.input.actions).draft.status, 'invalid', 'card repair cannot revive expired evidence');
+});
+
+test('a relative adjustment cannot convert a disabled focus selection into manual minutes', async () => {
+  let focus = 45;
+  const opts = options({ askForMissingDuration: true, readFocusPreference: async () => focusPreference(focus),
+    readContext: async () => data({ tasks: { tasks: [{ ...task, estimatedMinutes: null, remainingMinutes: null }] } }) });
+  const first = await runPlanningAgent('帮我安排明天光电子作业', opts);
+  const selected = proposal(await runPlanningAgent('采用专注时长', { ...opts, dialogue: first.dialogue }));
+  focus = null;
+  for (const previous of [selected, await runPlanningAgent('改成后天', { ...opts, dialogue: selected.dialogue })]) {
+    const extra = await runPlanningAgent('再加10分钟', { ...opts, dialogue: previous.dialogue });
+    assert.equal(extra.status, 'clarification');
+    assert.equal(extra.dialogue.durationMinutes, null);
+    const manual = proposal(await runPlanningAgent('改成20分钟', { ...opts, dialogue: extra.dialogue }));
+    assert.equal(manual.dialogue.draft.durationMinutes, 20);
+    assert.equal(manual.basis.memory, undefined);
+  }
 });

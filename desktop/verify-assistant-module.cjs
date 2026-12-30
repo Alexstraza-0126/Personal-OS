@@ -338,3 +338,52 @@ test('sendAssistantTurn error path still calls feedback.failed() and recovers ch
   }
 });
 
+for (const accepted of [false, true]) {
+  test(`focus ${accepted ? 'selection' : 'offer'} stays local in interpretation and chat after memory is disabled`, async () => {
+    const { runPlanningAgent } = loadTsModule(path.resolve(__dirname, '../modules/assistant/planning/index.ts'));
+    const at = '2026-10-20T10:00:00+08:00';
+    const meta = { source: 'desktop', capturedAt: at, calendarRevision: 1, complete: true };
+    const task = { ...syntheticTask, estimatedMinutes: null, remainingMinutes: null, dueAt: null };
+    const basis = { generation: 'memory_gen', revision: 3, preferenceId: 'focus_id' };
+    const options = { now: () => at, dialogue: null, askForMissingDuration: true,
+      readFocusPreference: async () => ({ minutes: 45, basis }),
+      readContext: async () => ({
+        calendar: { ...meta, courses: [], events: [], annotations: [] },
+        tasks: { ...meta, format: 'records', tasks: [task], calendarBlocks: [] },
+      }) };
+    const offer = await runPlanningAgent('帮我安排明天示例实验报告', options);
+    assert.deepEqual(offer.dialogue.offeredFocus.basis, basis);
+    const round = accepted ? await runPlanningAgent('采用专注时长', { ...options, dialogue: offer.dialogue }) : offer;
+    if (accepted) assert.deepEqual(round.dialogue.selectedFocus.basis, basis);
+    const requests = [];
+    const rig = createSendTurnReactionRig({
+      aiReady: true, planningDialogue: { current: round.dialogue },
+      chatMessages: [{ role: 'assistant', text: offer.reply }, ...(accepted ? [{ role: 'assistant', text: round.reply }] : [])],
+      readFocusPreference: async () => null,
+      batchActions: round.input?.actions ?? [], pendingProposalBasis: { current: round.basis },
+      requestJson: async (prompt, system) => {
+        requests.push({ prompt, system });
+        return JSON.stringify({ kind: 'reply', text: '请说明时长', intent: 'chat', reply: '请说明时长', actions: [] });
+      },
+    });
+    try {
+      await sendAssistantTurn(rig.ports, '帮我安排下周三读论文');
+      await sendAssistantTurn(rig.ports, '你好');
+      // Restored chat and the stored card have no in-memory PlanningDialogue.
+      rig.ports.planningDialogue.current = null;
+      rig.ports.pendingProposalBasis.current = undefined;
+      await sendAssistantTurn(rig.ports, '帮我安排下周三读论文');
+      assert.equal(requests.length, 3);
+      assert.deepEqual(JSON.parse(requests[2].prompt).proposal, []);
+      const facts = JSON.parse(requests[0].prompt);
+      assert.equal(facts.dialogue.goal, offer.dialogue.goal);
+      assert.deepEqual(facts.dialogue.timeframe, offer.dialogue.timeframe);
+      for (const { prompt, system } of requests) {
+        assert.doesNotMatch(prompt + system, /offeredFocus|selectedFocus|preferenceId|memory_gen|focus_id|generation|revision|45 分钟/);
+      }
+      assert.deepEqual(facts.proposal, []);
+      assert.equal(facts.dialogue.effectiveDurationMinutes, undefined);
+      assert.equal(facts.dialogue.draft, undefined);
+    } finally { rig.dispose(); }
+  });
+}

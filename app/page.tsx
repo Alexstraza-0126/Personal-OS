@@ -2,10 +2,11 @@
 'use client';
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type SubmitEvent } from 'react';
-import { compareMaterialNames, matchesMaterialName, sortMaterials, type MaterialSort } from '@/modules/knowledge';
+import { compareMaterialNames, matchesMaterialName, sortMaterials, visibleMaterials, type MaterialSort } from '@/modules/knowledge';
 import { holidayPeriods, holidaySource } from '@/lib/china-holidays';
 import { flushSync } from 'react-dom';
 import { FocusWheel } from './focus-wheel';
+import { resolveSearchShortcutAction } from './shortcut-guard';
 import { registeredPlanningFacts } from '@/application/module-registry';
 import { sendAssistantTurn } from '@/modules/assistant';
 import { ButlerPanel, useButler, handleComposerKey, ChatLog, KnowledgeControls, KnowledgeQuestion, AnswerSources, type KnowledgeSession } from '@/modules/assistant/renderer';
@@ -181,13 +182,13 @@ declare global {
       previewCourseMetadata: (rules: CourseMetadataRules) => Promise<CourseMetadataResult<CourseMetadataPreview>>;
       updateCourseMetadata: (request: CourseMetadataPreview) => Promise<CourseMetadataResult<{ courses: Course[]; calendarRevision: number }>>;
       createPlanProposal: (actions: AiScheduleAction[], taskId?: string | null, expectedRevision?: number, basis?: AgentProposalBasis, newTask?:TaskDraft|null) => Promise<PlanProposalRecord>;
-      listPlanProposals: () => Promise<PlanProposalRecord[]>;
+      listPlanProposals: () => Promise<Array<PlanProposalRecord & { memoryReplanRequired?: boolean }>>;
       updatePlanProposal: (id: string, actions: AiScheduleAction[]) => Promise<PlanProposalRecord>;
       rejectPlanProposal: (id: string) => Promise<{ ok: boolean }>;
       previewPlanProposal: (id: string, indices?: number[]) => Promise<ProposalOverlapPreview>;
       applyPlanProposal: (id: string, indices?: number[], basis?: AgentProposalBasis, overlapConfirmation?: ProposalOverlapConfirmation) => Promise<{ workouts?: WorkoutPlan[]; workoutVersion?: string; changes: CustomEvent[]; events: CustomEvent[]; tasks:StudyTask[]; annotations: HolidayAnnotation[]; remainingActions: PlanAction[]; revision: number }>;
       recordActivity: (command: { type: 'start' | 'pause' | 'resume' | 'finish' | 'cancel'; id?: string; sessionId?: string; taskId?: string; blockId?: string; source?: string }) => Promise<{ id: string; status: string; activeSeconds?: number }>;
-      previewDailyReview: (date: string) => Promise<DailyReviewFacts>;
+      previewDailyReview: (date: string) => Promise<DailyReviewFacts & { hasFocusRecord?: boolean }>;
       captureDailyPlan: (date: string) => Promise<{ date: string; capturedAt: string }>;
       generateDailyReview: (date: string, narrative?: string, expectedFacts?: DailyReviewFacts) => Promise<DailyReviewRecord>;
       listDailyReviews: () => Promise<DailyReviewRecord[]>;
@@ -258,6 +259,26 @@ export default function Home() {
   const [hydrated, setHydrated] = useState(false);
   const [view, setView] = useState<ViewMode>('day');
   const standalonePage = standaloneEntries.flatMap(entry => entry.pages).find(page => page.route === view);
+  const [characterCollapsed, setCharacterCollapsed] = useState(false);
+  const conversationPane = useRef<HTMLDivElement>(null);
+  const readingAnchor = useRef<{ node: Element; offset: number } | null>(null);
+  function toggleCharacterPane() {
+    const log = conversationPane.current?.querySelector('.chat-log');
+    if (log && log.scrollHeight - log.scrollTop - log.clientHeight > 48) {
+      const top = log.getBoundingClientRect().top;
+      const node = Array.from(log.children).find(item => item.getBoundingClientRect().bottom > top);
+      if (node) readingAnchor.current = { node, offset: node.getBoundingClientRect().top - top };
+    }
+    setCharacterCollapsed(value => !value);
+  }
+  useLayoutEffect(() => {
+    const anchor = readingAnchor.current;
+    readingAnchor.current = null;
+    const log = conversationPane.current?.querySelector('.chat-log');
+    if (log && anchor && log.contains(anchor.node)) {
+      log.scrollTop += anchor.node.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+    }
+  }, [characterCollapsed]);
   const { source: characterSource, reaction: characterReaction } = useCharacter(hydrated, view === 'ai');
   const characterDisplay = useCharacterDisplay();
   const materialImportLock = useRef(false);
@@ -359,6 +380,18 @@ export default function Home() {
   const [importBusy, setImportBusy] = useState(false);
   const backupImportLock = useRef(false);
   const [choosingBackup, setChoosingBackup] = useState(false);
+  const canLeaveDialog = () => {
+    if (modal === 'data' && (choosingBackup || importBusy)) return false;
+    if (modal === 'course-metadata' && courseMetadataLock.current) return false;
+    if (modal === 'course-import' && courseImportLock.current) return false;
+    if (modal !== 'todos' || !taskDraftDirty) return true;
+    if (!window.confirm('任务尚未保存。确定放弃修改并离开？取消可继续编辑。')) return false;
+    setTaskDraftDirty(false);
+    return true;
+  };
+  const openTodayAgenda = () => {
+    if (canLeaveDialog()) setModal('tasks');
+  };
   const [openAtLogin, setOpenAtLogin] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [isDesktop, setIsDesktop] = useState(false);
@@ -439,7 +472,7 @@ export default function Home() {
   const activeMaterialCourse = sortedMaterialCollections.find((collection) => collection.id === activeMaterialCourseKey) ?? sortedMaterialCollections[0];
   const folderKey = `${activeMaterialCourse?.id || ''}:`;
   const currentFolder = materialFolder.startsWith(folderKey) ? materialFolder.slice(folderKey.length) : '';
-  const activeCourseMaterials = sortMaterials(activeMaterialCourse ? courseMaterials.filter((material) => material.courseId === activeMaterialCourse.id && (material.folder || '') === currentFolder && (matchesMaterialName(activeMaterialCourse.name, materialSearch) || matchesMaterialName(material.name, materialSearch))) : [], materialSort, materialGrouped);
+  const activeCourseMaterials = sortMaterials(activeMaterialCourse ? visibleMaterials(courseMaterials, activeMaterialCourse, currentFolder, materialSearch) : [], materialSort, materialGrouped);
   const visibleCustom = useMemo(() => dailySegments(customEvents, dateForWeekDay(weekNumber, 1), 7), [customEvents, weekNumber]);
   const weekDates = useMemo(() => dayNames.map((label, index) => {
     const date = new Date(`${dateForWeekDay(weekNumber, index + 1)}T00:00:00Z`);
@@ -591,6 +624,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           const pendingPlans = await window.qishiDesktop.listPlanProposals();
           if (active && pendingPlans[0]?.actions.length) {
             setBatchActions(pendingPlans[0].actions);
+            if (pendingPlans[0].memoryReplanRequired) setProposalError('偏好草案依据已变化或无法核验，请放弃该草案后重新规划。');
             setPendingProposalId(pendingPlans[0].id);
             setAiSchedulingTaskId(pendingPlans[0].taskId);
             setProposalTaskDraft(pendingPlans[0].newTask??null);
@@ -852,17 +886,6 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     saveQueue.current = pending.catch(() => {});
     await pending;
   };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setModal('search');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   useEffect(() => {
     const context = (document as unknown as {
@@ -1264,6 +1287,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       if (patch.bodyProfile) setBodyProfile(patch.bodyProfile);
       if (patch.nutritionGoals) setNutritionGoals(patch.nutritionGoals);
     },
+    shareTraining: healthData.preferences.shareHealth,
     trainingContext: nutritionTrainingContext(linkedWorkouts, now), model: aiConfig.model, showNotice, createRecordId,
     openAiWithPrompt: prompt => openAiWithPrompt(prompt),
     request: aiReady ? async (prompt) => {
@@ -1660,6 +1684,14 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
       showNotice,
       desktop: desktop && { getPlanningMemoryContext: desktop.getPlanningMemoryContext, rejectPlanProposal: desktop.rejectPlanProposal },
+      readFocusPreference: async () => {
+        const memory = await desktop?.memory?.getSnapshot().catch(() => null);
+        if (!memory?.ok || !memory.snapshot.enabled) return null;
+        const item = memory.snapshot.memories.find(record => record.enabled && record.key === 'preferred_focus_minutes');
+        const { generation, revision } = memory.snapshot;
+        return item?.category === 'task_preference' && generation
+          ? { minutes: item.value, basis: { generation, revision, preferenceId: item.id } } : null;
+      },
       readDetail: async () => {
         const memory = await desktop?.memory?.getSnapshot().catch(() => null);
         return readResponseDetail(memory?.ok ? memory.snapshot : null);
@@ -2029,6 +2061,24 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     queues: [saveQueue.current, draftQueue.current],
   }));
 
+  const onSearchShortcutKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+      const action = resolveSearchShortcutAction({
+        modal,
+        locked: devRestart.locked || courseImportLock.current || courseMetadataLock.current || importBusy || backupImportLock.current,
+      });
+      if (action === 'ignore') return;
+      event.preventDefault();
+      if (!event.repeat) setModal(action === 'open' ? 'search' : null);
+    }
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onSearchShortcutKeyDown(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className={`desktop-frame ${devRestart.enabled ? 'with-dev-tools' : ''}`}>
     <main inert={devRestart.locked || undefined} className={`app-shell ${view === 'day' ? 'focus-home' : ''}`}>
@@ -2091,11 +2141,15 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
             {view === 'health' && <HealthPanel key={healthWorkoutId || 'overview'} input={{ now, blocks: healthBlocks, workouts: linkedWorkouts, meals: meals.map(({ id, date, calories, protein, carbs, fat }) => ({ id, date, calories, protein, carbs, fat })), base: nutritionGoals, health: healthData, profile: { goal: bodyProfile.goal, eligible: bodyProfile.eligible, age: bodyProfile.age, activity: bodyProfile.activity } }} request={healthRequest} initialWorkoutId={healthWorkoutId} onSave={saveHealthWorkout} onRecordSave={saveActualWorkout} onRecordDelete={deleteActualWorkout} onHealth={updateHealthData} onMeal={openMealsForDate} />}
             {view === 'review' && <DailyReviewPanel today={todayIso} desktop={window.qishiDesktop} ai={aiReady ? aiConfig : undefined} />}
             {view === 'ai' && <section className="ai-page">
-              <header><span>{butler.enabled ? '管家可并行处理多项任务，关闭应用后仅保留聊天记录' : knowledgeSession ? '资料问答保存在本机，点击回答下方的引用可查看原文' : '对话保存在本机，请求包含相关事项名称和时段'}</span><CharacterDisplayOptions {...characterDisplay}><Button variant="outline" onClick={() => setModal('config')}><Settings />连接设置</Button></CharacterDisplayOptions></header>
-              <div className="ai-body">
+              <header><span>{butler.enabled ? '管家可并行处理多项任务，关闭应用后仅保留聊天记录' : knowledgeSession ? '资料问答保存在本机，点击回答下方的引用可查看原文' : '对话保存在本机，请求包含相关事项名称和时段'}</span>
+                <button type="button" aria-expanded={!characterCollapsed} onClick={toggleCharacterPane}>
+                  {characterCollapsed ? '展开角色栏' : '折叠角色栏'}
+                </button>
+                <CharacterDisplayOptions {...characterDisplay}><Button variant="outline" onClick={() => setModal('config')}><Settings />连接设置</Button></CharacterDisplayOptions></header>
+              <div className={characterCollapsed ? "ai-body is-collapsed" : "ai-body"}>
                 <CharacterPane source={characterSource} ambientEnabled={characterDisplay.ambientEnabled}
                   onEnter={characterReaction.hover} onLeave={characterReaction.leave} onInteract={characterReaction.interact} />
-                <div className="ai-conversation-pane">
+                <div ref={conversationPane} className="ai-conversation-pane">
                   {isInitialChat && !butler.enabled && !knowledgeSession && !chatBusy && !proposalBusy && batchActions.length === 0 ? <AiEmptyState onPromptSelect={setChatInput}
                     suggestionPreview={<SuggestionPreview api={typeof window !== 'undefined' ? window.qishiDesktop?.proactive : undefined}
                       refreshKey={shownModal} canStart={hydrated && !saveError && !chatBusy && !proposalBusy && !pendingProposalId && batchActions.length === 0 && !chatInput.trim() && !shownModal}
@@ -2214,7 +2268,13 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         </div>
       </section>
 
-      <Dialog open={modal !== null} disablePointerDismissal={modal === 'todos'} onOpenChange={(open) => { if (!open) { if ((modal === 'course-metadata' && courseMetadataLock.current) || (modal === 'course-import' && courseImportLock.current)) return; if (modal === 'data' && (choosingBackup || importBusy)) return; if (modal === 'data') setPendingImport(null); setModal(null); setEditingEventId(null); setAiSchedulingTaskId(null); } }}>
+      <Dialog open={modal !== null} disablePointerDismissal={modal === 'todos'} onOpenChange={open => {
+        if (open || !canLeaveDialog()) return;
+        if (modal === 'data') setPendingImport(null);
+        setModal(null);
+        setEditingEventId(null);
+        setAiSchedulingTaskId(null);
+      }}>
         {shownModal === 'course-import' && window.qishiDesktop?.courseImport && <CourseScheduleImport api={window.qishiDesktop.courseImport} courses={courseEntries} busy={courseImportBusy} onPreview={previewCourseImport} onConfirm={applyCourseImport} onCancel={() => setModal(null)} requestAi={aiReady ? prompt => requestAiJson(aiConfig, prompt) : undefined} provider={importProvider} />}
         {shownModal === 'course-metadata' && <CourseMetadataEditor key={courseMetadataInitialName} courses={courseEntries} initialName={courseMetadataInitialName} busy={courseMetadataBusy} onPreview={previewCourseMetadata} onConfirm={applyBatchCourseEdit} onCancel={() => setModal(null)} />}
 {shownModal === 'batch-schedule' && <DialogContent className="qishi-dialog batch-schedule-dialog"><DialogHeader><DialogTitle>核对安排</DialogTitle><DialogDescription>可修改卡片内容，先确认信息完整的事项。</DialogDescription></DialogHeader>{proposalCards}{!batchActions.length && <p>草案已处理。</p>}</DialogContent>}
@@ -2306,10 +2366,14 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
         {shownModal === 'todos' && <DialogContent className="qishi-dialog task-dialog quest-dialog">
           <DialogHeader><DialogTitle>待办箱 · 任务板</DialogTitle><DialogDescription>先接取目标，再安排时间。日程完成与任务完成分别记录；排期后任务继续保留。</DialogDescription></DialogHeader>
           <TaskBoard tasks={studyTasks} events={customEvents} filter={taskBoardFilter} onFilterChange={changeTaskBoardFilter} sourceApi={window.qishiDesktop?.assignmentTasks} focusedTaskId={focusedTaskId} courses={taskCourses} onSave={saveQuestTask} onComplete={toggleStudyTaskCompletion} onSchedule={scheduleStudyTask} onDirty={setTaskDraftDirty}
-            onViewEvent={id=>{const event=customEvents.find(item=>item.id===id);if(event)openCustom(event);}}
-            onLibrary={task=>{const key=task.courseKey||courseMaterialKey(courseEntries.find(course=>course.name===task.source)!);openCourseLibrary(key,task.source);}}
+            onViewEvent={id=>{const event=customEvents.find(item=>item.id===id);if(event && canLeaveDialog())openCustom(event);}}
+            onLibrary={task=>{if (!canLeaveDialog()) return; const key=task.courseKey||courseMaterialKey(courseEntries.find(course=>course.name===task.source)!);openCourseLibrary(key,task.source);}}
             onDelete={task=>commitQuestTasks(studyTasks.filter(item=>item.id!==task.id))} />
-          <DialogFooter><Button variant="outline" onClick={() => {setTaskDraftDirty(false);setModal(null);}}>关闭</Button><Button variant="outline" onClick={()=>setModal('tasks')}>今日安排</Button><Button onClick={() => { setEditingEventId(null); setModal('add'); }}><Plus />新建日程</Button></DialogFooter>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { if (canLeaveDialog()) setModal(null); }}>关闭</Button>
+            <Button variant="outline" onClick={openTodayAgenda}>今日安排</Button>
+            <Button onClick={() => { if (!canLeaveDialog()) return; setEditingEventId(null); setModal('add'); }}><Plus />新建日程</Button>
+          </DialogFooter>
         </DialogContent>}
 
         {shownModal === 'search' && <DialogContent className="qishi-dialog search-dialog">

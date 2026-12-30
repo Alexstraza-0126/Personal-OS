@@ -1,6 +1,6 @@
 import type { CalendarContext, TaskContext } from '../../../lib/agent/context-types';
 import type { Suggestion, SuggestionPolicyUpdate, SuggestionSnapshot, SuggestionUserWriteOptions } from '../types';
-export type SuggestionCheckSummary = Readonly<{ status: 'completed' | 'disabled' | 'error'; createdCount: number; invalidatedCount: number; message: string; errorCode?: string }>;
+export type SuggestionCheckSummary = Readonly<{ status: 'completed' | 'disabled' | 'error'; createdCount: number; invalidatedCount: number; message: string; explanation?: string; errorCode?: string }>;
 
 export type ProactivePlanningDraft = Readonly<{ prompt: string; taskId: string | null }>;
 export type ProactiveBusinessContext = Readonly<{ tasks: TaskContext | null; calendar: CalendarContext | null }>;
