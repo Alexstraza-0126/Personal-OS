@@ -1,0 +1,19 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "核对面板" as p1
+participant "托管主进程" as p2
+participant "资料库" as p3
+p0 -> p1: 首次进入或重新获焦
+alt 未打开核对面板
+p1 -> p2: 自动同步，出现差异时保留登记记录
+p2 --> p1: 返回正常结果或提示先核对
+end
+p0 -> p1: 发起只读核对，暂停自动同步
+p1 -> p2: 请求当前档案目录清单
+p2 --> p1: 返回暂存、未登记、缺失和同内容副本
+p0 -> p1: 选择核验某个作业来源
+p1 -> p3: 按任务编号解析来源
+p3 --> p0: 返回状态与建议
+@enduml

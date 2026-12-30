@@ -2,7 +2,7 @@
 
 [运行时模型](README.md) · [桥接源码](../../../desktop/preload.cjs) · [主进程装配](../../../desktop/main.cjs)
 
-按 preload 中声明的方向统计，共 124 个 invoke 和 4 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
+按 preload 中声明的方向统计，共 125 个 invoke 和 4 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
 
 ## 从渲染器发起的调用
 
@@ -20,7 +20,8 @@
 | qishi:personal:assignment-task | prepare, create, resolve, open | [作业来源](../tasks/README.md) |
 | qishi:personal:review | preview, generate, list | [日复盘](../focus-review/README.md) |
 | qishi:personal:plan | capture | 当日计划快照 |
-| qishi:material | drop, mkdir, move, root, choose-root, sync, folder, remove-folder, add, open, remove | [托管文件操作](../../../modules/knowledge/main/managed-materials.cjs) |
+| qishi:material | drop, mkdir, move, root, choose-root, sync, folder, remove-folder, add, open, remove | [托管文件操作](../../../modules/knowledge/main/managed-materials.cjs)。sync 的可选 automatic 标记用于进入和复焦，有登记差异或暂存时暂停提交。 |
+| qishi:material | review | 渲染器请求只读核对，不传文件路径。主进程只遍历已配置的托管根目录，跳过链接，返回相对路径、登记情况和同内容分组，不移动或删除文件。 |
 | qishi:knowledge | add-folder, remove-folder, set-enabled, scan-folder, list-folders, list-files, search-files | [资料目录与文件](../../../modules/knowledge/main/bridge.cjs) |
 | qishi:knowledge | explorer-directories, browse-explorer, explorer-file, open-explorer-file | 浏览与打开 |
 | qishi:knowledge | parse-file, parse-status, document-content, page-text | 正文解析 |

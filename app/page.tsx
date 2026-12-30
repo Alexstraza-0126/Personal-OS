@@ -21,7 +21,7 @@ import type { DevDiagnosticsApi } from '@/desktop/dev-diagnostics/types';
 import { MemorySettings } from '@/modules/preferences/renderer';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { ManagedLibrary } from '@/modules/knowledge/renderer';
-import type { CourseMaterial, MaterialCollection } from '@/modules/knowledge';
+import type { CourseMaterial, MaterialCollection, MaterialCheck } from '@/modules/knowledge';
 import { KnowledgeSettings, standaloneEntries } from '@/application/composition/renderer';
 import type { KnowledgeDesktopApi } from '@/modules/knowledge';
 import { HomeworkDeadlinesCard, TASK_FILTER_KEY, readTaskBoardFilter, type TaskBoardFilter } from '@/modules/tasks/renderer';
@@ -207,7 +207,8 @@ declare global {
       openCourseMaterial: (storedPath: string) => Promise<{ ok: boolean; error?: string }>;
       removeCourseMaterial: (storedPath: string) => Promise<{ ok: boolean }>;
       managedMaterialsVersion?: number;
-      syncMaterials: (collections: MaterialCollection[], expectedCollections?: MaterialCollection[]) => Promise<{ materials: CourseMaterial[]; collections: MaterialCollection[]; folders?: { courseId: string; path: string }[] }>;
+      syncMaterials: (collections: MaterialCollection[], expectedCollections?: MaterialCollection[], automatic?: boolean) => Promise<{ materials: CourseMaterial[]; collections: MaterialCollection[]; folders?: { courseId: string; path: string }[] }>;
+      reviewManagedMaterials?: () => Promise<MaterialCheck[]>;
       openMaterialFolder: (id: string) => Promise<{ ok: boolean }>;
       removeMaterialFolder: (id: string) => Promise<{ ok: boolean }>;
       notify: (title: string, body: string) => Promise<{ ok: boolean }>;
@@ -427,6 +428,7 @@ export default function Home() {
   const [materialImportBusy, setMaterialImportBusy] = useState(false);
   const [materialImportResult, setMaterialImportResult] = useState('');
   const lastMaterialSync = useRef(0);
+  const materialReviewOpen = useRef(false);
   useEffect(() => {
     const preventFileNavigation = (event: DragEvent) => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); };
     window.addEventListener('dragover', preventFileNavigation);
@@ -977,11 +979,11 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     showNotice('日程已删除');
   };
 
-  const refreshMaterials = async (collections = materialCollections) => {
+  const refreshMaterials = async (collections = materialCollections, automatic = false) => {
     if (!window.qishiDesktop || materialImportLock.current) return;
     materialImportLock.current = true;
     try {
-      const result = await window.qishiDesktop.syncMaterials(collections, materialBasis.current);
+      const result = await window.qishiDesktop.syncMaterials(collections, materialBasis.current, automatic);
       materialBasis.current = result.collections;
       setCourseMaterials(result.materials);
       setMaterialCollections(result.collections);
@@ -993,13 +995,20 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     return false;
   };
 
-  const syncOnFocus = useEffectEvent(() => { if (Date.now() - lastMaterialSync.current > 30000) void refreshMaterials(); });
+  const syncOnFocus = useEffectEvent(() => {
+    if (materialReviewOpen.current || Date.now() - lastMaterialSync.current <= 30000) return;
+    void refreshMaterials(materialCollections, true);
+  });
   useEffect(() => {
     if (!hydrated || view !== 'materials' || libraryMode !== 'local') return;
     const refresh = () => syncOnFocus();
     const timer = window.setTimeout(refresh, 100);
     window.addEventListener('focus', refresh);
-    return () => { window.clearTimeout(timer); window.removeEventListener('focus', refresh); };
+    return () => {
+      materialReviewOpen.current = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
   }, [hydrated, view, libraryMode]);
 
   const openCourseLibrary = async (key: string, name: string) => {
@@ -2103,6 +2112,12 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
               {libraryMode === 'indexed' && !modal && <KnowledgeSettings api={typeof window !== 'undefined' ? window.qishiDesktop?.knowledge : undefined} taskActions={assignmentTaskActions} />}
             </>}
             {view === 'materials' && libraryMode === 'local' && <ManagedLibrary
+              review={window.qishiDesktop?.reviewManagedMaterials ? {
+                inspect: window.qishiDesktop.reviewManagedMaterials,
+                onOpenChange: open => { materialReviewOpen.current = open; },
+                sources: studyTasks.filter(task => task.knowledgeSource).map(({ id, title }) => ({ id, title })),
+                resolve: window.qishiDesktop.assignmentTasks?.resolve.bind(window.qishiDesktop.assignmentTasks),
+              } : undefined}
               materialsPath={materialsPath}
               movingMaterials={movingMaterials}
               changeMaterialsPath={changeMaterialsPath}

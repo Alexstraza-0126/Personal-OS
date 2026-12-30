@@ -19,6 +19,59 @@ async function sha256(file) {
   return hash.digest('hex');
 }
 
+// All paths originate from the checked managed root. Stored records only label
+// scan results, never authorize a read, even if a previous root went offline.
+async function reviewManagedMaterials({ root, records, fs }) {
+  const pending = new Set(records.map(record => record.storedPath).filter(file => typeof file === 'string'));
+  const rows = [];
+  const bySize = new Map();
+  const relative = file => path.relative(root, file).split(path.sep).join('/');
+
+  async function scan(directory, staged = false) {
+    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name);
+      const registered = pending.delete(file);
+      const staging = staged || /^\.qishi-(import|copy)-/.test(entry.name);
+      const row = { path: relative(file), kind: staging ? 'staged' : registered ? 'registered' : 'unknown' };
+      const stat = await fs.lstat(file);
+      if (stat.isSymbolicLink() || path.relative(file, await fs.realpath(file))) {
+        rows.push({ ...row, kind: 'skipped' });
+      } else if (stat.isDirectory()) {
+        if (staging && !staged) rows.push(row);
+        else if (registered) rows.push({ ...row, kind: 'missing' });
+        await scan(file, staging);
+      } else if (stat.isFile()) {
+        row.bytes = stat.size;
+        rows.push(row);
+        if (!bySize.has(stat.size)) bySize.set(stat.size, []);
+        bySize.get(stat.size).push({ file, row, stat });
+      } else rows.push({ ...row, kind: 'skipped' });
+    }
+  }
+  await scan(root);
+  for (const file of pending) {
+    const name = relative(file);
+    rows.push({ kind: 'missing', path: !name || name === '..' || name.startsWith('../') || path.isAbsolute(name) ? '当前目录之外的登记记录' : name });
+  }
+  let group = 0;
+  for (const candidates of bySize.values()) {
+    if (candidates.length < 2) continue;
+    const seen = new Map();
+    for (const { file, row, stat } of candidates) {
+      const current = await fs.lstat(file);
+      if (!current.isFile() || current.ino !== stat.ino || current.mtimeMs !== stat.mtimeMs ||
+          path.relative(file, await fs.realpath(file))) throw new Error('检查期间文件有变化，请重新核对');
+      const digest = await sha256(file);
+      const first = seen.get(digest);
+      if (first) {
+        first.group ??= ++group;
+        row.group = first.group;
+      } else seen.set(digest, row);
+    }
+  }
+  return rows;
+}
+
 async function verifyCopiedTree(source, copy) {
   for (const entry of await fs.readdir(copy, { withFileTypes: true })) {
     const original = path.join(source, entry.name);
@@ -45,6 +98,17 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     return root;
   }
   
+  handleMaterial('qishi:material:review', async () => {
+    const state = await loadStateFile();
+    const records = state.materials ?? [];
+    let root;
+    try { root = await checkedRoot(); }
+    catch (error) {
+      if (error.code === 'ENOENT' && !state.materialsRoot && records.length === 0) return [];
+      throw error;
+    }
+    return reviewManagedMaterials({ root, records, fs });
+  });
   handleMaterial('qishi:material:root', async () => {
     await loadStateFile();
     return materialsRoot();
@@ -149,10 +213,13 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     if (event?.sender && !isDeepStrictEqual(input.expectedCollections, state.materialCollections ?? [])) {
       throw new Error('VERSION_CONFLICT：资料分类已变化，请重新打开后核对');
     }
+    const automatic = input?.automatic === true;
+    const reviewFirst = '登记记录与目录不一致，自动同步已暂停。请先打开“只读核对”，备份并确认后再手动同步文件夹。';
     const proposed = input?.collections ?? input;
     let collections = Array.isArray(proposed) ? proposed.slice(0, 500).map(item => ({ ...item })) : state.materialCollections || [];
     const managedRoot = await checkedRoot(true);
     const directories = await fs.readdir(managedRoot, { withFileTypes: true });
+    if (automatic && directories.some(entry => /^\.qishi-(copy|import)-/.test(entry.name))) throw new Error(reviewFirst);
     collections = collections.filter((collection) => !collection.directoryReady || directories.some((entry) => entry.isDirectory() && entry.name === path.basename(collectionDirectory(collection.id))));
     for (const entry of directories.filter((item) => item.isDirectory())) {
       if (!collections.some((item) => path.basename(collectionDirectory(item.id)) === entry.name)) {
@@ -165,6 +232,7 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
     async function scan(directory, collection) {
       for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
         if (entry.isSymbolicLink()) continue;
+        if (automatic && /^\.qishi-(copy|import)-/.test(entry.name)) throw new Error(reviewFirst);
         if (entry.name.startsWith('.qishi-import-')) {
           if (entry.isFile() && /^\.qishi-import-[0-9a-f-]{36}$/i.test(entry.name)) stagedCollections.add(collection.id);
           continue;
@@ -187,6 +255,14 @@ function registerManagedMaterials({ app, shell, handleMaterial, loadStateFile, p
       // unregistered. Neither path is safe to adopt or delete on behalf of the user.
       if (stagedCollections.has(collection.id) && unknownCollections.has(collection.id)) {
         throw new Error(`分类「${collection.name}」有未完成的暂存和未登记副本。同步未写入，请先备份，再核对登记路径、文件大小和内容。`);
+      }
+    }
+    // Check the very snapshot about to be committed. Explicit sync remains the
+    // user's choice after reviewing additions and removals against the old list.
+    if (automatic) {
+      const seen = new Set(materials.map(item => item.storedPath));
+      if (unknownCollections.size || (state.materials ?? []).some(item => !seen.has(item.storedPath))) {
+        throw new Error(reviewFirst);
       }
     }
     await persistState({ materials, materialCollections: collections });
