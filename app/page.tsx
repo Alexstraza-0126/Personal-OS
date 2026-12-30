@@ -749,6 +749,87 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     });
   }, [hydrated, importBusy, courseEntries, courseMaterials, materialCollections, meals, nutritionGoals, customEvents, reviews, studyTasks, linkedWorkouts, healthData, bodyProfile, chatMessages, annotations, saveRetry]);
 
+  const acceptWindowFacts = useEffectEvent((state: Awaited<ReturnType<NonNullable<Window['qishiDesktop']>['loadState']>>) => {
+    const revision = state.calendarRevision;
+    if (!state.profileGeneration || state.profileGeneration !== profileGeneration.current ||
+        revision === undefined || !Number.isSafeInteger(revision) || revision < calendarRevision.current ||
+        unresolvedAgenda.current || backupImportLock.current || importBusy || saveError) return;
+
+    const changed = revision !== calendarRevision.current;
+    const updatedReviews = JSON.stringify(state.reviews ?? []) !== JSON.stringify(reviews);
+    // Pure task commits use a task snapshot as their basis and do not advance the calendar.
+    const incomingTasks = state.tasks;
+    const updatedTasks = Array.isArray(incomingTasks) && JSON.stringify(incomingTasks) !== JSON.stringify(studyTasks);
+    const changedHealth = state.baseWellness && Object.entries(state.baseWellness)
+      .some(([key, value]) => healthBasis.current[key] !== value);
+    const holdAgenda = view === 'health' || modal === 'add' || modal === 'custom' || modal === 'post-class' ||
+      modal === 'data' || taskCapture || pendingTaskAction;
+    if (holdAgenda && (changed || updatedReviews || updatedTasks)) {
+      showNotice('其他窗口已更新日程或任务，当前草稿已保留，请关闭编辑后核对。');
+    } else if (changed || updatedReviews) {
+      if (!Array.isArray(state.events) || !Array.isArray(state.tasks)) return;
+      calendarRevision.current = revision;
+      dataEpoch.current += 1;
+      setCustomEvents(migrateLegacyWorkoutEvents(state.events, state.workouts ?? []));
+      setStudyTasks(state.tasks);
+      setAnnotations(state.annotations ?? []);
+      setCourseEntries(state.courses ?? defaultCourses);
+      setReviews(state.reviews ?? []);
+    } else if (updatedTasks) {
+      dataEpoch.current += 1;
+      setStudyTasks(incomingTasks);
+    }
+    if (!holdAgenda && modal !== 'meals' && changedHealth && state.baseWellness) {
+      healthBasis.current = state.baseWellness;
+      setWorkouts(state.workouts ?? []);
+      setMeals(state.meals ?? []);
+      if (state.health) setHealthData(normalizeHealth(state.health));
+      if (state.bodyProfile) setBodyProfile(state.bodyProfile);
+      if (state.nutritionGoals) setNutritionGoals(state.nutritionGoals);
+    }
+    if (!chatBusy && state.baseChat && state.baseChat !== savedChat.current.basis && state.chatHistory &&
+        JSON.stringify(chatMessages.slice(-1000)) === savedChat.current.content) {
+      savedChat.current = { basis: state.baseChat, content: JSON.stringify(state.chatHistory) };
+      setChatMessages(state.chatHistory);
+    }
+  });
+
+  useEffect(() => {
+    const desktop = window.qishiDesktop;
+    if (!hydrated || !desktop?.agenda?.subscribe || importBusy || proposalBusy || chatBusy) return;
+    let serial = 0, disposed = false;
+    let retry: number | undefined;
+    const refresh = () => {
+      if (disposed || document.hidden) return;
+      const request = ++serial;
+      const queue = saveQueue.current;
+      void queue.catch(() => {}).then(async () => {
+        if (disposed || request !== serial) return;
+        const state = await desktop.loadState();
+        if (disposed || request !== serial) return;
+        if (queue !== saveQueue.current || completionSaveLock.current || courseMetadataLock.current || courseImportLock.current) {
+          window.clearTimeout(retry);
+          retry = window.setTimeout(refresh, 150);
+          return;
+        }
+        acceptWindowFacts(state);
+      }).catch(() => {
+        if (!disposed && request === serial) showNotice('其他窗口的数据暂时无法读取，保留当前内容，重新激活后重试。');
+      });
+    };
+    const unsubscribe = desktop.agenda.subscribe(refresh);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
+    return () => {
+      disposed = true;
+      window.clearTimeout(retry);
+      unsubscribe();
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [hydrated, modal, view, importBusy, proposalBusy, chatBusy, Boolean(taskCapture), Boolean(pendingTaskAction)]);
+
   const persistCore = async (operation: AgendaOperation) => {
     const basis = { reconcileWorkouts: setWorkouts, baseWellness: { ...healthBasis.current }, acknowledgeWellness: (changes: Record<string,string>) => Object.assign(healthBasis.current, changes), generation: profileGeneration.current, revision: calendarRevision.current, tasks: studyTasks, reviews };
     const pending = saveQueue.current.catch(() => {}).then(async () => {

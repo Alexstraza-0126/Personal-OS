@@ -136,7 +136,14 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
   openMaterialFolder: (id) => ipcRenderer.invoke('qishi:material:folder', id),
   removeMaterialFolder: (id) => ipcRenderer.invoke('qishi:material:remove-folder', id),
   saveState: (patch) => ipcRenderer.invoke('qishi:state:save', { profileGeneration, ...patch }),
-  agenda: { commit: command => ipcRenderer.invoke('qishi:agenda:commit', command) },
+  agenda: {
+    commit: command => ipcRenderer.invoke('qishi:agenda:commit', command),
+    subscribe: listener => {
+      const receive = () => listener();
+      ipcRenderer.on('qishi:agenda:invalidated', receive);
+      return () => ipcRenderer.removeListener('qishi:agenda:invalidated', receive);
+    },
+  },
   personalTools: {
     read: () => ipcRenderer.invoke('qishi:personal-tools:read'),
     execute: request => ipcRenderer.invoke('qishi:personal-tools:execute', request),

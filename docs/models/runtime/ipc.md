@@ -2,7 +2,7 @@
 
 [运行时模型](README.md) · [桥接源码](../../../desktop/preload.cjs) · [主进程装配](../../../desktop/main.cjs)
 
-按 preload 中声明的方向统计，共 124 个 invoke 和 4 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
+按 preload 中声明的方向统计，共 124 个 invoke 和 5 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
 
 ## 从渲染器发起的调用
 
@@ -44,7 +44,8 @@
 | 前缀 | 操作 | 消费方式 |
 |---|---|---|
 | qishi:personal-tools | changed | `personalTools.subscribe` 收到变化后通知监听者 |
+| qishi:agenda | invalidated | 议程提交成功后，主进程向其他窗口发送无载荷通知。Home 通过 `agenda.subscribe` 订阅，等待本地写入完成后重读快照，按档案代次与版本核对，保留编辑中的草稿。 |
 | qishi:dev-diagnostics | changed | `devDiagnostics.onChanged` 提示重新取快照 |
 | qishi:dev-restart | check, state | `onCheck` 请求检查，`onState` 更新阶段 |
 
-四个订阅入口都返回撤销监听的函数。通道表只描述预加载脚本公开的接口，开发启动器和子进程之间的事件另见 [重启协议](../../../desktop/dev-restart/supervisor.cjs)。
+五个订阅入口都返回撤销监听的函数。通道表只描述预加载脚本公开的接口，开发启动器和子进程之间的事件另见 [重启协议](../../../desktop/dev-restart/supervisor.cjs)。
