@@ -561,8 +561,16 @@ function assertProposalBasis(basis, taskId, actions) {
     }
   }
   if (basis.memory !== undefined) {
-    const context = getPlanningMemoryContext();
-    memoryCore.assertPlanningMemoryCurrent(basis.memory, context);
+    const snapshot = getMemoryService().getSnapshot();
+    const expected = memoryCore.validatePlanningMemoryBasis(basis.memory);
+    const record = snapshot.memories.find(item => item.id === expected.preferenceId);
+    if (record?.category === 'task_preference' && record.key === 'preferred_focus_minutes') {
+      // A single document revision covers both focus minutes and any planning window.
+      if (!snapshot.enabled || !record.enabled || snapshot.generation !== expected.generation || snapshot.revision !== expected.revision)
+        throw new Error('专注时长偏好已修改或关闭，请重新规划');
+    } else {
+      memoryCore.assertPlanningMemoryCurrent(expected, getPlanningMemoryContext());
+    }
   }
 }
 
@@ -578,7 +586,15 @@ handleApplicationIpc('qishi:personal:proposal:create', async (_event, actions, t
 handleApplicationIpc('qishi:personal:proposal:list', async () => {
   await writeQueue.catch(() => {});
   await loadStateFile();
-  return personalStore.listProposals();
+  return personalStore.listProposals().map(proposal => {
+    try {
+      assertStoredProposalMemory(proposal.id);
+      return proposal;
+    } catch {
+      // Keep stale drafts discoverable for inspection or rejection. Apply checks again.
+      return { ...proposal, memoryReplanRequired: true };
+    }
+  });
 });
 
 handleApplicationIpc('qishi:personal:proposal:update', async (_event, id, actions) => {

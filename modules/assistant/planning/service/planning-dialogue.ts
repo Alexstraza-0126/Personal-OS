@@ -8,12 +8,14 @@ import {
   parseQuickDuration,
   DEFAULT_EVENT_DURATION_MINUTES,
 } from '../../../../lib/quick-parse';
+import type { PlanningMemoryBasis } from '../memory/types';
 import type { DateRange } from '../context-types';
 import type { PlanAction } from '../../../../lib/personal-os-model';
 import type { PlanningRequestOptions } from '../request-types';
 import type { TaskDraft } from '../../../tasks/domain.mjs';
 
 /** Session-local requirements and draft references. Never stores confirmation authority or business snapshots. */
+export type FocusPreference = Readonly<{ minutes: number; basis: PlanningMemoryBasis }>;
 export type PlanningDialogue = {
   goal: string;
   selectedTaskIds: string[];
@@ -29,6 +31,9 @@ export type PlanningDialogue = {
   draft: { status: 'candidate' | 'pending' | 'invalid'; proposalId?: string; startAt: string; endAt: string; durationMinutes: number } | null;
   recovery: 'adjust_constraints' | 'refresh_facts' | 'regenerate' | null;
   afterCourse: { id: string | null; title: string | null } | null;
+  offeredFocus?: FocusPreference;
+  /** A confirmed preference remains conditional on current task facts and settings. */
+  selectedFocus?: FocusPreference;
   notBefore: string | null;
   excludedSlots: { startAt: string; endAt: string }[];
 };
@@ -134,6 +139,9 @@ export function updatePlanningDialogue(
     if (duration !== undefined) {
       const delta = text.match(/(?:再加|再多|增加|延长|多加|加上|再减|减少|缩短|少用|多用|加|减)\s*(?:[零一二两三四五六七八九十\d.]+个?)?半?(?:小时|分钟)/)?.[0];
       const relative = !!delta;
+      // A delta alone cannot turn a conditional memory choice into an independent manual constraint.
+      if (relative && previous?.selectedFocus && previous.durationMinutes === null)
+        throw new Error('原时长来自专注偏好，请直接说明调整后的总时长。');
       const base = previous?.durationMinutes ?? previous?.effectiveDurationMinutes ?? previous?.draft?.durationMinutes;
       const value = relative
         ? base == null ? null : base + (/减|缩短|少用/.test(delta ?? '') ? -duration : duration)

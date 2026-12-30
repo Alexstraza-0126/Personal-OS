@@ -182,7 +182,7 @@ declare global {
       previewCourseMetadata: (rules: CourseMetadataRules) => Promise<CourseMetadataResult<CourseMetadataPreview>>;
       updateCourseMetadata: (request: CourseMetadataPreview) => Promise<CourseMetadataResult<{ courses: Course[]; calendarRevision: number }>>;
       createPlanProposal: (actions: AiScheduleAction[], taskId?: string | null, expectedRevision?: number, basis?: AgentProposalBasis, newTask?:TaskDraft|null) => Promise<PlanProposalRecord>;
-      listPlanProposals: () => Promise<PlanProposalRecord[]>;
+      listPlanProposals: () => Promise<Array<PlanProposalRecord & { memoryReplanRequired?: boolean }>>;
       updatePlanProposal: (id: string, actions: AiScheduleAction[]) => Promise<PlanProposalRecord>;
       rejectPlanProposal: (id: string) => Promise<{ ok: boolean }>;
       previewPlanProposal: (id: string, indices?: number[]) => Promise<ProposalOverlapPreview>;
@@ -612,6 +612,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
           const pendingPlans = await window.qishiDesktop.listPlanProposals();
           if (active && pendingPlans[0]?.actions.length) {
             setBatchActions(pendingPlans[0].actions);
+            if (pendingPlans[0].memoryReplanRequired) setProposalError('偏好草案依据已变化或无法核验，请放弃该草案后重新规划。');
             setPendingProposalId(pendingPlans[0].id);
             setAiSchedulingTaskId(pendingPlans[0].taskId);
             setProposalTaskDraft(pendingPlans[0].newTask??null);
@@ -1590,6 +1591,14 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       setProposalTaskDraft, setProposalOverlaps, pendingProposalBasis, setProposalError, aiNeedsKey,
       showNotice,
       desktop: desktop && { getPlanningMemoryContext: desktop.getPlanningMemoryContext, rejectPlanProposal: desktop.rejectPlanProposal },
+      readFocusPreference: async () => {
+        const memory = await desktop?.memory?.getSnapshot().catch(() => null);
+        if (!memory?.ok || !memory.snapshot.enabled) return null;
+        const item = memory.snapshot.memories.find(record => record.enabled && record.key === 'preferred_focus_minutes');
+        const { generation, revision } = memory.snapshot;
+        return item?.category === 'task_preference' && generation
+          ? { minutes: item.value, basis: { generation, revision, preferenceId: item.id } } : null;
+      },
       readDetail: async () => {
         const memory = await desktop?.memory?.getSnapshot().catch(() => null);
         return readResponseDetail(memory?.ok ? memory.snapshot : null);
