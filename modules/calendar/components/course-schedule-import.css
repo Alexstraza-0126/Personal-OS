@@ -39,3 +39,8 @@
 .import-footer { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
 .import-footer span { flex: 1; color: var(--muted-foreground); font-size: 11px; }
 @media (max-width: 900px) { .import-file-zone { flex-wrap: wrap; }.import-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.import-week { min-width: 700px; }.import-edit-layout { grid-template-columns: 190px minmax(0, 1fr); }.import-footer { flex-wrap: wrap; }.import-footer span { display: none; } }
+
+.period-presets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-inline-size: 0; }
+.period-presets label { display: grid; gap: 6px; min-width: 0; }
+.period-presets pre { overflow: auto; max-height: 12rem; }
+.period-presets select, .period-presets input { min-width: 0; max-width: 100%; }

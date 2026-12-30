@@ -1,0 +1,23 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "正文命中" as p1
+participant "引用端口" as p2
+participant "剪贴板" as p3
+p0 -> p1: 预览摘录
+p1 -> p2: 按目录、位置键和内容指纹创建并解析引用
+alt 文件已移走或源内容有变化
+  p2 --> p1: 拒绝使用其他副本
+  p1 --> p0: 提示重新检索
+else 位置与内容有效
+  p2 --> p0: 展示实际文件名、原文和逻辑位置
+  p0 -> p1: 确认复制
+  p1 -> p2: 按原登记位置再次核验
+  alt 位置有效且与预览一致
+    p1 -> p3: 写入已核验文字
+  else 失效或已改变
+    p1 --> p0: 清空预览并提示重新检索
+  end
+end
+@enduml

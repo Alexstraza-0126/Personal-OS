@@ -40,6 +40,18 @@ class FocusReviewStore {
     });
   }
 
+  hasFocusRecord(localDate) {
+    if (!this.validDate(localDate)) throw new Error('复盘日期无效');
+    const start = Date.parse(`${localDate}T00:00:00+08:00`);
+    return Boolean(this.db.prepare(`
+      SELECT 1 FROM activity_segments g JOIN activity_sessions s ON s.id=g.session_id
+      WHERE s.status IN ('completed','interrupted') AND g.ended_at IS NOT NULL
+        AND julianday(g.started_at) < julianday(?)
+        AND (julianday(g.ended_at) > julianday(?) OR julianday(g.started_at) = julianday(?))
+      LIMIT 1
+    `).get(new Date(start + 86400000).toISOString(), new Date(start).toISOString(), new Date(start).toISOString()));
+  }
+
   captureDailyPlan(localDate, clock = new Date()) {
     if (!this.validDate(localDate)) throw new Error('计划日期无效');
     const existing = this.db.prepare('SELECT * FROM daily_plan_snapshots WHERE local_date=?').get(localDate);

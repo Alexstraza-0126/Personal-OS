@@ -1,0 +1,17 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "设置" as p1
+participant "偏好服务" as p2
+participant "助理" as p3
+participant "排期器" as p4
+p0 -> p1: 确认工作日和周末时段
+p1 -> p2: 校验两组窗口并保存
+p3 -> p2: 读取已启用的最新偏好
+p3 -> p4: 按日期选择窗口
+p4 -> p0: 展示候选和来源
+p0 -> p1: 降级前取消周末时段并确认保存
+p1 -> p2: 复核版本及不含周末字段的记录
+p2 -> p0: 通过旧格式校验后再降级
+@enduml

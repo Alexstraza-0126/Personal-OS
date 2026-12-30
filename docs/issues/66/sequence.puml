@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "偏好设置" as p1
+participant "快照" as p2
+p0 -> p1: 查看回复详略
+p1 -> p2: 读取总开关和单条开关
+p1 -> p0: 显示作用范围及是否生效
+p0 -> p1: 关闭总开关或禁用单条
+p1 -> p0: 每张卡保留用途且明确当前状态
+@enduml
