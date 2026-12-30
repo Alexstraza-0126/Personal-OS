@@ -7,7 +7,7 @@ import { generateTaskRiskSuggestions } from './task-risk/task-risk-suggestion-se
 import { generateDailyPlanningSuggestion } from './daily-planning/daily-planning-suggestion-service';
 import { getDailyPlanningDay } from './daily-planning/daily-planning-validation';
 
-export type SuggestionCheckScope = Readonly<{ taskRisk: boolean; dailyPlanning: boolean; riskTaskIds: readonly string[] }>;
+export type SuggestionCheckScope = Readonly<{ taskRisk: boolean; dailyPlanning: boolean; riskTaskIds: readonly string[]; recentOnly?: boolean }>;
 export type SuggestionCheckContext = Readonly<{ taskRisk: ProactiveBusinessContext['tasks']; dailyPlanning: ProactiveBusinessContext | null }>;
 export type SuggestionCheckContextReader = (scope: SuggestionCheckScope, now: string) => SuggestionCheckContext | Promise<SuggestionCheckContext>;
 export type { SuggestionCheckSummary } from './experience/experience-types';
@@ -22,7 +22,7 @@ export function createSuggestionCheckService(service: SuggestionService, readCon
   now: () => string = () => new Date().toISOString(),
   serviceAtClock: (clock: string) => SuggestionService = () => service) {
   let running = false;
-  return Object.freeze({ check: async (options: SuggestionUserWriteOptions): Promise<SuggestionCheckResult> => {
+  return Object.freeze({ check: async (options: SuggestionUserWriteOptions, recentOnly = false): Promise<SuggestionCheckResult> => {
     if (running) throw new SuggestionError('INVALID_TRANSITION', '检查正在进行，请等待本次结果。');
     running = true; const created: Suggestion[] = [], invalidated = new Set<string>();
     let duplicate = 0, cooldown = 0, pastDeadline = 0;
@@ -46,7 +46,8 @@ export function createSuggestionCheckService(service: SuggestionService, readCon
       const checked = validateSuggestionWriteOptions(options, true), initial = service.getSnapshot();
       same(checked.expectedVersion, initial);
       if (!initial.policy.enabled) return result('disabled', '主动辅助已关闭，请在设置中开启后再检查。');
-      const scope: SuggestionCheckScope = Object.freeze({ taskRisk: initial.policy.scenarios.task_risk, dailyPlanning: initial.policy.scenarios.daily_planning,
+      const scope: SuggestionCheckScope = Object.freeze({ taskRisk: initial.policy.scenarios.task_risk, dailyPlanning: !recentOnly && initial.policy.scenarios.daily_planning,
+        ...(recentOnly && { recentOnly }),
         riskTaskIds: Object.freeze([...new Set(initial.suggestions.filter(item => item.type === 'task_risk' && item.taskId && ['new', 'snoozed'].includes(item.status)).map(item => item.taskId!))]) });
       if (!scope.taskRisk && !scope.dailyPlanning) return result('disabled', '请先开启任务截止提醒或每日规划邀请场景。');
       const startedAt = validateSuggestionTimestamp(now());

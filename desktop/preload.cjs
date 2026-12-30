@@ -100,6 +100,7 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
   } : {}),
   proactive: {
     getSnapshot: () => ipcRenderer.invoke('qishi:proactive:snapshot'),
+    checkRecent: options => ipcRenderer.invoke('qishi:proactive:check-recent', options),
     checkSuggestions: options => ipcRenderer.invoke('qishi:proactive:check', options),
     refresh: options => ipcRenderer.invoke('qishi:proactive:refresh', options),
     updatePolicy: (input, options) => ipcRenderer.invoke('qishi:proactive:policy', input, options),

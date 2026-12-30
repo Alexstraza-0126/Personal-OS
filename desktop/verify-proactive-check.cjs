@@ -43,6 +43,24 @@ test('partial save receipts are truthful and retry creates only the missing Dail
 test('authorization change during an awaited read rejects all writes from old Context',async t=>{const f=await fixture(t);f.enable();f.personal.savePatch({tasks:[task()]});let release;const checker=core.createSuggestionCheckService(f.service,(scope,at)=>new Promise(resolve=>{release=()=>resolve(f.read(scope,at));}),()=>clock);const pending=checker.check(confirmed(f.service));f.service.updatePolicy({enabled:false},confirmed(f.service));release();const result=await pending;assert.equal(result.check.status,'error');assert.equal(result.check.errorCode,'VERSION_CONFLICT');assert.equal(result.check.createdCount,0);assert.equal(f.service.listSuggestions().length,0);});
 test('concurrent checks are rejected, not queued as a second automatic run',async t=>{const f=await fixture(t);f.enable();let release;const checker=core.createSuggestionCheckService(f.service,(scope,at)=>new Promise(resolve=>{release=()=>resolve(f.read(scope,at));}),()=>clock);const first=checker.check(confirmed(f.service));await assert.rejects(checker.check(confirmed(f.service)),error=>error.code==='INVALID_TRANSITION');release();await first;});
 test('unconfirmed or stale user commands cannot read Context',async t=>{const f=await fixture(t);f.enable();const stale=confirmed(f.service);f.service.updatePolicy({scenarios:{daily_planning:false}},confirmed(f.service));let result=await f.checker.check(stale);assert.equal(result.check.errorCode,'VERSION_CONFLICT');result=await f.checker.check({...confirmed(f.service),userConfirmed:false});assert.equal(result.check.errorCode,'CONFIRMATION_REQUIRED');assert.equal(f.reads(),0);});
+test('recent-only scan scopes before the 100-row cap and rechecks existing reminders', async t => {
+  const f = await fixture(t); f.enable();
+  const distant = Array.from({ length: 100 }, (_, i) => task('far' + i, { dueAt: null }));
+  f.personal.savePatch({ tasks: [...distant, task()] });
+  const recent = () => f.checker.check(confirmed(f.service), true);
+  const result = await recent();
+  assert.equal(result.check.createdCount, 1);
+  assert.equal(f.scope().dailyPlanning, false);
+  f.personal.savePatch({ tasks: [...distant, task('t1', { status: 'done', dueAt: null })] });
+  assert.equal((await recent()).check.invalidatedCount, 1);
+  const rows = Array.from({ length: 101 }, (_, i) => task('near' + i));
+  f.personal.savePatch({ tasks: rows });
+  assert.equal((await recent()).check.status, 'error');
+  const scope = { taskRisk: true, dailyPlanning: false, riskTaskIds: [], recentOnly: true };
+  f.personal.savePatch({ tasks: rows.slice(0, 100) });
+  assert.equal(f.read(scope, clock).taskRisk.tasks.length, 100);
+});
+
 test('overflow and corrupt Context are failures rather than empty success; no partial generation',async t=>{const f=await fixture(t);f.enable();f.personal.savePatch({tasks:Array.from({length:101},(_,i)=>task(`t${i}`))});let result=await f.checker.check(confirmed(f.service));assert.equal(result.check.status,'error');assert.equal(result.check.createdCount,0);f.personal.savePatch({tasks:[task()]});f.personal.db.prepare("UPDATE documents SET value='bad JSON' WHERE key='courses'").run();result=await f.checker.check(confirmed(f.service));assert.equal(result.check.status,'error');assert.equal(result.check.createdCount,0);});
 test('Beijing midnight during the read aborts before either scene writes',async t=>{const f=await fixture(t);f.enable();f.setClock('2030-01-01T15:59:59.000Z');
   let now='2030-01-01T15:59:59.000Z';const crossing=core.createSuggestionCheckService(f.service,(scope,at)=>{const data=f.read(scope,at);now='2030-01-01T16:00:00.000Z';return data;},()=>now);const result=await crossing.check(confirmed(f.service));assert.equal(result.check.status,'error');assert.equal(result.check.createdCount,0);});

@@ -43,7 +43,14 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
   const now = new Date().toISOString(), items = snapshot ? selectSuggestions(snapshot, history, now, paused) : [];
   return <section className="suggestion-center" aria-label={settingsOnly ? '主动辅助管理' : '主动建议中心'} aria-busy={busy}>
     <header><div><h2>{settingsOnly ? '主动辅助授权' : '主动建议'}</h2><p>{settingsOnly ? '所有开关由你控制。' : '查看值得关注的事项，由你决定是否开始规划。'}</p></div>
-      <div className="proactive-actions">{!settingsOnly && <Button variant="outline" size="sm" disabled={!client || busy || !snapshot} onClick={() => client && void run(async () => {
+      <div className="proactive-actions">
+      {!settingsOnly && client?.checkRecent && snapshot?.policy.enabled && snapshot.policy.scenarios.task_risk &&
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => {
+          const result = await client.checkRecent!(options(snapshot));
+          if (result.check) return { ...result, check: { ...result.check, message: '仅检查未来 48 小时截止任务和已有提醒。' + result.check.message } };
+          return result;
+        }, '已检查近期截止任务。')}>仅查未来 48 小时截止任务</Button>}
+      {!settingsOnly && <Button variant="outline" size="sm" disabled={!client || busy || !snapshot} onClick={() => client && void run(async () => {
         const fresh = await client.getSnapshot(); return client.checkSuggestions(options(fresh.snapshot));
       }, '检查已完成。')}>{busy ? '正在处理…' : '检查最新建议'}</Button>}
       <Button variant="outline" size="sm" disabled={!client || busy} onClick={() => client && void run(async () => {
