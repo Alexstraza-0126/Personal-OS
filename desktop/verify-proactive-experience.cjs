@@ -135,6 +135,22 @@ test('time expiry is visible immediately and explicit refresh persists expired w
   const f = await fixture(t), item = f.seed(); f.setClock(item.expiresAt); assert.equal(displaySuggestionStatus(item, f.clock()), 'expired');
   f.experience.refresh(checked(f.service)); assert.equal(f.service.getSuggestion(item.id).status, 'expired'); assert.equal(f.reads(), 0);
 });
+test('resume an accepted request without rewriting the ledger or reviving completed work', async t => {
+  const f = await fixture(t), item = f.seed();
+  const accepted = f.experience.preparePlanning(item.id, checked(f.service));
+  const again = f.experience.resumePlanning(item.id, checked(f.service));
+  assert.deepEqual(again, accepted);
+  assert.deepEqual(f.service.getSnapshot(), accepted.snapshot);
+  f.pending(true);
+  assert.throws(() => f.experience.resumePlanning(item.id, checked(f.service)), /方案/);
+  f.pending(false);
+  f.store.savePatch({ tasks: [{ ...task(item.deadline), status: 'done' }] });
+  assert.throws(() => f.experience.resumePlanning(item.id, checked(f.service)), /已完成/);
+  assert.deepEqual(f.service.getSnapshot(), accepted.snapshot);
+  f.setClock(item.expiresAt);
+  assert.throws(() => f.experience.resumePlanning(item.id, checked(f.service)), /不可开始处理/);
+});
+
 test('read failure or accepted-write failure cannot claim handoff success', async t => {
   const f = await fixture(t), item = f.seed(); const failing = runtime.createProactiveExperience(f.service, () => { throw new Error('READ_FAILED'); }, () => false, f.clock);
   assert.throws(() => failing.preparePlanning(item.id, checked(f.service)), /READ_FAILED/); assert.equal(f.service.getSuggestion(item.id).status, 'new');

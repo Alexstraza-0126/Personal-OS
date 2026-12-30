@@ -1,6 +1,6 @@
 'use client';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { canDeferInvitation } from './snooze-window';
-import { useEffect, useMemo, useRef, useState } from 'react';
 import { snoozeIssue } from './snooze-validation';
 import { Button } from '@/components/ui/button';
 import { ProactiveSettings } from './ProactiveSettings';
@@ -19,6 +19,8 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [history, setHistory] = useState(false), [paused, setPaused] = useState(false);
   const [detail, setDetail] = useState<string | null>(null), [snooze, setSnooze] = useState<{ item: Suggestion; until: string } | null>(null);
   const lock = useRef(false), errorRef = useRef<HTMLParagraphElement>(null);
+  const allowed = useRef(canStart);
+  useLayoutEffect(() => { allowed.current = canStart; }, [canStart]);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
@@ -35,7 +37,10 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
         if (mounted.current && result.check.status !== 'error') onSuggestionFound?.();
       }
       if (result.check?.status === 'error') setError(result.check.message); else setNotice(result.check?.explanation ? result.check.message + '。' + result.check.explanation : result.check?.message ?? success);
-      if (result.draft && onPrepare) onPrepare(result.draft); }
+      if (result.draft && onPrepare && mounted.current) {
+        if (!allowed.current) { setNotice(''); setError('输入或方案已变化，保留当前草稿。'); return; }
+        onPrepare(result.draft);
+      } }
     catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败，请重新载入。'); }
     finally { lock.current = false; setBusy(false); }
   }
@@ -68,6 +73,13 @@ export function SuggestionCenter({ api, settingsOnly = false, canStart = true, b
           {' · '}有效至 {proactiveTime(item.expiresAt)}（北京时间）</p>}
         <small>创建于 <time dateTime={item.createdAt}>{proactiveTime(item.createdAt)}</time></small>
         <div className="proactive-actions"><Button variant="ghost" size="sm" disabled={busy} onClick={() => setDetail(detail === item.id ? null : item.id)}>{detail === item.id ? '收起' : '查看'}</Button>
+          {history && status === 'accepted' && client?.resumePlanning && <Button variant="outline" size="sm"
+            disabled={busy || !canStart || !onPrepare || !snapshot.policy.enabled || !snapshot.policy.scenarios[item.type]}
+            onClick={() => void run(async () => {
+              await beforePrepare?.();
+              if (!allowed.current || !mounted.current) throw new Error('请先处理已有草稿。');
+              return client.resumePlanning!(item.id, options(snapshot));
+            }, '已重新核对，请确认后发送。')}>重新填入请求</Button>}
           {(status === 'new' || status === 'snoozed') && <Button variant="outline" size="sm" disabled={busy || !client} onClick={() => client && void run(() => client.ignore(item.id, options(snapshot)), '已忽略，本周期不会重新生成。')}>忽略</Button>}
           {status === 'new' && !history && <>
             {!canDeferInvitation(item, snapshot.policy, now) && <small>邀请到期前没有可用恢复时间，请直接处理或忽略。</small>}

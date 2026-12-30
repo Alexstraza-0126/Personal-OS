@@ -58,6 +58,7 @@ export function SuggestionsPreview() {
       updatePolicy: async (...args) => ({ ok: true, snapshot: experience.updatePolicy(...args) }),
       ignore: async (...args) => ({ ok: true, snapshot: experience.ignore(...args) }),
       snooze: async (...args) => ({ ok: true, snapshot: experience.snooze(...args) }),
+      resumePlanning: async (...args) => ({ ok: true, ...experience.resumePlanning(...args) }),
       preparePlanning: async (...args) => ({ ok: true, ...experience.preparePlanning(...args) }),
     };
   });
