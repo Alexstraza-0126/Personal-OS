@@ -1,0 +1,12 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "饮食对话框" as p1
+participant "分享偏好" as p2
+participant "助理输入框" as p3
+p0 -> p1: 查看草稿范围
+p1 -> p2: 读取初始选择
+p0 -> p1: 确定是否附带训练摘要
+p1 -> p3: 填入可编辑问题
+@enduml

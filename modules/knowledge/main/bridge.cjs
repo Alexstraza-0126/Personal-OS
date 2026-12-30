@@ -18,8 +18,8 @@ function registerKnowledgeBridge({
     }
     return manager;
   };
-  const openCitation = async (citation, sectionId) => {
-    const resolved = await getManager().resolveCitation(citation);
+  const openCitation = async (citation, sectionId, location) => {
+    const resolved = await getManager().resolveCitation(citation, location);
     const sectionCheck = sectionId ? getManager().validateSection(sectionId) : null;
     if (!resolved.valid || !resolved.file || (sectionCheck && !sectionCheck.valid)) return { status: sectionCheck && !sectionCheck.valid ? sectionCheck.status : resolved.status,
       valid: false, reason: sectionCheck?.reason || resolved.reason, opened: false, path: null, pageJumpSupported: false };
@@ -72,7 +72,7 @@ function registerKnowledgeBridge({
     'search-documents': options => getManager().searchDocuments(options),
     'search-info': () => getManager().getSearchIndexInfo(),
     'rebuild-search': () => getManager().rebuildSearchIndex(),
-    'check-source': (hash, folderId) => getManager().checkDocumentSource(hash, folderId),
+    'check-source': (hash, folderId, location) => getManager().checkDocumentSource(hash, folderId, location),
     'analyze-file': (hash, force) => getManager().analyzeFile(hash, force),
     'document-profile': hash => getManager().getDocumentProfile(hash),
     'analyzer-info': () => getManager().getAnalyzerInfo(),
@@ -89,12 +89,12 @@ function registerKnowledgeBridge({
     'review-assignment-section': (id, status) => getManager().reviewAssignmentSection(id, status),
     'assignment-citation': (id, page) => getManager().createAssignmentCitation(id, page),
     'open-assignment-section': async (id, page) => openCitation(await getManager().createAssignmentCitation(id, page), id),
-    'create-citation': source => getManager().createCitation(source),
+    'create-citation': (source, location) => getManager().createCitation(source, location),
     'get-citation': id => getManager().getCitation(id),
-    'resolve-citation': citation => getManager().resolveCitation(citation),
+    'resolve-citation': (citation, location) => getManager().resolveCitation(citation, location),
     'validate-citation': citation => getManager().validateCitation(citation),
     'citation-source': citation => getManager().getCitationSource(citation),
-    'open-citation': citation => openCitation(citation),
+    'open-citation': (citation, location) => openCitation(citation, undefined, location),
   };
   for (const [name, command] of Object.entries(commands)) {
     handle(`qishi:knowledge:${name}`, (_event, ...args) => command(...args));

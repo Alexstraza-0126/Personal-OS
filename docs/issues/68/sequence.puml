@@ -1,0 +1,46 @@
+@startuml
+hide footbox
+autonumber
+participant "助理" as p0
+participant "任务端口" as p1
+participant "偏好端口" as p2
+actor "用户" as p3
+participant "主进程" as p4
+participant "SQLite" as p5
+participant "模型" as model
+opt 需要模型理解或聊天
+p0 -> p0: 选择必要字段，排除专注依据、提示和草案
+p0 -> model: 当前请求和过滤后的上下文
+model --> p0: 意图或回复
+end
+opt 仅按专注值相对增减
+p0 -> p3: 追问独立的总时长
+end
+p0 -> p1: 核对已有工作量
+p0 -> p2: 缺少时长时读取分钟数
+p0 -> p3: 提供专注时长选择
+p3 -> p0: 明确回复采用专注时长
+p0 -> p2: 复核开关、记录 ID、代次、版本与数值
+opt 用户没有指定时段
+p0 -> p2: 读取同版本的工作日和周末时段
+p0 -> p0: 按北京时间选择当天窗口
+end
+p0 -> p3: 按回复详略展示待确认草案和时长来源
+loop 无解后重试
+p0 -> p1: 重新读取任务工作量
+p0 -> p2: 仍缺时长才复查所选值
+p0 -> p3: 沿用并注明来源或重新追问
+end
+p0 -> p2: 生成完成前再次核验
+p0 -> p4: 暂存草案及版本依据
+p4 -> p2: 写入前重查来源与版本
+p4 -> p5: 同一事务保存草案和校验记录
+p3 -> p4: 恢复后确认草案
+p4 -> p5: 读取已存校验记录
+p4 -> p2: 复查来源、启用状态及版本
+alt 仍有效
+p4 -> p5: 确认写入
+else 已失效
+p4 -> p3: 提示重新规划，不写入日程
+end
+@enduml
