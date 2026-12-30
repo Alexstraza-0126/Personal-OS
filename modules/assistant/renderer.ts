@@ -1,3 +1,4 @@
+import './plan-proposal-cards.css';
 export { handleComposerKey } from './composer-key';
 export { ChatLog } from './chat-log';
 export { PlanProposalCards } from './plan-proposal-cards';

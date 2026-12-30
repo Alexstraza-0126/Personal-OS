@@ -14,6 +14,11 @@ import type {
 } from '@/lib/personal-os-model';
 import type { TaskDraft } from '../tasks/domain.mjs';
 import { proposalFeedback } from './proposal-presentation';
+import {
+  shiftProposalActions,
+  summarizeProposalDraft,
+  type ProposalShiftDelta,
+} from './proposal-transform';
 
 type Props = {
   actions: PlanAction[];
@@ -50,6 +55,10 @@ export function PlanProposalCards({
     preview: ProposalOverlapPreview | null;
     keys: Record<string, boolean>;
   }>({ preview: null, keys: {} });
+  const [lastShiftUndo, setLastShiftUndo] = useState<{
+    snapshot: PlanAction[];
+    expectedSignature: string;
+  } | null>(null);
   const accepted =
     overlapAcceptance.preview === overlaps ? overlapAcceptance.keys : {};
   const overlapRef = useRef<HTMLElement>(null);
@@ -67,12 +76,54 @@ export function PlanProposalCards({
     .map((action, index) => ({ index, ready: !missingFields(action).length }))
     .filter((item) => item.ready && selection[item.index] !== false)
     .map((item) => item.index);
-  const change = (index: number, patch: Partial<PlanAction>) =>
+  const draftSummary = summarizeProposalDraft(actions, ready);
+  const hasShiftableDay = ready.some((index) => {
+    const item = actions[index];
+    return item?.type === 'upsert' || item?.type === 'holiday';
+  });
+  const hasShiftableMinute = ready.some(
+    (index) => actions[index]?.type === 'upsert',
+  );
+  const currentSignature = proposalActionsSignature(actions);
+  const activeShiftUndo =
+    lastShiftUndo &&
+    lastShiftUndo.snapshot.length === actions.length &&
+    lastShiftUndo.expectedSignature === currentSignature
+      ? lastShiftUndo
+      : null;
+  const canUndoShift = !locked && activeShiftUndo !== null;
+  const change = (index: number, patch: Partial<PlanAction>) => {
+    setLastShiftUndo(null);
     onChange(
       actions.map((action, i) =>
         i === index ? { ...action, ...patch } : action,
       ),
     );
+  };
+  const applyBatchShift = (delta: ProposalShiftDelta) => {
+    if (locked || !ready.length) return;
+    const result = shiftProposalActions(actions, ready, delta);
+    if (!result.shiftedIndices.length) return;
+    const snapshot = actions.map((action) => ({
+      ...action,
+      ...(action.courseIds ? { courseIds: [...action.courseIds] } : {}),
+    }));
+    setLastShiftUndo({
+      snapshot,
+      expectedSignature: proposalActionsSignature(result.actions),
+    });
+    setOverlapAcceptance({ preview: null, keys: {} });
+    onDismissOverlaps?.();
+    onChange(result.actions);
+  };
+  const undoLastShift = () => {
+    if (!canUndoShift || !activeShiftUndo) return;
+    const previous = activeShiftUndo.snapshot;
+    setLastShiftUndo(null);
+    setOverlapAcceptance({ preview: null, keys: {} });
+    onDismissOverlaps?.();
+    onChange(previous);
+  };
   return (
     <section
       className={`proposal-cards${invalid ? ' is-invalid' : ''}`}
@@ -116,6 +167,84 @@ export function PlanProposalCards({
           )}
         </div>
       )}
+      <section className="proposal-draft-summary" aria-label="草案负荷与批量平移">
+        <div className="proposal-load-row">
+          <span className="proposal-load-total">
+            已选负荷：{formatProposalDuration(draftSummary.totalMinutes)}
+          </span>
+          {draftSummary.perDay.length > 0 && (
+            <ul className="proposal-load-days" aria-label="每日负荷分布">
+              {draftSummary.perDay.map((day) => (
+                <li key={day.date} className="proposal-load-chip">
+                  <span>{day.date}</span>
+                  <strong>{formatProposalDuration(day.minutes)}</strong>
+                  <small>{day.count}项</small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {draftSummary.overlaps.length > 0 && (
+          <div className="proposal-draft-overlaps" aria-live="polite">
+            <span className="proposal-draft-overlap-badge">
+              草案内部时间重叠（{draftSummary.overlaps.length} 处）
+            </span>
+            <ul>
+              {draftSummary.overlaps.map((item) => (
+                <li key={`${item.leftIndex}:${item.rightIndex}`}>
+                  {item.date}：「{item.leftTitle}」与「{item.rightTitle}」重叠{' '}
+                  {formatProposalDuration(item.overlapMinutes)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="proposal-shift-toolbar">
+          <span className="proposal-shift-label">批量平移已选项</span>
+          <div className="proposal-shift-buttons">
+            <button
+              type="button"
+              className="proposal-shift-btn"
+              disabled={locked || !hasShiftableDay}
+              onClick={() => applyBatchShift({ days: -1 })}
+            >
+              -1天
+            </button>
+            <button
+              type="button"
+              className="proposal-shift-btn"
+              disabled={locked || !hasShiftableDay}
+              onClick={() => applyBatchShift({ days: 1 })}
+            >
+              +1天
+            </button>
+            <button
+              type="button"
+              className="proposal-shift-btn"
+              disabled={locked || !hasShiftableMinute}
+              onClick={() => applyBatchShift({ minutes: -30 })}
+            >
+              -30分
+            </button>
+            <button
+              type="button"
+              className="proposal-shift-btn"
+              disabled={locked || !hasShiftableMinute}
+              onClick={() => applyBatchShift({ minutes: 30 })}
+            >
+              +30分
+            </button>
+            <button
+              type="button"
+              className="proposal-shift-btn proposal-shift-undo"
+              disabled={!canUndoShift}
+              onClick={undoLastShift}
+            >
+              撤销上次平移
+            </button>
+          </div>
+        </div>
+      </section>
       <div className="proposal-card-list">
         {actions.map((action, index) => {
           const missing = missingFields(action);
@@ -269,6 +398,7 @@ export function PlanProposalCards({
                   type="button"
                   disabled={locked}
                   onClick={() => {
+                    setLastShiftUndo(null);
                     setSelection({});
                     onChange(actions.filter((_, i) => i !== index));
                   }}
@@ -390,4 +520,30 @@ function formatOverlapTime(value: string) {
     minute: '2-digit',
     hour12: false,
   }).format(new Date(value));
+}
+
+function formatProposalDuration(minutes: number) {
+  const safe = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(safe / 60);
+  const mins = safe % 60;
+  if (!hours) return `${mins} 分钟`;
+  if (!mins) return `${hours} 小时`;
+  return `${hours} 小时 ${mins} 分钟`;
+}
+
+function proposalActionsSignature(actions: readonly PlanAction[]) {
+  return JSON.stringify(
+    actions.map((action) => [
+      action.type,
+      action.kind ?? '',
+      action.id ?? '',
+      action.title,
+      action.date,
+      action.endDate ?? '',
+      action.startTime,
+      action.endTime,
+      action.note ?? '',
+      action.courseIds ?? [],
+    ]),
+  );
 }
