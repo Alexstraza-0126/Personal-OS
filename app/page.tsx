@@ -259,6 +259,26 @@ export default function Home() {
   const [hydrated, setHydrated] = useState(false);
   const [view, setView] = useState<ViewMode>('day');
   const standalonePage = standaloneEntries.flatMap(entry => entry.pages).find(page => page.route === view);
+  const [characterCollapsed, setCharacterCollapsed] = useState(false);
+  const conversationPane = useRef<HTMLDivElement>(null);
+  const readingAnchor = useRef<{ node: Element; offset: number } | null>(null);
+  function toggleCharacterPane() {
+    const log = conversationPane.current?.querySelector('.chat-log');
+    if (log && log.scrollHeight - log.scrollTop - log.clientHeight > 48) {
+      const top = log.getBoundingClientRect().top;
+      const node = Array.from(log.children).find(item => item.getBoundingClientRect().bottom > top);
+      if (node) readingAnchor.current = { node, offset: node.getBoundingClientRect().top - top };
+    }
+    setCharacterCollapsed(value => !value);
+  }
+  useLayoutEffect(() => {
+    const anchor = readingAnchor.current;
+    readingAnchor.current = null;
+    const log = conversationPane.current?.querySelector('.chat-log');
+    if (log && anchor && log.contains(anchor.node)) {
+      log.scrollTop += anchor.node.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+    }
+  }, [characterCollapsed]);
   const { source: characterSource, reaction: characterReaction } = useCharacter(hydrated, view === 'ai');
   const characterDisplay = useCharacterDisplay();
   const materialImportLock = useRef(false);
@@ -1173,6 +1193,7 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
       if (patch.bodyProfile) setBodyProfile(patch.bodyProfile);
       if (patch.nutritionGoals) setNutritionGoals(patch.nutritionGoals);
     },
+    shareTraining: healthData.preferences.shareHealth,
     trainingContext: nutritionTrainingContext(linkedWorkouts, now), model: aiConfig.model, showNotice, createRecordId,
     openAiWithPrompt: prompt => openAiWithPrompt(prompt),
     request: aiReady ? async (prompt) => {
@@ -2018,11 +2039,15 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
             {view === 'health' && <HealthPanel key={healthWorkoutId || 'overview'} input={{ now, blocks: healthBlocks, workouts: linkedWorkouts, meals: meals.map(({ id, date, calories, protein, carbs, fat }) => ({ id, date, calories, protein, carbs, fat })), base: nutritionGoals, health: healthData, profile: { goal: bodyProfile.goal, eligible: bodyProfile.eligible, age: bodyProfile.age, activity: bodyProfile.activity } }} request={healthRequest} initialWorkoutId={healthWorkoutId} onSave={saveHealthWorkout} onRecordSave={saveActualWorkout} onRecordDelete={deleteActualWorkout} onHealth={updateHealthData} onMeal={openMealsForDate} />}
             {view === 'review' && <DailyReviewPanel today={todayIso} desktop={window.qishiDesktop} ai={aiReady ? aiConfig : undefined} />}
             {view === 'ai' && <section className="ai-page">
-              <header><span>{butler.enabled ? '管家可并行处理多项任务，关闭应用后仅保留聊天记录' : knowledgeSession ? '资料问答保存在本机，点击回答下方的引用可查看原文' : '对话保存在本机，请求包含相关事项名称和时段'}</span><CharacterDisplayOptions {...characterDisplay}><Button variant="outline" onClick={() => setModal('config')}><Settings />连接设置</Button></CharacterDisplayOptions></header>
-              <div className="ai-body">
+              <header><span>{butler.enabled ? '管家可并行处理多项任务，关闭应用后仅保留聊天记录' : knowledgeSession ? '资料问答保存在本机，点击回答下方的引用可查看原文' : '对话保存在本机，请求包含相关事项名称和时段'}</span>
+                <button type="button" aria-expanded={!characterCollapsed} onClick={toggleCharacterPane}>
+                  {characterCollapsed ? '展开角色栏' : '折叠角色栏'}
+                </button>
+                <CharacterDisplayOptions {...characterDisplay}><Button variant="outline" onClick={() => setModal('config')}><Settings />连接设置</Button></CharacterDisplayOptions></header>
+              <div className={characterCollapsed ? "ai-body is-collapsed" : "ai-body"}>
                 <CharacterPane source={characterSource} ambientEnabled={characterDisplay.ambientEnabled}
                   onEnter={characterReaction.hover} onLeave={characterReaction.leave} onInteract={characterReaction.interact} />
-                <div className="ai-conversation-pane">
+                <div ref={conversationPane} className="ai-conversation-pane">
                   {isInitialChat && !butler.enabled && !knowledgeSession && !chatBusy && !proposalBusy && batchActions.length === 0 ? <AiEmptyState onPromptSelect={setChatInput}
                     suggestionPreview={<SuggestionPreview api={typeof window !== 'undefined' ? window.qishiDesktop?.proactive : undefined}
                       refreshKey={shownModal} canStart={hydrated && !saveError && !chatBusy && !proposalBusy && !pendingProposalId && batchActions.length === 0 && !chatInput.trim() && !shownModal}

@@ -7,6 +7,7 @@ export type PlanningInfluence = Readonly<{
   request: PlanningRequest;
   fallbackRequest: PlanningRequest | null;
   basis: PlanningMemoryBasis | null;
+  weekendWindow?: Readonly<{ startTime: string; endTime: string }>;
   description: string | null;
 }>;
 export type ProposalMemoryGuard = Readonly<{ proposalId: string; basis: PlanningMemoryBasis;

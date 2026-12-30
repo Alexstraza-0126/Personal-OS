@@ -1,10 +1,11 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const vm = require('node:vm');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { PersonalOsStore } = require('./personal-os-store.cjs');
-const { createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
+const { assertAgendaBasis, createAgendaOwner } = require('../application/workflows/main/agenda-owner.cjs');
 
 const dir = path.resolve(__dirname, '../work/agenda-tests');
 const task = { id: 'fixture-task', title: '测试作业', note: '', source: '课程作业', dueAt: null, status: 'in_progress' };
@@ -151,3 +152,158 @@ void test('Nutrition checks exact clock boundaries before commit and replay', t 
   assert.throws(() => execute(request), /COMMAND_EXPIRED/);
   assert.deepEqual(store.readState().meals, request.patch.meals);
 }));
+
+void test('Tasks and reviews reject malformed base records with VERSION_CONFLICT instead of throwing TypeError', () => fixture(({ store, owner, command, execute }) => {
+  const review = { id: 'fixture-review', date: event.date, courseId: 'course', courseName: '课程', summary: '记录', createdAt: '2090-12-01T00:00:00Z' };
+  const seeded = execute(command('review', { tasks: [task], reviews: [review] })).state;
+  const sparse = [];
+  sparse.length = 1;
+  const dateWithId = Object.assign(new Date('2090-12-01T00:00:00Z'), { id: task.id });
+  const arrayWithId = Object.assign([], { id: task.id });
+  const toJsonUndefined = { id: task.id, toJSON: () => undefined };
+  const throwingId = Object.defineProperty({}, 'id', { enumerable: true, get() { throw new Error('getter-boom'); } });
+  const inheritedId = Object.create({ id: task.id });
+  const malformedBases = [
+    [undefined],
+    [null],
+    [{ id: 123 }],
+    [{}],
+    [() => {}],
+    [toJsonUndefined],
+    sparse,
+    [dateWithId],
+    [arrayWithId],
+    [inheritedId],
+    'not-an-array',
+    null,
+  ];
+  for (const baseTasks of malformedBases) {
+    assert.throws(
+      () => execute(command('tasks', { tasks: [{ ...task, title: '被拦截' }] }, { baseTasks })),
+      { name: 'Error', message: /VERSION_CONFLICT/ },
+    );
+  }
+  assert.throws(
+    () => execute(command('tasks', { tasks: [{ ...task, title: '被拦截' }] }, { baseTasks: [throwingId] })),
+    { name: 'Error', message: /INVALID_INPUT/ },
+  );
+  assert.throws(
+    () => assertAgendaBasis(store, { expectedCalendarRevision: store.getRevision(), baseTasks: [throwingId] }, ['tasks']),
+    { name: 'Error', message: /VERSION_CONFLICT/ },
+  );
+  for (const baseReviews of [[undefined], [null], [{ id: 123 }], [toJsonUndefined], sparse]) {
+    assert.throws(
+      () => execute(command('review', { reviews: [{ ...review, summary: '被拦截' }] }, { baseReviews })),
+      { name: 'Error', message: /VERSION_CONFLICT/ },
+    );
+  }
+  const circular = { id: task.id };
+  circular.self = circular;
+  assert.throws(
+    () => assertAgendaBasis(store, { expectedCalendarRevision: store.getRevision(), baseTasks: [circular] }, ['tasks']),
+    { name: 'Error', message: /VERSION_CONFLICT/ },
+  );
+  assert.throws(
+    () => assertAgendaBasis(store, { expectedCalendarRevision: store.getRevision(), baseTasks: [{ id: task.id, big: 1n }] }, ['tasks']),
+    { name: 'Error', message: /VERSION_CONFLICT/ },
+  );
+  assert.throws(
+    () => execute(command('tasks', { tasks: [task] }, { baseTasks: [circular] })),
+    { name: 'Error', message: /INVALID_INPUT/ },
+  );
+  assert.throws(
+    () => assertAgendaBasis(store, null, ['tasks']),
+    { name: 'Error', message: /VERSION_CONFLICT/ },
+  );
+  assert.throws(
+    () => assertAgendaBasis(store, { expectedCalendarRevision: store.getRevision(), baseWellness: null }, ['meals']),
+    { name: 'Error', message: /VERSION_CONFLICT/ },
+  );
+  assert.throws(
+    () => assertAgendaBasis(store, { expectedCalendarRevision: store.getRevision() }, 'tasks'),
+    { name: 'Error', message: /INVALID_INPUT/ },
+  );
+  const corruptStore = { readState: () => ({ calendarRevision: 0, tasks: [null], reviews: undefined }) };
+  assert.throws(
+    () => assertAgendaBasis(corruptStore, { expectedCalendarRevision: 0, baseTasks: [null] }, ['tasks']),
+    { name: 'Error', message: /VERSION_CONFLICT/ },
+  );
+  assert.throws(
+    () => assertAgendaBasis({ readState: () => ({ calendarRevision: 0, tasks: undefined }) }, { expectedCalendarRevision: 0, baseTasks: [] }, ['tasks']),
+    { name: 'Error', message: /VERSION_CONFLICT/ },
+  );
+  assert.throws(
+    () => owner.execute(store, null, patch => patch),
+    { name: 'Error', message: /OWNER_CHANGED/ },
+  );
+  assert.throws(
+    () => owner.execute(store, command('tasks', { tasks: [task] }), () => null),
+    { name: 'Error', message: /INVALID_INPUT/ },
+  );
+  const { chatBasis, wellnessBasis } = require('../application/workflows/main/agenda-owner.cjs');
+  assert.equal(chatBasis(null), chatBasis({}));
+  assert.deepEqual(wellnessBasis(null), wellnessBasis({}));
+  assert.deepEqual(store.readState(), seeded);
+
+  const task2 = { ...task, id: 'fixture-task-2', title: '第二项任务' };
+  const twoTasks = execute(command('tasks', { tasks: [task, task2] })).state;
+  assert.throws(
+    () => execute(command('tasks', { tasks: [task] }, { baseTasks: [task, task] })),
+    { name: 'Error', message: /VERSION_CONFLICT/ },
+  );
+  const reordered = execute(command('tasks', { tasks: [{ ...task, title: '重排后保存' }, task2] }, { baseTasks: [twoTasks.tasks[1], twoTasks.tasks[0]] })).state;
+  assert.equal(reordered.tasks[0].title, '重排后保存');
+}));
+
+void test('Cross-realm plain objects from vm contexts succeed while cross-realm non-plain objects are rejected', () => fixture(({ store, owner, command, execute }) => {
+  const seeded = execute(command('tasks', { tasks: [task] })).state;
+  const crossRealmSanitize = vm.runInNewContext('(p) => ({ ...p })');
+  const viaCrossRealmSanitize = owner.execute(
+    store,
+    command('tasks', { tasks: [{ ...task, title: '跨上下文 sanitize 更新' }] }),
+    crossRealmSanitize,
+  ).state;
+  assert.equal(viaCrossRealmSanitize.tasks[0].title, '跨上下文 sanitize 更新');
+
+  const crossRealmRequest = vm.runInNewContext(
+    `(${JSON.stringify(command('tasks', { tasks: [{ ...task, title: '跨上下文更新' }] }))})`,
+  );
+  const updated = execute(crossRealmRequest).state;
+  assert.equal(updated.tasks[0].title, '跨上下文更新');
+
+  const meal = { id: 'cross-realm-meal', date: '2090-12-03', meal: '午餐', foods: '合成餐', calories: 420, protein: 22, carbs: 45, fat: 12 };
+  const crossRealmNutrition = vm.runInNewContext(
+    `(${JSON.stringify(command('nutrition', { meals: [meal] }))})`,
+  );
+  assert.equal(execute(crossRealmNutrition).state.meals[0].id, meal.id);
+
+  const nullProtoTask = Object.assign(Object.create(null), updated.tasks[0]);
+  const afterNullProto = execute(
+    command('tasks', { tasks: [{ ...updated.tasks[0], title: '无原型基线更新' }] }, { baseTasks: [nullProtoTask] }),
+  ).state;
+  assert.equal(afterNullProto.tasks[0].title, '无原型基线更新');
+
+  const crossRealmNonPlain = vm.runInNewContext(`
+    class CrossRealmTask { constructor(id) { this.id = id; } }
+    [
+      Object.assign(new Date('2090-12-01T00:00:00Z'), { id: ${JSON.stringify(task.id)} }),
+      Object.assign(new Map(), { id: ${JSON.stringify(task.id)} }),
+      Object.assign([], { id: ${JSON.stringify(task.id)} }),
+      new CrossRealmTask(${JSON.stringify(task.id)}),
+      Object.create({ id: ${JSON.stringify(task.id)} }),
+    ]
+  `);
+  for (const invalidRecord of crossRealmNonPlain) {
+    assert.throws(
+      () => execute(command('tasks', { tasks: [{ ...task, title: '跨上下文非法记录' }] }, { baseTasks: [invalidRecord] })),
+      { name: 'Error', message: /VERSION_CONFLICT/ },
+    );
+  }
+  const crossRealmBadRequest = vm.runInNewContext('new Date()');
+  assert.throws(() => execute(crossRealmBadRequest), { name: 'Error', message: /OWNER_CHANGED/ });
+  const crossRealmBadPatch = vm.runInNewContext('new Map()');
+  assert.throws(() => execute(command('tasks', crossRealmBadPatch)), { name: 'Error', message: /FORBIDDEN/ });
+  assert.equal(store.readState().tasks[0].title, '无原型基线更新');
+  assert.equal(seeded.tasks[0].id, task.id);
+}));
+

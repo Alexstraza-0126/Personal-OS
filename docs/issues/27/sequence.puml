@@ -1,0 +1,11 @@
+@startuml
+hide footbox
+autonumber
+actor "用户" as p0
+participant "表单" as p1
+participant "解析器" as p2
+p0 -> p1: 输入9小时开会
+p1 -> p2: 提取时长
+p2 -> p1: 返回范围错误和原词
+p1 -> p0: 提示更正且不覆盖草稿
+@enduml
