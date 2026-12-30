@@ -37,3 +37,26 @@
 .picker-empty { min-height: 150px; }
 
 @media (max-width: 680px) { .milestone-form { grid-template-columns: 1fr; } }
+
+.qishi-dialog.picker-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+  max-width: min(520px, calc(100vw - 24px));
+  overflow: hidden;
+}
+.picker-dialog > [data-slot="dialog-header"],
+.picker-dialog > [data-slot="dialog-footer"] { flex: none; }
+.picker-scroll {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.picker-scroll .picker-options { max-height: clamp(72px, 17dvh, 144px); overflow: auto; }
+.picker-scroll .picker-options > span { max-width: 100%; overflow-wrap: anywhere; }
+.picker-scroll .picker-result { min-height: 86px; overflow-wrap: anywhere; }
