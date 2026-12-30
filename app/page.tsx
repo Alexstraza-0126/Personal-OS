@@ -43,6 +43,7 @@ import { CharacterPane } from '@/application/composition/renderer';
 import { CharacterAvatar, CharacterDisplayOptions, useCharacterDisplay } from '@/modules/character/display';
 import { PlanProposalCards } from '@/modules/assistant/renderer';
 import { proposalFeedback } from './proposal-presentation';
+import { assertProposalConfirmable, stageButlerProposal } from './butler-proposal-handoff';
 import { cleanAssistantText } from '@/lib/ai-conversation';
 import { readResponseDetail } from '@/lib/conversation-policy';
 import { conversationAutosavePatch } from '@/lib/conversation-persistence';
@@ -1766,11 +1767,13 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     try {
       await draftQueue.current.catch(() => {});
       const desktop = window.qishiDesktop;
-      if (planningDialogue.current?.draft?.status === 'invalid' || proposalFeedback(proposalError)?.invalid) throw new Error('草案已失效，原要求仍保留。请补充新的条件或回复“重新生成”，重新核对后再确认。');
-      if (saveError) throw new Error('当前修改尚未保存，请先处理保存提示');
-      const deadline = planningDialogue.current?.dueAt;
-      if (deadline && indices.some(index => batchActions[index].type === 'upsert' && interval(batchActions[index]).end > Date.parse(deadline)))
-        throw new Error('安排超出这次明确的截止时间，请调整草案时间或在对话中修改截止要求。');
+      assertProposalConfirmable({
+        dialogue: planningDialogue.current,
+        proposalErrorInvalid: Boolean(proposalFeedback(proposalError)?.invalid),
+        saveError,
+        batchActions,
+        indices,
+      });
       const apply = async () => {
         if (desktop) {
           const proposal = pendingProposalId ? await desktop.updatePlanProposal(pendingProposalId, batchActions) : await desktop.createPlanProposal(batchActions, aiSchedulingTaskId, calendarRevision.current, undefined, proposalTaskDraft);
@@ -1841,10 +1844,14 @@ const personalItems = dailySegments(customEvents.filter((item) => !item.complete
     proposalLock.current = true;
     setProposalBusy(true);
     try {
-      const offered = await butler.offerProposal(runId, async ({ input, basis }) => {
-        await stageActions(input.actions, input.expectedRevision, input.taskId, basis, input.newTask);
-        setAiSchedulingTaskId(input.taskId);
-      });
+      const offered = await butler.offerProposal(runId, (proposal) =>
+        stageButlerProposal(proposal, {
+          stageActions,
+          setAiSchedulingTaskId,
+          planningDialogue,
+          setPlanningCanContinue,
+        }),
+      );
       if (!offered) showNotice('草案或授权已变化，请先在任务卡上清理失效草案，再重新安排。');
     } catch {
       showNotice('暂存失败，请核对日程后重新安排。');

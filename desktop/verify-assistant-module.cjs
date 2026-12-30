@@ -338,3 +338,249 @@ test('sendAssistantTurn error path still calls feedback.failed() and recovers ch
   }
 });
 
+const { load } = require('../tooling/module-dev/load-test-module.cjs');
+const { ButlerRuntime } = load(path.resolve(__dirname, '../modules/assistant/butler/runtime.ts'));
+const { assertProposalConfirmable, stageButlerProposal } = load(path.resolve(__dirname, '../app/butler-proposal-handoff.ts'));
+const { reflectPlanningDraft } = load(path.resolve(__dirname, '../modules/assistant/planning/service/planning-dialogue.ts'));
+const { proposalFeedback } = load(path.resolve(__dirname, '../modules/assistant/proposal-presentation.ts'));
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+function createStaleDialogue(overrides = {}) {
+  return {
+    goal: '安排高数作业',
+    selectedTaskIds: ['task-old'],
+    durationMinutes: 60,
+    effectiveDurationMinutes: 60,
+    timeframe: { startDate: '2026-04-02', endDate: '2026-04-02' },
+    dailyWindow: { startTime: '09:00', endTime: '12:00' },
+    dueAt: null,
+    preferNow: false,
+    issues: {},
+    newTask: null,
+    pendingQuestion: null,
+    draft: {
+      status: 'invalid',
+      startAt: '2026-04-02T01:00:00.000Z',
+      endAt: '2026-04-02T02:00:00.000Z',
+      durationMinutes: 60,
+    },
+    recovery: 'refresh_facts',
+    afterCourse: null,
+    notBefore: null,
+    excludedSlots: [],
+    ...overrides,
+  };
+}
+
+function createButlerProposal(overrides = {}) {
+  return {
+    handled: true,
+    status: 'proposal',
+    reply: '已生成管家排程草案',
+    input: {
+      actions: [
+        {
+          type: 'upsert',
+          title: '管家排程：英语听力',
+          date: '2026-04-05',
+          startTime: '14:00',
+          endTime: '15:00',
+        },
+      ],
+      expectedRevision: 7,
+      taskId: 'task-butler',
+    },
+    basis: {
+      expectedRevision: 7,
+      taskId: 'task-butler',
+      taskRevision: 3,
+    },
+    ...overrides,
+  };
+}
+
+function butlerFixture(t, valid = async () => true) {
+  const views = [];
+  const calls = [];
+  const runtime = new ButlerRuntime({
+    current: () => true,
+    change: (value) => { views.splice(0, views.length, ...value); },
+    message: () => {},
+    event: () => {},
+    route: async () => [{ type: 'NEW', goal: '安排英语听力', jobs: [{ id: 'plan', role: 'planning', goal: '安排英语听力', dependsOn: [] }] }],
+    execute: () => new Promise((resolve) => {
+      calls.push({ reply: (result, scope = {}) => resolve({ result, scope }) });
+    }),
+    transfer: async () => null,
+    valid,
+  });
+  t.after(() => runtime.dispose());
+  return { runtime, views, calls };
+}
+
+test('successful Butler proposal handoff clears invalidated ordinary-chat dialogue so confirmation and card edits stay isolated', async (t) => {
+  const { runtime, views, calls } = butlerFixture(t);
+  await runtime.send('帮我安排英语听力');
+  const proposal = createButlerProposal();
+  calls[0].reply({ type: 'result', text: '已生成草案', proposal });
+  await flush();
+  assert.equal(views[0].hasProposal, true);
+
+  const staleDialogue = createStaleDialogue();
+  const staleSnapshot = structuredClone(staleDialogue);
+  const planningDialogue = { current: staleDialogue };
+  let planningCanContinue = true;
+  let aiSchedulingTaskId = 'task-old';
+  let batchActions = [];
+  let proposalError = '日程已变化，请重新生成草案';
+
+  const offered = await runtime.offerProposal(views[0].runId, (item) =>
+    stageButlerProposal(item, {
+      stageActions: async (actions) => {
+        assert.equal(planningDialogue.current, staleDialogue);
+        assert.equal(planningCanContinue, true);
+        proposalError = '';
+        batchActions = actions;
+      },
+      setAiSchedulingTaskId: (taskId) => { aiSchedulingTaskId = taskId; },
+      planningDialogue,
+      setPlanningCanContinue: (canContinue) => { planningCanContinue = canContinue; },
+    }),
+  );
+
+  assert.equal(offered, true);
+  assert.equal(views[0].hasProposal, false);
+  assert.equal(aiSchedulingTaskId, 'task-butler');
+  assert.equal(planningDialogue.current, null);
+  assert.equal(planningCanContinue, false);
+
+  assert.doesNotThrow(() =>
+    assertProposalConfirmable({
+      dialogue: planningDialogue.current,
+      proposalErrorInvalid: Boolean(proposalFeedback(proposalError)?.invalid),
+      saveError: '',
+      batchActions,
+      indices: [0],
+    }),
+  );
+
+  const edited = [{ ...batchActions[0], startTime: '15:00', endTime: '16:00' }];
+  planningDialogue.current = reflectPlanningDraft(planningDialogue.current, edited);
+  assert.equal(planningDialogue.current, null);
+  assert.deepEqual(staleDialogue, staleSnapshot);
+  assert.equal(
+    proposalFeedback('日程已变化，请重新生成草案', planningCanContinue)?.hint,
+    '取消此草案后，重新发送规划请求。已保存的安排保持不变。',
+  );
+});
+
+test('successful Butler proposal handoff clears stale ordinary-chat dueAt deadline blocking confirmation', async (t) => {
+  const { runtime, views, calls } = butlerFixture(t);
+  await runtime.send('帮我安排英语听力');
+  calls[0].reply({ type: 'result', text: '已生成草案', proposal: createButlerProposal() });
+  await flush();
+
+  const planningDialogue = {
+    current: createStaleDialogue({
+      draft: null,
+      dueAt: '2026-04-03T15:59:59.000Z',
+    }),
+  };
+  let planningCanContinue = true;
+  let batchActions = [];
+
+  const offered = await runtime.offerProposal(views[0].runId, (item) =>
+    stageButlerProposal(item, {
+      stageActions: async (actions) => { batchActions = actions; },
+      setAiSchedulingTaskId: () => {},
+      planningDialogue,
+      setPlanningCanContinue: (canContinue) => { planningCanContinue = canContinue; },
+    }),
+  );
+
+  assert.equal(offered, true);
+  assert.equal(planningDialogue.current, null);
+  assert.equal(planningCanContinue, false);
+  assert.doesNotThrow(() =>
+    assertProposalConfirmable({
+      dialogue: planningDialogue.current,
+      proposalErrorInvalid: false,
+      saveError: '',
+      batchActions,
+      indices: [0],
+    }),
+  );
+});
+
+test('failed stageActions or rejected Butler offer leaves ordinary-chat dialogue and Butler proposal intact', async (t) => {
+  let authorized = false;
+  const { runtime, views, calls } = butlerFixture(t, async () => authorized);
+  await runtime.send('帮我安排英语听力');
+  calls[0].reply({ type: 'result', text: '已生成草案', proposal: createButlerProposal() });
+  await flush();
+
+  const staleDialogue = createStaleDialogue({ dueAt: '2026-04-03T15:59:59.000Z' });
+  const planningDialogue = { current: staleDialogue };
+  let planningCanContinue = true;
+  let aiSchedulingTaskId = 'task-old';
+  let continueCalls = 0;
+  let taskIdCalls = 0;
+
+  const rejectedOffer = await runtime.offerProposal(views[0].runId, (item) =>
+    stageButlerProposal(item, {
+      stageActions: async () => { assert.fail('stageActions must not run when offer is unauthorized'); },
+      setAiSchedulingTaskId: (taskId) => { taskIdCalls++; aiSchedulingTaskId = taskId; },
+      planningDialogue,
+      setPlanningCanContinue: (canContinue) => { continueCalls++; planningCanContinue = canContinue; },
+    }),
+  );
+  assert.equal(rejectedOffer, false);
+  assert.equal(planningDialogue.current, staleDialogue);
+  assert.equal(planningCanContinue, true);
+  assert.equal(aiSchedulingTaskId, 'task-old');
+  assert.equal(continueCalls, 0);
+  assert.equal(taskIdCalls, 0);
+
+  authorized = true;
+  await assert.rejects(
+    runtime.offerProposal(views[0].runId, (item) =>
+      stageButlerProposal(item, {
+        stageActions: async () => { throw new Error('日程已变化，请重新生成草案'); },
+        setAiSchedulingTaskId: (taskId) => { taskIdCalls++; aiSchedulingTaskId = taskId; },
+        planningDialogue,
+        setPlanningCanContinue: (canContinue) => { continueCalls++; planningCanContinue = canContinue; },
+      }),
+    ),
+    /日程已变化/,
+  );
+
+  assert.equal(views[0].hasProposal, true);
+  assert.equal(planningDialogue.current, staleDialogue);
+  assert.equal(planningCanContinue, true);
+  assert.equal(aiSchedulingTaskId, 'task-old');
+  assert.equal(continueCalls, 0);
+  assert.equal(taskIdCalls, 0);
+
+  const proposalActions = createButlerProposal().input.actions;
+  assert.throws(
+    () => assertProposalConfirmable({
+      dialogue: staleDialogue,
+      proposalErrorInvalid: false,
+      saveError: '',
+      batchActions: proposalActions,
+      indices: [0],
+    }),
+    /草案已失效/,
+  );
+  assert.throws(
+    () => assertProposalConfirmable({
+      dialogue: createStaleDialogue({ draft: null, dueAt: '2026-04-03T15:59:59.000Z' }),
+      proposalErrorInvalid: false,
+      saveError: '',
+      batchActions: proposalActions,
+      indices: [0],
+    }),
+    /超出这次明确的截止时间/,
+  );
+});
