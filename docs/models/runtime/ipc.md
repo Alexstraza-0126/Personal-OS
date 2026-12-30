@@ -2,7 +2,7 @@
 
 [运行时模型](README.md) · [桥接源码](../../../desktop/preload.cjs) · [主进程装配](../../../desktop/main.cjs)
 
-按 preload 中声明的方向统计，共 124 个 invoke 和 4 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
+按 preload 中声明的方向统计，共 126 个 invoke 和 4 个 on。表中前缀和操作之间用冒号拼接。`qishi:dev-restart:state` 同时用于请求与事件，按方向分别列出。开发通道受窗口启动参数控制。
 
 ## 从渲染器发起的调用
 
@@ -22,6 +22,7 @@
 | qishi:personal:plan | capture | 当日计划快照 |
 | qishi:material | drop, mkdir, move, root, choose-root, sync, folder, remove-folder, add, open, remove | [托管文件操作](../../../modules/knowledge/main/managed-materials.cjs) |
 | qishi:knowledge | add-folder, remove-folder, set-enabled, scan-folder, list-folders, list-files, search-files | [资料目录与文件](../../../modules/knowledge/main/bridge.cjs) |
+| qishi:knowledge | scan-progress, cancel-scan | 渲染器按扫描请求 ID 查询进度或请求取消。主进程仅取消对应任务，发布前取消会丢弃本轮暂存结果，保留已发布的目录快照。 |
 | qishi:knowledge | explorer-directories, browse-explorer, explorer-file, open-explorer-file | 浏览与打开 |
 | qishi:knowledge | parse-file, parse-status, document-content, page-text | 正文解析 |
 | qishi:knowledge | classify-file, classification, classifier-info, set-category, clear-category | 分类及人工校正 |

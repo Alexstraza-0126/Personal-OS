@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('qishiDesktop', {
     addFolder: () => ipcRenderer.invoke('qishi:knowledge:add-folder'),
     removeFolder: id => ipcRenderer.invoke('qishi:knowledge:remove-folder', id),
     setFolderEnabled: (id, enabled) => ipcRenderer.invoke('qishi:knowledge:set-enabled', id, enabled),
+    scanProgress: id => ipcRenderer.invoke('qishi:knowledge:scan-progress', id),
+    cancelScan: id => ipcRenderer.invoke('qishi:knowledge:cancel-scan', id),
     scanFolder: (id, options) => ipcRenderer.invoke('qishi:knowledge:scan-folder', id, options),
     listExplorerDirectories: id => ipcRenderer.invoke('qishi:knowledge:explorer-directories', id),
     browseExplorer: options => ipcRenderer.invoke('qishi:knowledge:browse-explorer', options),

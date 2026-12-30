@@ -1,4 +1,5 @@
 'use client';
+import { useFolderScan } from './useFolderScan';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type {
@@ -233,10 +234,11 @@ export function KnowledgeExplorer({
     setSelectedKey('');
     setSelected(null);
   }
+  const folderScan = useFolderScan(api);
   async function scan(id: string) {
     setScanning(true);
     try {
-      const next = await api!.scanFolder(id, { recognize: true });
+      const next = await folderScan.scan(id, { recognize: true });
       return `扫描完成：${next.scannedFiles} 个文件位置；正在本机识别新增或变化的文档。`;
     } finally {
       setScanning(false);
@@ -258,6 +260,7 @@ export function KnowledgeExplorer({
       <header>
         <div>
           <h2>我的资料文件夹</h2>
+          {folderScan.controls}
           <p>浏览电脑上已有的资料，按课程和类型查找。原文件始终留在原目录。</p>
         </div>
         <div className="knowledge-actions">

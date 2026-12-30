@@ -104,17 +104,51 @@ export class KnowledgeManager {
   setFolderEnabled(id: string, enabled: boolean) {
     return this.enqueue(() => this.commitFolderChange(() => this.database.setFolderEnabled(id, enabled)));
   }
-  scanFolder(id: string, options: { recognize?: boolean } = {}) {
+  private readonly scans = new Map<string, {
+    controller: AbortController; checked: number; phase: string;
+  }>();
+
+  scanProgress(scanId: string) {
+    const state = this.scans.get(scanId);
+    return state ? { checked: state.checked, phase: state.phase } : null;
+  }
+
+  cancelScan(scanId: string) {
+    const state = this.scans.get(scanId);
+    if (!state || state.controller.signal.aborted) return false;
+    state.controller.abort();
+    return true;
+  }
+
+  scanFolder(id: string, options: { recognize?: boolean; scanId?: string } = {}) {
+    const scanId = options?.scanId ?? randomUUID();
+    if (typeof scanId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(scanId) || this.scans.has(scanId)) {
+      return Promise.reject(new Error('无效或重复的扫描编号'));
+    }
+    const state = { controller: new AbortController(), phase: '等待扫描', checked: 0 };
+    this.scans.set(scanId, state);
+    const signal = state.controller.signal;
     return this.enqueue(async () => {
-      if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => key !== 'recognize') || typeof options.recognize !== 'undefined' && typeof options.recognize !== 'boolean') throw new Error('扫描参数无效');
+      signal.throwIfAborted();
+      if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => key !== 'recognize' && key !== 'scanId') || typeof options.recognize !== 'undefined' && typeof options.recognize !== 'boolean') throw new Error('扫描参数无效');
       const folder = this.database.getFolder(id);
       if (!folder.enabled) throw new Error('该目录已暂停索引');
-      const scan = await scanKnowledgeFolder(folder.path, id);
+      state.phase = '正在检查文件';
+      const scan = await scanKnowledgeFolder(folder.path, id, {
+        signal, checked: count => { state.checked = count; },
+      });
+      signal.throwIfAborted();
+      this.scans.delete(scanId); // synchronous snapshot publication starts here
       const updated = this.commitFolderChange(() =>
         this.database.replaceFolderSnapshot(id, scan.files, new Date().toISOString(), scan.directories));
       if (options.recognize && !this.closed) this.scheduleRecognition(id);
       return { folder: updated,
         scannedFiles: scan.files.length, skippedLinks: scan.skippedLinks };
+    }).catch(error => {
+      if (signal.aborted) throw new Error('扫描已取消，保留原索引');
+      throw error;
+    }).finally(() => {
+      if (this.scans.get(scanId) === state) this.scans.delete(scanId);
     });
   }
   private scheduleRecognition(id: string) {

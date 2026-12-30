@@ -61,6 +61,23 @@ void (async () => {
     const all = ctx.browse({query:'demo'}); assert.equal(all.total,9); assert.equal(all.summary.files,9); assert.equal(all.summary.unsupported,4);
     assert.equal(all.entries.find(node=>node.extension==='ppt').category,'lecture_slide'); assert.equal(ctx.parses,0);
   }));
+  void test('cancel a live scan after the first file without publishing a partial snapshot', () => fixture(async ctx => {
+    ctx.write('old.txt');
+    await ctx.scan();
+    for (let i = 0; i < 80; i++) ctx.write(i + '.txt');
+    const id = ctx.folder.id;
+    const scan = ctx.manager.scanFolder(id, { scanId: 'job' });
+    const cancelled = assert.rejects(scan, /取消/);
+    while (ctx.manager.scanProgress('job')?.checked === 0) await new Promise(resolve => setImmediate(resolve));
+    assert(ctx.manager.scanProgress('job').checked > 0);
+    assert.equal(ctx.manager.cancelScan('other'), false);
+    assert(ctx.manager.cancelScan('job'));
+    await cancelled;
+    assert.equal(ctx.manager.scanProgress('job'), null);
+    assert.equal(ctx.browse().summary.files, 1);
+    await ctx.manager.scanFolder(id);
+    assert.equal(ctx.browse().summary.files, 81);
+  }));
   void test('physical directory browsing, parent navigation and global recursive filename search use indexed locations', () => fixture(async ctx => {
     ctx.write('课程/课件/a.pdf'); ctx.write('课程/笔记/b.md'); await ctx.scan();
     const root = ctx.browse(); assert.deepEqual(root.entries.map(node=>node.name),['课程']);
