@@ -10,6 +10,51 @@ const miss = { ...entry, sets: [8, 8, 7].map((reps) => ({ reps, weight: 60, rpe:
 assert.equal(h.progression(entry, [{ ...workout, exerciseEntries: [miss] }]).weight, 60);
 assert.equal(h.progression(entry, [1, 2].map((n) => ({ ...workout, date: `2026-09-0${n}`, exerciseEntries: [miss] }))).weight, 54);
 assert.equal(h.progression(entry, []).action, 'maintain');
+const maxIncrease = h.HEALTH_RULES.progression.maxIncrease;
+const maxIncrement = h.HEALTH_RULES.progression.increment;
+const makeEasy = (name, weight) => ({ ...h.exercise(name), targetSets: 3, targetWeight: weight, sets: [10, 10, 10].map((reps) => ({ reps, weight, rpe: 8 })) });
+for (const weight of [0.25, 0.47, 0.5, 1, 1.2, 2, 3, 4, 4.5, 5, 5.1, 6, 9, 9.5, 9.52]) {
+  const light = makeEasy('哑铃侧平举', weight);
+  const next = h.progression(light, [{ ...workout, exerciseEntries: [light] }]);
+  assert.equal(next.action, 'maintain', `expected maintain when 0.5kg step exceeds +5% cap for ${weight}kg`);
+  assert.equal(next.weight, weight, `expected unchanged weight ${weight}kg on maintain, got ${next.weight}kg`);
+  assert(next.weight <= weight * (1 + maxIncrease), `weight ${next.weight}kg exceeded maxIncrease for ${weight}kg`);
+  assert(next.reason.includes('维持') && next.reason.includes('手动确认'), `expected maintain and manual confirmation hint for ${weight}kg, got: ${next.reason}`);
+}
+for (const [weight, expected] of [
+  [0.48, 0.5], [9.6, 10], [10.2, 10.5], [10.3, 10.5], [19.6, 20.5], [50.3, 52.5], [60.2, 62.5],
+  [10, 10.5], [15, 15.5], [20, 21], [25, 26], [30, 31.5], [50, 52.5], [60, 62.5], [100, 102.5],
+]) {
+  const ready = makeEasy('哑铃侧平举', weight);
+  const next = h.progression(ready, [{ ...workout, exerciseEntries: [ready] }]);
+  assert.equal(next.action, 'increase', `expected increase for ${weight}kg`);
+  assert(next.weight > weight, `expected next weight > ${weight}kg on increase, got ${next.weight}kg`);
+  assert(Number.isInteger(next.weight * 2), `expected 0.5kg step alignment for ${weight}kg, got ${next.weight}kg`);
+  assert(next.weight <= weight * (1 + maxIncrease), `next weight ${next.weight}kg exceeded maxIncrease (${maxIncrease * 100}%) for ${weight}kg`);
+  assert(next.weight <= weight + maxIncrement, `next weight ${next.weight}kg exceeded increment (${maxIncrement}kg) for ${weight}kg`);
+  assert.equal(next.weight, expected, `unexpected increase target for ${weight}kg`);
+}
+for (const [weight, expected] of [[1, 0.5], [1.2, 1], [1.5, 1], [2, 1.5], [2.5, 2], [3, 2.5], [4, 3.5], [5, 4.5], [10.2, 9], [20, 18], [60, 54]]) {
+  const missed = { ...h.exercise('哑铃侧平举'), targetSets: 3, targetWeight: weight, sets: [8, 8, 7].map((reps) => ({ reps, weight, rpe: 9 })) };
+  const next = h.progression(missed, [1, 2].map((n) => ({ ...workout, date: `2026-09-0${n}`, exerciseEntries: [missed] })));
+  assert.equal(next.action, 'reduce', `expected reduce for ${weight}kg`);
+  assert(next.weight < weight && next.weight >= 0.5, `expected 0.5 <= next weight < ${weight}kg on reduce, got ${next.weight}kg`);
+  assert.equal(next.weight, expected, `unexpected reduce target for ${weight}kg`);
+}
+for (const weight of [0.5, 0.25]) {
+  const missed = { ...h.exercise('手腕弯举'), targetSets: 3, targetWeight: weight, sets: [8, 8, 7].map((reps) => ({ reps, weight, rpe: 9 })) };
+  const next = h.progression(missed, [1, 2].map((n) => ({ ...workout, date: `2026-09-0${n}`, exerciseEntries: [missed] })));
+  assert.equal(next.action, 'reduce', `expected reduce for ${weight}kg`);
+  assert.equal(next.weight, weight, `expected positive floor ${weight}kg without dropping to 0 or increasing`);
+}
+const bodyweightEasy = { ...h.exercise('徒手深蹲'), targetSets: 3, targetWeight: 0, sets: [10, 10, 10].map((reps) => ({ reps, weight: 0, rpe: 7 })) };
+const bodyweightNext = h.progression(bodyweightEasy, [{ ...workout, exerciseEntries: [bodyweightEasy] }]);
+assert.equal(bodyweightNext.action, 'maintain', 'bodyweight exercise should not suggest weighted increase');
+assert.equal(bodyweightNext.weight, 0);
+const bodyweightMiss = { ...bodyweightEasy, sets: [8, 8, 7].map((reps) => ({ reps, weight: 0, rpe: 9 })) };
+const bodyweightReduced = h.progression(bodyweightMiss, [1, 2].map((n) => ({ ...workout, date: `2026-09-0${n}`, exerciseEntries: [bodyweightMiss] })));
+assert.equal(bodyweightReduced.action, 'reduce');
+assert.equal(bodyweightReduced.weight, 0, 'bodyweight deload should preserve 0kg');
 assert.equal(h.recoveryState(date, [], []).status, 'normal');
 assert.equal(h.recoveryState(date, [{ date, sleep: 8, fatigue: 1, soreness: 2 }], []).status, 'good');
 assert.equal(h.recoveryState(date, [{ date, sleep: 5, fatigue: 4 }], []).status, 'poor');

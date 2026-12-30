@@ -425,6 +425,10 @@ export function progression(
       reason: '暂无实际表现，先熟悉动作；重量按能力手动选择',
     };
   const weight = recent.sets[0].weight;
+  const step = 0.5;
+  const roundStep = (value: number) => Math.round(value * 2) / 2;
+  const floorStep = (value: number) => Math.floor(value * 2) / 2;
+  const prevStep = (value: number) => Math.ceil(value * 2 - 1) / 2;
   const misses = (entry: WorkoutExercise) =>
     entry.sets.length < entry.targetSets ||
     entry.sets
@@ -436,7 +440,15 @@ export function progression(
   )
     return {
       weight:
-        Math.round(weight * (1 - HEALTH_RULES.progression.reduction) * 2) / 2,
+        weight > 0
+          ? Math.max(
+              Math.min(weight, step),
+              Math.min(
+                prevStep(weight),
+                roundStep(weight * (1 - HEALTH_RULES.progression.reduction)),
+              ),
+            )
+          : weight,
       action: 'reduce' as const,
       reason: '连续两次未达最低目标，建议减量或减重约10%，也可调整动作',
     };
@@ -452,20 +464,26 @@ export function progression(
           set.rpe !== undefined &&
           set.rpe <= HEALTH_RULES.progression.easyRPE,
       )
-  )
+  ) {
+    const maxWeight =
+      weight +
+      Math.min(
+        HEALTH_RULES.progression.increment,
+        weight * HEALTH_RULES.progression.maxIncrease,
+      );
+    const nextWeight = floorStep(maxWeight);
+    if (nextWeight > weight)
+      return {
+        weight: nextWeight,
+        action: 'increase' as const,
+        reason: '各组达到次数上限且主观用力可控，下次可小幅加重',
+      };
     return {
-      weight:
-        Math.round(
-          (weight +
-            Math.min(
-              HEALTH_RULES.progression.increment,
-              weight * HEALTH_RULES.progression.maxIncrease,
-            )) *
-            2,
-        ) / 2,
-      action: 'increase' as const,
-      reason: '各组达到次数上限且主观用力可控，下次可小幅加重',
+      weight,
+      action: 'maintain' as const,
+      reason: `各组达到次数上限且主观用力可控，但按 ${step}kg 步进会超过单次 ${Math.round(HEALTH_RULES.progression.maxIncrease * 100)}% 加重上限，暂维持当前重量；如需微调请手动确认`,
     };
+  }
   return {
     weight,
     action: 'maintain' as const,
