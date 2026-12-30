@@ -22,7 +22,7 @@ export const DEFAULT_EVENT_DURATION_MINUTES = 60;
 /** Same duration grammar as the quick form, without inventing a clock or truncating at midnight. */
 export function parseQuickDuration(text: string): number | undefined {
   const parsed = takeDuration(text);
-  if (/[-−]\s*\d+(?:\.\d+)?\s*(?:分钟|小时)|\d+\.\d+\s*分钟/.test(text)
+  if (parsed.invalid
     || parsed.minutes !== undefined && (!Number.isInteger(parsed.minutes) || parsed.minutes < 1 || parsed.minutes > 1440)
     || parsed.minutes === undefined && /(?:\d+|[零一二两三四五六七八九十]+)\s*(?:分钟|小时)/.test(text)) throw new Error('预计需要多久？请提供 1–1440 个整数分钟，例如“一小时”。');
   const values: number[] = [];
@@ -188,7 +188,7 @@ function takeEndTime(text: string, inheritPeriod: string | undefined): TimeTake 
   return { rest: cut(text, match.index, match[0].length), time: `${pad(hour)}:${pad(minute)}` };
 }
 
-type DurationTake = { rest: string; minutes?: number; token?: string };
+type DurationTake = { rest: string; minutes?: number; token?: string; invalid?: boolean };
 
 function numeric(text: string | undefined): number | null {
   if (text === undefined) return null;
@@ -197,25 +197,21 @@ function numeric(text: string | undefined): number | null {
 }
 
 function takeDuration(text: string): DurationTake {
-  // 一个半小时 = 90 分钟这类写法优先。
-  let match = text.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十]{1,3})个半\s*(?:小时|钟头)/);
-  if (match && match.index !== undefined) {
-    const value = numeric(match[1]);
-    if (value !== null && value > 0) return { rest: cut(text, match.index, match[0].length), minutes: Math.round(value * 60 + 30), token: match[0].trim() };
+  // 先匹配完整时长，再判定数值，避免把负号或量词留在标题里。
+  const pattern = /([-−]\s*)?(?:(\d+(?:\.\d+)?|[零一二两三四五六七八九十]{1,3})\s*(分钟|个半\s*(?:小时|钟头)|个?\s*(?:小时|钟头)(?:\s*半)?)|半\s*(?:小时|钟头))/g;
+  let first: DurationTake | undefined;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const [token, negative, amount, unit] = match;
+    const value = amount ? numeric(amount) : 0.5;
+    if (value === null) continue;
+    if (negative || value <= 0 || (unit === '分钟' && amount.includes('.'))) {
+      return { rest: text, token, invalid: true };
+    }
+    const minutes = unit === '分钟' ? value : Math.round(value * 60) + (unit?.includes('半') ? 30 : 0);
+    first ??= { rest: cut(text, match.index, token.length), minutes, token };
   }
-  match = text.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十]{1,3})\s*个?\s*(?:小时|钟头)\s*(半)?/);
-  if (match && match.index !== undefined) {
-    const value = numeric(match[1]);
-    if (value !== null && value > 0) return { rest: cut(text, match.index, match[0].length), minutes: Math.round(value * 60) + (match[2] ? 30 : 0), token: match[0].trim() };
-  }
-  match = text.match(/半\s*(?:小时|钟头)/);
-  if (match && match.index !== undefined) return { rest: cut(text, match.index, match[0].length), minutes: 30, token: match[0].trim() };
-  match = text.match(/(\d+|[一二两三四五六七八九十]{1,3})\s*分钟/);
-  if (match && match.index !== undefined) {
-    const value = numeric(match[1]);
-    if (value !== null && value > 0) return { rest: cut(text, match.index, match[0].length), minutes: value, token: match[0].trim() };
-  }
-  return { rest: text };
+  return first ?? { rest: text };
 }
 
 function cleanTitle(raw: string): string {
@@ -258,8 +254,10 @@ export function parseQuickEvent(input: string, todayIso: string): QuickParseResu
   }
 
   const durationPart = takeDuration(rest);
-  rest = durationPart.rest;
-  const duration = durationPart.minutes !== undefined && durationPart.minutes >= 5 && durationPart.minutes <= 480 ? durationPart.minutes : undefined;
+  const duration = durationPart.minutes;
+  if (durationPart.invalid || (duration !== undefined && (duration < 5 || duration > 480))) {
+    return { error: '请将日程时长设为 5 至 480 分钟', matched: { ...result.matched, duration: durationPart.token } };
+  }
   if (duration !== undefined) result.matched.duration = durationPart.token;
 
   if (result.startTime && !result.endTime) {
@@ -267,7 +265,7 @@ export function parseQuickEvent(input: string, todayIso: string): QuickParseResu
     result.endTime = end >= 1440 ? '23:59' : `${pad(Math.floor(end / 60))}:${pad(end % 60)}`;
   }
 
-  const title = cleanTitle(rest);
+  const title = cleanTitle(durationPart.rest);
   if (title) result.title = title.slice(0, 60);
   if (!result.date && !result.startTime && !result.title) return null;
   return result;

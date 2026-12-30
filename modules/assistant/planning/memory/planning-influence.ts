@@ -22,11 +22,15 @@ export function applyPlanningMemory(request: PlanningRequest, value: unknown): P
   if (context.status !== 'ready' || !context.basis?.enabled) return unchanged();
   const preference = context.preferences.find(item => item.category === 'schedule_preference');
   if (!preference || preference.category !== 'schedule_preference' || context.basis.generation === null) return unchanged();
+  const weekend = preference.value.weekend;
   const dailyWindow = { startTime: preference.value.startTime, endTime: preference.value.endTime === '24:00' ? '00:00' : preference.value.endTime };
   const clarifications = owned.clarifications.filter(item => item.field !== 'dailyWindow');
   const effective = freezeContext({ ...owned, constraints: { ...owned.constraints, dailyWindow }, clarifications, needsClarification: clarifications.length > 0 });
   return freezeContext({ request: effective,
     fallbackRequest: { ...effective, constraints: { ...effective.constraints, dailyWindow: { ...DEFAULT_MEMORY_FALLBACK_WINDOW } } },
     basis: { generation: context.basis.generation, revision: context.basis.revision, preferenceId: preference.id },
-    description: `常用规划时段 ${preference.value.startTime}–${preference.value.endTime}（北京时间，用户确认保存的偏好）` });
+    ...(weekend && { weekendWindow: { ...weekend, endTime: weekend.endTime === '24:00' ? '00:00' : weekend.endTime } }),
+    description: weekend
+      ? `周一至周五 ${preference.value.startTime}–${preference.value.endTime}，周末 ${weekend.startTime}–${weekend.endTime}（北京时间，用户确认保存的偏好）`
+      : `常用规划时段 ${preference.value.startTime}–${preference.value.endTime}（北京时间，用户确认保存的偏好）` });
 }

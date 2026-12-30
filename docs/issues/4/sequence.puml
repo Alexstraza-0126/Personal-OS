@@ -1,0 +1,18 @@
+@startuml
+hide footbox
+autonumber
+participant "模块负责人" as p0
+participant "依赖检查" as p1
+participant "集成负责人" as p2
+participant "Windows验证" as p3
+participant "发布负责人" as p4
+p0 -> p1: 提交兼容边变更
+p1 -> p2: 对照基线和按所有者汇总
+p2 -> p3: 请求干净安装和完整回归
+p3 -> p2: 返回各阶段证据
+p2 -> p4: 单独核验签名并等待人工批准
+note over p1, p2
+核对完整历史、评审测试和基线变量
+分别删除五行均须拦截，本地记录新增专项阶段
+end note
+@enduml
